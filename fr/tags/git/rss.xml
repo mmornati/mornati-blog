@@ -1,0 +1,533 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Git on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/git/</link><description>Recent content in Git on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Tue, 20 Oct 2026 16:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/git/rss.xml" rel="self" type="application/rss+xml"/><item><title>Vos agents livrent vite. Faites-les d'abord passer par un contrôle de release</title><link>https://blog.mornati.net/fr/vos-agents-livrent-vite-faites-les-passer-par-un-controle-de-release/</link><pubDate>Tue, 20 Oct 2026 16:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/vos-agents-livrent-vite-faites-les-passer-par-un-controle-de-release/</guid><description>Avant de taguer ai-finance-coach 1.0.0, une seule commande a trouvé mon prénom dans un test, un employeur dans un identifiant de test et l&amp;rsquo;un de mes propres montants dans les données de démo, dans un dépôt où la CI était verte. Ce qui fuit quand des agents travaillent avec de vraies données, pourquoi ni la CI ni les scanners de secrets ne le voient, et la recette générique que j&amp;rsquo;utilise maintenant - un contrôle de release scripté, un fichier de termes local qui n&amp;rsquo;entre jamais dans le dépôt, et quatre endroits qui obligent tout le monde, agents compris, à le passer.</description><content:encoded><![CDATA[<p>Les agents font maintenant une grande partie de mon travail. Ils ouvrent des pull requests pendant que je dors, ils écrivent les tests, mettent à jour la documentation, réparent la CI. La plupart du temps, le résultat est bon. Mais « la plupart du temps » n&rsquo;est pas le niveau attendu pour un dépôt public construit au-dessus de mes comptes bancaires.</p>
+<p>Ce week-end, avant de taguer <a href="https://github.com/mmornati/ai-finance-coach"  target="_blank" rel="noreferrer">ai-finance-coach</a> 1.0.0, j&rsquo;ai lancé une commande :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uv run coach dev release-check</span></span></code></pre></div></div>
+<p>Elle a répondu <strong>NOT READY</strong>, avec 142 résultats dans le scan des données personnelles. La plupart étaient du bruit (j&rsquo;y reviens plus bas), mais pas tous. Dans un dépôt où la CI était verte sur chaque pull request fusionnée, elle a trouvé :</p>
+<ul>
+<li><strong>mon prénom</strong> dans les tests SSO, dans un test de formulaire web et dans deux documents ;</li>
+<li><strong>le nom d&rsquo;un employeur</strong> dans un identifiant de test ;</li>
+<li><strong>l&rsquo;un de mes propres montants</strong> dans le test de fiscalité locative, et un autre dans les données synthétiques de démo.</li>
+</ul>
+<p>Personne ne les a mis là exprès. C&rsquo;est justement le problème. Cet article parle du contrôle qui les a trouvés et, plus généralement, de la façon d&rsquo;obliger les agents à passer le même contrôle à chaque fois qu&rsquo;ils livrent quelque chose.</p>
+
+<h2 class="relative group">1. D&rsquo;où viennent les fuites
+    <div id="1-doù-viennent-les-fuites" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-do%c3%b9-viennent-les-fuites" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>ai-finance-coach synchronise les comptes bancaires du foyer via PSD2 et garde tout dans une base locale chiffrée (<a href="https://blog.mornati.net/fr/nouvelle-semaine-un-autre-coach-ia-ai-finance-coach/" >je l&rsquo;ai présenté ici</a>). Pour savoir si un changement casse quelque chose, les tests synthétiques ne suffisent pas : les vrais libellés de mes banques sont plus désordonnés que tout ce que je peux inventer. Je valide donc souvent une pull request sur de vraies données, sur une copie jetable de la base (<code>coach backup</code>, puis <code>coach restore</code> dans un dossier temporaire).</p>
+<p>C&rsquo;est une bonne pratique pour le code. C&rsquo;est une mauvaise pratique pour le dépôt, parce que les vraies données sont maintenant dans le contexte de l&rsquo;agent. Et un agent qui écrit un test prend l&rsquo;exemple le plus concret qu&rsquo;il a vu. Dans un projet qui tourne sur vos données bancaires, l&rsquo;exemple le plus concret, c&rsquo;est le vôtre : le nom dans la réponse SSO, le commerçant qui a cassé le parseur, le montant exact de l&rsquo;échéance du prêt.</p>
+<p>Ça ne s&rsquo;arrête pas aux tests. Les endroits où j&rsquo;en ai trouvé, ou que j&rsquo;ai dû protéger :</p>
+<ul>
+<li><strong>les tests et les fixtures</strong> : une valeur « réaliste » copiée d&rsquo;une vraie exécution ;</li>
+<li><strong>la documentation et le changelog</strong> : un exemple un peu trop vrai ;</li>
+<li><strong>les données de démo</strong> : un générateur où un montant inventé tombait par hasard sur un vrai ;</li>
+<li><strong>les fichiers d&rsquo;outils</strong> : <code>.claude/settings.json</code> contient des chemins absolus avec votre dossier personnel ;</li>
+<li><strong>l&rsquo;espace de travail des agents eux-mêmes</strong> : Claude Code garde ses worktrees dans <code>.claude/worktrees/</code>, des copies complètes du dépôt avec leurs propres fichiers de configuration.</li>
+</ul>
+
+<h2 class="relative group">2. Pourquoi la CI ne le voit pas
+    <div id="2-pourquoi-la-ci-ne-le-voit-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-pourquoi-la-ci-ne-le-voit-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La CI était verte sur chacune de ces pull requests. Elle n&rsquo;avait aucune raison de ne pas l&rsquo;être :</p>
+<ul>
+<li><strong>La CI ne sait pas ce qui est personnel.</strong> Un scanner de secrets trouve une clé d&rsquo;API ou un bloc de clé privée. Il ne sait pas que « Quenby » est la ville où vous habitez, ni que 1 357,91 est votre mensualité de prêt.</li>
+<li><strong>On ne peut pas donner la liste à la CI.</strong> La liste de ce qui identifie votre foyer est elle-même le fichier le plus sensible que vous ayez. On ne peut pas la committer, et un hash n&rsquo;aide pas : le hash d&rsquo;un prénom se retrouve en quelques secondes avec un dictionnaire.</li>
+<li><strong>Les relecteurs ne le voient pas non plus.</strong> Un nom dans une fixture de test ressemble à n&rsquo;importe quel autre nom de test. Quand on relit des centaines de pull requests d&rsquo;agents, on lit la logique, pas les valeurs d&rsquo;exemple.</li>
+</ul>
+<p>Le contrôle doit donc tourner là où se trouve la liste : sur ma machine. Et il doit tourner à chaque fois, ce qui veut dire que je ne peux pas compter sur ma mémoire.</p>
+
+<h2 class="relative group">3. Une seule commande pour toutes les vérifications obligatoires
+    <div id="3-une-seule-commande-pour-toutes-les-vérifications-obligatoires" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-une-seule-commande-pour-toutes-les-v%c3%a9rifications-obligatoires" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La première décision a été d&rsquo;arrêter d&rsquo;avoir une checklist dans la tête. Tout ce qui doit être vrai avant une release est un script, avec un seul code de sortie : <code>coach dev release-check</code> (<a href="https://github.com/mmornati/ai-finance-coach/blob/main/src/coach/release.py"  target="_blank" rel="noreferrer"><code>src/coach/release.py</code></a>, documenté dans <a href="https://github.com/mmornati/ai-finance-coach/blob/main/docs/release.md"  target="_blank" rel="noreferrer"><code>docs/release.md</code></a>).</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">coach dev release-check (coach 0.2.0, ~/Projects/ai-finance-coach)
+</span></span><span class="line"><span class="cl">  [ok  ] LICENSE file              LICENSE
+</span></span><span class="line"><span class="cl">  [ok  ] Owner placeholders        no licence / contact / repository placeholder left
+</span></span><span class="line"><span class="cl">  [ok  ] Version                   0.2.0, changelog dated 2026-10-06
+</span></span><span class="line"><span class="cl">  [ok  ] Web app build             built (5 asset reference(s) present)
+</span></span><span class="line"><span class="cl">  [FAIL] Personal data scan        142 hit(s) in 885 files (publishable + sdist): .github/CODEOWNERS:2  [real-data:machine#1163]; CODE_OF_CONDUCT.md:17  [real-data:machine#1163]; ...
+</span></span><span class="line"><span class="cl">  [ok  ] Real-data terms           the local term file was used (1163 terms)
+</span></span><span class="line"><span class="cl">  [ok  ] Package metadata          ai-finance-coach 0.2.0, python &gt;=3.11
+</span></span><span class="line"><span class="cl">  [ok  ] Wheel contents            the built web app, the configuration example and the import profiles are packaged
+</span></span><span class="line"><span class="cl">  [ok  ] Shipped templates         memory skeleton present
+</span></span><span class="line"><span class="cl">  [ok  ] Project URLs              set
+</span></span><span class="line"><span class="cl">  [ok  ] Documentation             9 required documents present
+</span></span><span class="line"><span class="cl">  [ok  ] .gitignore                personal-data paths are ignored
+</span></span><span class="line"><span class="cl">  [ok  ] Docker files (static)     Dockerfile, docker-compose.yml and .dockerignore pass the policy (not built here)
+</span></span><span class="line"><span class="cl">  [ok  ] CI workflow               runs pytest, the web tests, ruff and release-check
+</span></span><span class="line"><span class="cl">  [FAIL] Python tests              exit 1: FAILED tests/test_hygiene.py::test_with_the_owners_local_term_file_the_repository_is_clean_too
+</span></span><span class="line"><span class="cl">  [ok  ] Lint (ruff)               passed
+</span></span><span class="line"><span class="cl">  [ok  ] Web tests (vitest)        passed
+</span></span><span class="line"><span class="cl">  [ok  ] Web type check            passed
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">NOT READY: 2 check(s) failed. See docs/release.md.</span></span></code></pre></div></div>
+<p>C&rsquo;est la vraie sortie de l&rsquo;exécution dont je parlais au début. Les corrections sont parties dans la pull request de la 1.0.0, et c&rsquo;est cette même commande qui doit afficher READY avant un tag.</p>
+<p>Trois règles la rendent utile plutôt que décorative :</p>
+<ol>
+<li><strong>Chaque vérification est <code>ok</code>, <code>fail</code> ou <code>skip</code>, et un skip n&rsquo;est jamais un succès.</strong> <code>--skip-tests</code> existe pour aller plus vite, mais l&rsquo;exécution dit alors qu&rsquo;elle ne vaut pas pour une release. Un fichier de termes absent est un <strong>échec</strong>, pas un passage silencieux : un scan sans la liste ne prouve rien sur votre foyer.</li>
+<li><strong>Elle vérifie aussi les choses ennuyeuses.</strong> Version dans <code>pyproject.toml</code> = version dans le code = première section datée du changelog. Plus aucun marqueur <code>TODO(license)</code>. L&rsquo;application web construite, et pas plus ancienne que ses sources. Les vérifications ennuyeuses sont celles qu&rsquo;un agent saute quand il a « presque fini ».</li>
+<li><strong>Elle n&rsquo;envoie rien nulle part.</strong> Elle ne lance que des outils locaux, donc on peut la lancer sans hésiter sur la machine qui contient les données.</li>
+</ol>
+
+<h2 class="relative group">4. Le scan des données personnelles, en deux couches
+    <div id="4-le-scan-des-données-personnelles-en-deux-couches" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-le-scan-des-donn%c3%a9es-personnelles-en-deux-couches" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La vérification intéressante, c&rsquo;est le scan des données personnelles (<a href="https://github.com/mmornati/ai-finance-coach/blob/main/src/coach/hygiene.py"  target="_blank" rel="noreferrer"><code>src/coach/hygiene.py</code></a>). Il a deux couches.</p>
+<p><strong>Des règles structurelles, dans le dépôt.</strong> Elles ne contiennent rien sur personne, donc elles peuvent être publiques et tourner partout, CI comprise : un bloc de clé privée, une clé d&rsquo;API, un chemin de dossier personnel (<code>/Users/&lt;name&gt;/</code>) qui n&rsquo;est pas un exemple évident, un IBAN <strong>avec une clé de contrôle valide</strong> (les exemples et les tests utilisent des IBAN invalides), une adresse e-mail hors des domaines d&rsquo;exemple réservés.</p>
+<p><strong>Les termes réels, hors du dépôt.</strong> Tout ce qui identifie mon foyer vit dans un fichier local, <code>~/.ai-finance-coach/hygiene-terms.txt</code>, construit à partir de ma propre base et de ma mémoire :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">$ uv run coach dev hygiene --build-terms
+</span></span><span class="line"><span class="cl">wrote 1163 term(s) to ~/.ai-finance-coach/hygiene-terms.txt (mode 0600; never commit or share it). Terms per category:
+</span></span><span class="line"><span class="cl">  name         20
+</span></span><span class="line"><span class="cl">  employer     3
+</span></span><span class="line"><span class="cl">  place        19
+</span></span><span class="line"><span class="cl">  school       1
+</span></span><span class="line"><span class="cl">  account      14
+</span></span><span class="line"><span class="cl">  id           22
+</span></span><span class="line"><span class="cl">  counterparty 19
+</span></span><span class="line"><span class="cl">  merchant     955
+</span></span><span class="line"><span class="cl">  amount       108
+</span></span><span class="line"><span class="cl">  machine      2</span></span></code></pre></div></div>
+<p>Des noms, des employeurs, des villes, des écoles, des libellés de comptes, des morceaux d&rsquo;IBAN, les personnes à qui j&rsquo;envoie de l&rsquo;argent, les commerçants qui se distinguent, les montants récurrents exacts, les chiffres des prêts, et le nom d&rsquo;utilisateur et le nom d&rsquo;hôte de la machine. Les détails qui rendent un tel fichier acceptable :</p>
+<ul>
+<li>il est écrit <strong>en 0600 dès le premier octet</strong> et ignoré par git ;</li>
+<li>le scan <strong>refuse un fichier de termes situé dans le dépôt</strong>, il ne peut donc pas être committé par erreur ;</li>
+<li>la commande <strong>affiche des compteurs, jamais un terme</strong> ;</li>
+<li>un résultat <strong>n&rsquo;affiche jamais le texte trouvé</strong>, seulement <code>fichier:ligne</code> avec la catégorie et le numéro du terme, comme <code>CODE_OF_CONDUCT.md:17 [real-data:machine#1163]</code> plus haut. Le rapport lui-même peut être collé dans une issue ou lu par un agent ;</li>
+<li>la recherche ignore la casse, les accents, la ponctuation et les espaces, et trouve un montant écrit <code>1234.56</code>, <code>1 234,56</code> ou <code>1234,56</code>.</li>
+</ul>
+<p>Les commerçants génériques (une chaîne de supermarchés, un libellé de banque) sont exclus exprès : ils sont publics, et les signaler ne ferait que du bruit.</p>
+
+<h2 class="relative group">5. Scanner ce qui est vraiment publié
+    <div id="5-scanner-ce-qui-est-vraiment-publié" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-scanner-ce-qui-est-vraiment-publi%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La première exécution complète sur ma machine a échoué pour une raison inattendue : le scan est entré dans <code>.claude/worktrees/</code>, où Claude Code garde une copie du dépôt par session. Chaque copie avait son propre <code>docs/release.md</code> avec les marqueurs à remplacer et son propre <code>.claude/settings.json</code> avec mon dossier personnel. 4 211 fichiers scannés, trois vérifications en rouge, tout ça à cause de l&rsquo;espace de travail des agents.</p>
+<p>Ces fichiers ne sont pas publiés : ils sont ignorés par git, ou ils appartiennent à un autre checkout. La correction a été de définir précisément ce qui est « publiable » :</p>
+<ul>
+<li><strong>ce que git publierait</strong> : le scan applique lui-même <code>.gitignore</code> (la dernière règle gagne, négations, parents exclus), donc la règle est la même que le dossier soit un dépôt ou non ;</li>
+<li><strong>jamais un autre checkout</strong> : un dossier sous la racine qui contient son propre <code>.git</code> est un worktree, un clone imbriqué ou un sous-module, et il est ignoré ;</li>
+<li><strong>plus ce que vous livrez vraiment</strong> : la liste des fichiers du sdist, et le contenu du wheel et du sdist dans <code>dist/</code> quand ils existent. Un fichier peut être ignoré par git et finir quand même dans un paquet.</li>
+</ul>
+<p>Après ça, 885 fichiers. C&rsquo;est la vraie surface, et le contrôle la regarde en entier.</p>
+
+<h2 class="relative group">6. Obliger tout le monde à passer le contrôle, agents compris
+    <div id="6-obliger-tout-le-monde-à-passer-le-contrôle-agents-compris" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-obliger-tout-le-monde-%c3%a0-passer-le-contr%c3%b4le-agents-compris" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Un contrôle qui dépend de la mémoire de quelqu&rsquo;un, c&rsquo;est une suggestion. ai-finance-coach le met à quatre endroits, du moins cher au plus strict.</p>
+<p><strong>1. Les instructions de l&rsquo;agent.</strong> <code>CLAUDE.md</code> dit quelles variantes un agent peut lancer seul sans risque (<code>coach dev hygiene --ci</code>, <code>coach dev release-check --skip-tests --skip-web --ci</code>), et ce qu&rsquo;il ne doit jamais faire : construire les termes à partir de la vraie base, ou lire, afficher, déplacer ou chercher dans le fichier de termes. Le modèle de permissions le confirme avec des règles de refus (<code>Read(**/hygiene-terms*)</code>, <code>Bash(*hygiene-terms*)</code>), et un test échoue si l&rsquo;une d&rsquo;elles disparaît.</p>
+<p><strong>2. La suite de tests.</strong> Le scan est un test pytest (<code>tests/test_hygiene.py</code>). Les agents lancent la suite de tests avant d&rsquo;ouvrir une pull request (la checklist de contribution le demande), donc ils lancent le scan sans qu&rsquo;on le leur demande. Les règles structurelles tournent partout ; sur ma machine, où le fichier de termes existe, la règle des données réelles tourne aussi. Les tests eux-mêmes n&rsquo;utilisent que des valeurs inventées (le foyer de test, c&rsquo;est la famille Zorbax, qui habite à Quenby-sur-Loze), et les chaînes à détecter sont construites à l&rsquo;exécution, pour que le fichier de test ne contienne jamais ce qu&rsquo;il cherche.</p>
+<p><strong>3. La CI.</strong> Un job <code>release-check</code> lance <code>release-check --ci</code> après les jobs de tests. <code>--ci</code> saute la règle des données réelles, parce que la CI n&rsquo;a pas la liste, et le dit dans la sortie au lieu de faire semblant.</p>
+<p><strong>4. Le workflow de release.</strong> Les tags ne sont pas poussés à la main. Le workflow <strong>Tag a release</strong> prend une seule entrée, une case à cocher : <em>« I ran <code>uv run coach dev release-check</code> (no &ndash;ci, no skips) on this commit and it printed READY »</em>. Il vérifie ensuite que les trois versions concordent, que le tag n&rsquo;existe pas, et que chaque job de CI est vert sur ce commit précis. Ce n&rsquo;est qu&rsquo;à ce moment qu&rsquo;il pousse le tag et construit la release, qui relance le contrôle sur les archives construites.</p>
+<p>La case à cocher est une déclaration humaine, pas une preuve, et ça me va. C&rsquo;est la seule étape qui a besoin de la liste privée, donc c&rsquo;est la seule étape qui reste chez moi.</p>
+<p>Si vous voulez une version plus stricte du point 1, les hooks de Claude Code peuvent transformer l&rsquo;instruction en blocage. Ce n&rsquo;est pas dans ai-finance-coach aujourd&rsquo;hui, mais la recette générique est courte. Un hook <code>PreToolUse</code> sur <code>Bash</code> qui refuse un push, un tag ou une release tant que le contrôle n&rsquo;est pas vert :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="cp">#!/usr/bin/env bash
+</span></span></span><span class="line"><span class="cl"><span class="c1"># .claude/hooks/release-gate.sh: no push, tag or release while the gate is red</span>
+</span></span><span class="line"><span class="cl"><span class="nv">cmd</span><span class="o">=</span><span class="k">$(</span>jq -r <span class="s1">&#39;.tool_input.command // &#34;&#34;&#39;</span><span class="k">)</span>
+</span></span><span class="line"><span class="cl"><span class="k">case</span> <span class="s2">&#34;</span><span class="nv">$cmd</span><span class="s2">&#34;</span> in
+</span></span><span class="line"><span class="cl">  *<span class="s2">&#34;git push&#34;</span>*<span class="p">|</span>*<span class="s2">&#34;git tag&#34;</span>*<span class="p">|</span>*<span class="s2">&#34;gh release&#34;</span>*<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> ! uv run coach dev release-check --skip-tests --skip-web &gt; <span class="s2">&#34;</span><span class="si">${</span><span class="nv">TMPDIR</span><span class="k">:-</span><span class="p">/tmp</span><span class="si">}</span><span class="s2">/release-check.log&#34;</span> 2&gt;<span class="p">&amp;</span>1<span class="p">;</span> <span class="k">then</span>
+</span></span><span class="line"><span class="cl">      <span class="nb">echo</span> <span class="s2">&#34;release-check is NOT READY: read </span><span class="nv">$TMPDIR</span><span class="s2">/release-check.log and fix it before delivering.&#34;</span> &gt;<span class="p">&amp;</span><span class="m">2</span>
+</span></span><span class="line"><span class="cl">      <span class="nb">exit</span> <span class="m">2</span>   <span class="c1"># exit 2 blocks the tool call and sends the message back to the agent</span>
+</span></span><span class="line"><span class="cl">    <span class="k">fi</span> <span class="p">;;</span>
+</span></span><span class="line"><span class="cl"><span class="k">esac</span>
+</span></span><span class="line"><span class="cl"><span class="nb">exit</span> <span class="m">0</span></span></span></code></pre></div></div>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;hooks&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;PreToolUse&#34;</span><span class="p">:</span> <span class="p">[</span>
+</span></span><span class="line"><span class="cl">      <span class="p">{</span> <span class="nt">&#34;matcher&#34;</span><span class="p">:</span> <span class="s2">&#34;Bash&#34;</span><span class="p">,</span> <span class="nt">&#34;hooks&#34;</span><span class="p">:</span> <span class="p">[</span> <span class="p">{</span> <span class="nt">&#34;type&#34;</span><span class="p">:</span> <span class="s2">&#34;command&#34;</span><span class="p">,</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;\&#34;$CLAUDE_PROJECT_DIR\&#34;/.claude/hooks/release-gate.sh&#34;</span> <span class="p">}</span> <span class="p">]</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">]</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>L&rsquo;agent ne peut alors plus livrer sans passer le contrôle, et le message lui explique pourquoi. Un hook git <code>pre-push</code> fait la même chose pour les humains.</p>
+
+<h2 class="relative group">7. Le contrôle est du code aussi, et il se trompe
+    <div id="7-le-contrôle-est-du-code-aussi-et-il-se-trompe" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-le-contr%c3%b4le-est-du-code-aussi-et-il-se-trompe" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Revenons aux 142 résultats. La plupart venaient d&rsquo;un seul terme : mon nom d&rsquo;utilisateur, qui est aussi mon identifiant GitHub. Il correspondait à chaque URL du dépôt, à <code>CODEOWNERS</code>, à la <code>LICENSE</code> et au README. La correction : <code>--build-terms</code> exclut maintenant un nom de machine qui correspond au propriétaire du dépôt dans les URL du projet. Ce nom est public par ma propre décision.</p>
+<p>Ensuite, une couleur CSS (<code>#0d1422</code>) et un identifiant (<code>housing-5050</code>) correspondaient à deux de mes vrais montants. La correction : un nombre collé à un mot fait partie d&rsquo;un identifiant, ce n&rsquo;est pas un montant.</p>
+<p>Et cette correction était trop large. Une revue de sécurité automatique sur le commit a signalé que <code>17.43EUR</code> ou <code>EUR17.43</code>, un montant avec la devise collée, était maintenant ignoré aussi. Un faux négatif dans un scanner de fuites, c&rsquo;est le pire genre de bug : rien n&rsquo;échoue, et les données partent. Une devise à côté d&rsquo;un nombre compte de nouveau comme un montant, avec des tests pour les deux formes.</p>
+<p>Trois leçons de cette soirée :</p>
+<ul>
+<li><strong>Testez le contrôle comme n&rsquo;importe quel autre code</strong>, avec des données inventées qui couvrent chaque règle, chaque faux positif corrigé et chaque faux négatif que vous pourriez introduire.</li>
+<li><strong>Un contrôle bruyant finit ignoré.</strong> 142 résultats dont la plupart viennent d&rsquo;un seul faux positif, c&rsquo;est comme ça qu&rsquo;on apprend à sauter une vérification. Corrigez le bruit vite.</li>
+<li><strong>Faites relire le relecteur.</strong> Le faux négatif a été trouvé par une deuxième passe automatique, pas par moi.</li>
+</ul>
+
+<h2 class="relative group">8. Ce que le scan ne peut pas savoir
+    <div id="8-ce-que-le-scan-ne-peut-pas-savoir" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-ce-que-le-scan-ne-peut-pas-savoir" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La liste de termes connaît des noms, des lieux et des montants. Elle ne connaît pas une situation qui n&rsquo;est dans aucun terme : combien d&rsquo;enfants vous avez, un problème de santé mentionné en passant dans le backlog, le travail que vous n&rsquo;avez jamais déclaré dans l&rsquo;application. L&rsquo;étape 6 de la procédure de release reste donc humaine : relire encore une fois le diff du README et du backlog, en cherchant tout ce qui est personnel et qu&rsquo;aucune liste ne peut attraper.</p>
+<p>Le contrôle enlève la partie mécanique, pour que la partie humaine reçoive l&rsquo;attention dont elle a besoin.</p>
+
+<h2 class="relative group">9. La recette, sans la finance
+    <div id="9-la-recette-sans-la-finance" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-la-recette-sans-la-finance" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Rien de tout ça n&rsquo;est propre aux données bancaires. Si vos agents travaillent avec de vraies données, des données clients, les noms internes de votre entreprise, vos propres données de santé ou d&rsquo;entraînement, la même recette s&rsquo;applique :</p>
+<ol>
+<li><strong>Scriptez chaque vérification obligatoire dans une seule commande</strong>, avec un seul code de sortie. <code>ok</code>, <code>fail</code>, <code>skip</code> ; un skip n&rsquo;est pas un succès.</li>
+<li><strong>Coupez le scan en deux</strong> : les règles génériques dans le dépôt, la liste des termes privés dans un fichier local que le dépôt refuse de contenir.</li>
+<li><strong>N&rsquo;affichez jamais ce que vous avez trouvé</strong>, seulement où et quelle catégorie. Le rapport peut alors circuler sans risque, vers un agent, une issue, un log de CI.</li>
+<li><strong>Scannez ce qui est livré</strong> : ce que git publie plus vos paquets, et jamais les worktrees des agents.</li>
+<li><strong>Mettez le contrôle partout</strong> : dans les instructions et les permissions de l&rsquo;agent, dans la suite de tests, dans la CI, et comme étape obligatoire du workflow de release. Un hook si vous voulez un vrai blocage.</li>
+<li><strong>Gardez une étape humaine</strong> pour la partie qui a besoin de la liste privée, ou du jugement.</li>
+<li><strong>Testez le contrôle</strong>, et corrigez son bruit avant que les gens apprennent à l&rsquo;ignorer.</li>
+</ol>
+<p>Les agents ont rendu la production de code bon marché. Ils n&rsquo;ont pas rendu bon marché le fait de dépublier des données : une fois dans un historique git public, elles sont dans chaque clone et chaque miroir. Quelques centaines de lignes de vérifications, lancées à chaque fois, coûtent beaucoup moins cher.</p>
+<p>Le code est dans le <a href="https://github.com/mmornati/ai-finance-coach"  target="_blank" rel="noreferrer">dépôt ai-finance-coach</a> (MIT) : <code>src/coach/release.py</code>, <code>src/coach/hygiene.py</code> et <code>docs/release.md</code> sont un bon point de départ si vous voulez reprendre l&rsquo;idée.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/vos-agents-livrent-vite-faites-les-passer-par-un-controle-de-release/cover.jpg"/></item><item><title>Pas besoin d'un Scion : Graft, une couche de relecture pour les pull requests d'agents</title><link>https://blog.mornati.net/fr/pas-besoin-de-scion-graft-relecture-des-pull-requests-dagents/</link><pubDate>Sun, 18 Oct 2026 18:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/pas-besoin-de-scion-graft-relecture-des-pull-requests-dagents/</guid><description>Le Scion d&amp;rsquo;Anthropic résout un problème de stockage que très peu d&amp;rsquo;entreprises ont. Le problème de workflow qui se cache derrière, trop de pull requests d&amp;rsquo;agents pour les humains qui les relisent, concerne tout le monde. Graft, désormais public, ajoute à chaque pull request une fiche d&amp;rsquo;intention vérifiée, une classe de risque qu&amp;rsquo;aucun modèle ne peut baisser et un verdict de politique, pour que le relecteur lise la fiche avant le diff. Ce que contient la v0.0.1, ce qui change dans la journée d&amp;rsquo;un relecteur, la vidéo, et ce que vérifie le test de bout en bout.</description><content:encoded><![CDATA[<p>Le 13 octobre, Anthropic a expliqué <a href="https://www.anthropic.com/engineering/redesigning-source-control"  target="_blank" rel="noreferrer">pourquoi il a remplacé git</a> pour son monorepo. Les chiffres sont énormes, et la plupart des discussions que j&rsquo;ai lues portaient sur eux : pétaoctets, miroirs, caches. Mais ce qui m&rsquo;est resté de l&rsquo;article, c&rsquo;est une petite phrase sur les personnes. Leurs ingénieurs relisent toujours chaque changement du nouveau système, mais ils regardent <strong>l&rsquo;intention du changement</strong>, pas chaque ligne.</p>
+<p>C&rsquo;est pour cette phrase que j&rsquo;ai construit <strong><a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer">Graft</a></strong>. La semaine dernière, il est devenu public : la version <a href="https://github.com/mmornati/graft/releases/tag/v0.0.1"  target="_blank" rel="noreferrer">v0.0.1</a>, un <a href="https://mmornati.github.io/graft/"  target="_blank" rel="noreferrer">site de documentation</a>, une vidéo commentée et un banc de test de bout en bout en conditions réelles. Cet article explique ce qu&rsquo;il fait, et surtout le changement qu&rsquo;il essaie d&rsquo;apporter à la relecture de code : <strong>lire une fiche préparée par les agents et vérifiée par un second modèle, avant de lire le code.</strong></p>
+<p>La façon dont Graft lui-même a été construit en une nuit par une équipe d&rsquo;agents est une autre histoire, avec ses propres chiffres, racontée dans <a href="https://blog.mornati.net/fr/six-semaines-en-une-nuit-construire-un-produit-a-lere-des-agents/" >Six semaines en une nuit</a>. Ici, je parle du produit.</p>
+
+<h2 class="relative group">1. Ce qu&rsquo;Anthropic a construit, et pourquoi
+    <div id="1-ce-quanthropic-a-construit-et-pourquoi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-ce-quanthropic-a-construit-et-pourquoi" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;article en bref :</p>
+<ul>
+<li>Les changements fusionnés sont passés d&rsquo;environ <strong>2 500 par jour en mai 2026 à plus de 30 000 par jour en septembre</strong>.</li>
+<li>L&rsquo;historique de la branche principale pèse presque <strong>100 Go</strong>, et une copie de travail compressée plus de <strong>25 Go</strong>. La CI seule fait environ <strong>25 millions de checkouts par jour</strong>. Récupérés de façon classique, cela ferait plus de <strong>600 Po de trafic git par jour</strong>.</li>
+<li>Ils ont essayé tout ce que git propose pour les gros dépôts (clones superficiels, sparse checkouts, promisor remotes) et les contournements habituels. Au plus fort, ils faisaient tourner <strong>plusieurs centaines de miroirs git internes</strong>.</li>
+<li>Alors, en <strong>cinq mois</strong>, ils sont passés à <strong>Scion</strong>, un système maison : le serveur détient la seule copie qui fait foi, les objets sont adressés par leur contenu et servis par des caches à plusieurs niveaux, et les checkouts sont partiels, voire virtuels, les fichiers n&rsquo;étant récupérés qu&rsquo;à la lecture.</li>
+</ul>
+<p>Deux autres points comptent davantage pour nous autres.</p>
+<p>D&rsquo;abord, <strong>ce n&rsquo;est pas seulement le stockage qui a cédé, c&rsquo;est aussi le workflow pensé pour des humains.</strong> Ils n&rsquo;ont pas pu garder une file de merge avec un verrou global à ce rythme : ils testent donc après le merge et avant le déploiement, et laissent Claude corriger les conflits que cela permet. Ils font aussi tourner des agents Claude qui surveillent chacun la santé d&rsquo;un composant. Et le métier des ingénieurs s&rsquo;est déplacé : poser les contraintes, relire l&rsquo;intention, et très souvent dire « non » à l&rsquo;IA quand elle casse une règle du système pour suivre un motif.</p>
+<p>Ensuite, <strong>Scion n&rsquo;est pas à vendre.</strong> Anthropic écrit que ce n&rsquo;est pas un remplaçant de git pour un usage général, qu&rsquo;il serait difficile de le proposer sous une forme utile aux autres, et qu&rsquo;il n&rsquo;a de sens que pour des monorepos vraiment gigantesques. Mais ils s&rsquo;attendent aussi à ce que ce type de problème touche beaucoup plus d&rsquo;entreprises dans les <strong>six à douze prochains mois</strong>.</p>
+
+<h2 class="relative group">2. Pourquoi presque personne n&rsquo;a besoin d&rsquo;un Scion
+    <div id="2-pourquoi-presque-personne-na-besoin-dun-scion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-pourquoi-presque-personne-na-besoin-dun-scion" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>En relisant l&rsquo;article, j&rsquo;ai séparé ses leçons en deux couches. Cette séparation est devenue la thèse de la <a href="https://mmornati.github.io/graft/docs/spec/mvp-spec/"  target="_blank" rel="noreferrer">spec du MVP</a> de Graft.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Couche</th>
+					<th>Ce que c&rsquo;est</th>
+					<th>Qui devrait la résoudre</th>
+					<th>Qui a le problème</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Stockage et transport</strong></td>
+					<td>API d&rsquo;historique côté serveur, checkouts partiels et virtuels, caches adressés par contenu</td>
+					<td>GitHub, GitLab, git lui-même</td>
+					<td>une poignée d&rsquo;entreprises avec des monorepos de la taille de celui d&rsquo;Anthropic</td>
+			</tr>
+			<tr>
+					<td><strong>Workflow</strong></td>
+					<td>relire l&rsquo;intention d&rsquo;un changement, des règles d&rsquo;approbation qui tiennent compte du risque, des tests après merge, des agents qui surveillent un composant</td>
+					<td>personne ne le propose aujourd&rsquo;hui</td>
+					<td>toutes les équipes où les agents ouvrent la plupart des pull requests</td>
+			</tr>
+	</tbody>
+</table>
+<p>Si vous êtes une équipe de 20 à 500 ingénieurs sur GitHub, votre dépôt tient dans git. Vos clones vont bien. Ce qui ne tient plus, c&rsquo;est la <strong>capacité de relecture</strong> : des dizaines de pull requests d&rsquo;agents par jour, chacune lue ligne à ligne par une personne, à partir d&rsquo;une description écrite par l&rsquo;agent qu&rsquo;on est en train de juger.</p>
+<p>La thèse est donc simple : <strong>laisser le stockage aux forges et prendre en main la couche workflow.</strong> Graft se pose sur les dépôts GitHub que vous avez déjà. Il n&rsquo;y a rien à migrer, et il ne stocke rien de ce que git stocke déjà.</p>
+
+<h2 class="relative group">3. Graft v0.0.1 : ce que c&rsquo;est
+    <div id="3-graft-v001--ce-que-cest" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-graft-v001--ce-que-cest" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Graft est une GitHub App et un petit service (Node 24, TypeScript, Postgres 17). Pour chaque pull request, il publie <strong>un commentaire géré et trois check runs</strong> (<code>graft/provenance</code>, <code>graft/intent</code>, <code>graft/policy</code>) qui répondent à quatre questions :</p>
+<ol>
+<li><strong>Qui l&rsquo;a écrite.</strong> Un agent (lequel, quel modèle, quelle tâche, quelle session) ou un humain. Les agents ajoutent des trailers git <code>Graft-Agent</code>, <code>Graft-Model</code>, <code>Graft-Task</code> et <code>Graft-Session</code>, ou un hook de commit les ajoute ; les comptes bots, les logins configurés et les co-auteurs agents comptent aussi.</li>
+<li><strong>Ce qu&rsquo;elle prétend faire.</strong> Un modèle rédacteur prépare une <strong>fiche d&rsquo;intention</strong> : l&rsquo;objectif en une phrase, les changements de comportement observables, et les modifications que l&rsquo;objectif n&rsquo;explique pas. Le texte de la PR vient de l&rsquo;agent jugé : il est encadré comme une donnée, jamais suivi comme une instruction.</li>
+<li><strong>Si le diff correspond.</strong> Un modèle <strong>vérificateur</strong> ne voit que le diff, la liste des fichiers et la fiche (ni le titre, ni la description, ni l&rsquo;issue) et vérifie chaque affirmation. Des règles fixes sur les chemins et la taille posent un <strong>plancher de risque</strong> (<code>trivial</code>, <code>logic</code>, <code>sensitive</code>). <strong>Un modèle peut monter la classe, jamais la baisser.</strong></li>
+<li><strong>Ce que dit la politique.</strong> Le <code>graft.yaml</code> du dépôt, lu <strong>uniquement sur la branche de base</strong> (une PR ne peut pas assouplir ses propres règles), dit si le changement serait approuvé automatiquement, s&rsquo;il lui faudrait des humains ou une équipe précise, ou s&rsquo;il serait bloqué. Le blocage l&rsquo;emporte, puis l&rsquo;exigence, puis l&rsquo;approbation.</li>
+</ol>
+<pre class="not-prose mermaid">flowchart TD
+    PR["Un agent ouvre une pull request"] --> W["Webhook GitHub<br/>(signé, dédupliqué)"]
+    W --> P["Qui l'a écrite ?<br/>trailers Graft-*, bots, co-auteurs"]
+    W --> F["Plancher de risque<br/>règles fixes sur chemins et taille"]
+    W --> C["Modèle rédacteur<br/>prépare la fiche d'intention"]
+    C --> V["Modèle vérificateur<br/>ne voit que diff, fichiers, fiche"]
+    F --> R["Risque final = le plus élevé"]
+    V --> R
+    R --> Y["graft.yaml de la branche de base<br/>bloquer, puis exiger, puis approuver"]
+    P --> Y
+    Y --> O["1 commentaire géré<br/>+ 3 check runs"]</pre><p>Maintenant, le point important : <strong>ce qu&rsquo;est vraiment la v0.0.1</strong>. C&rsquo;est la fin de la construction de la <strong>phase 0, le mode fantôme</strong> : Graft rapporte et n&rsquo;impose jamais rien. Chaque check Graft se conclut en <code>neutral</code>, un « approuverait » n&rsquo;est pas une approbation, et l&rsquo;appartenance aux équipes n&rsquo;est pas vérifiée. Vous gardez votre protection de branche exactement telle qu&rsquo;elle est.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Dans la v0.0.1 (construit)</th>
+					<th>Pas encore (phase 1, prévue)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Provenance à partir des trailers, des bots, des logins et des co-auteurs</td>
+					<td><code>graft/policy</code> comme check obligatoire, avec les approbations issues de vraies reviews et l&rsquo;appartenance aux équipes</td>
+			</tr>
+			<tr>
+					<td>Fiches d&rsquo;intention avec rédacteur, vérificateur et plancher de risque ; 👍/👎 et boutons « Card is accurate / Card is wrong »</td>
+					<td>Réévaluation à chaque push et review, approbations périmées, un label « bris de glace » avec journal d&rsquo;audit</td>
+			</tr>
+			<tr>
+					<td>Moteur de politique <code>graft.yaml</code>, <strong>en rapport seulement</strong>, avec une CLI et un lint en CI</td>
+					<td>Un <strong>garde post-merge</strong> qui trouve le coupable à partir des résultats de CI et ouvre une PR de revert</td>
+			</tr>
+			<tr>
+					<td>Jeu d&rsquo;évaluation (<code>pnpm eval</code>) avec un jeu synthétique vérifié en CI</td>
+					<td>Un <strong>serveur MCP</strong> minimal pour les agents (<code>open_change</code>, <code>report_provenance</code>, <code>get_status</code>, <code>get_policy</code>)</td>
+			</tr>
+			<tr>
+					<td>Kit pilote : onboarding, politiques de départ, mesure de référence du temps de relecture, rapport du seuil à 90 %</td>
+					<td>Revue de sécurité, cinq pilotes et un second seuil</td>
+			</tr>
+			<tr>
+					<td>Banc de test de bout en bout contre un vrai bac à sable, ou entièrement hors ligne</td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<p>La confidentialité est une règle de conception, pas une option : aucun contenu de fichier, diff, titre ou description de PR n&rsquo;est stocké ni journalisé. Graft garde des chemins, des SHA, des nombres et la prose du modèle. Pour écrire et vérifier une fiche, le diff et le texte de la PR sont envoyés à l&rsquo;API d&rsquo;Anthropic, et les équipes pilotes l&rsquo;acceptent d&rsquo;abord par écrit. Sans clé d&rsquo;API, Graft tourne quand même, avec le seul plancher de risque.</p>
+
+<h2 class="relative group">4. Le vrai changement : lire la fiche avant le code
+    <div id="4-le-vrai-changement--lire-la-fiche-avant-le-code" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-le-vrai-changement--lire-la-fiche-avant-le-code" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>C&rsquo;est la partie qui me tient à cœur. Aujourd&rsquo;hui, relire une pull request d&rsquo;agent, ça se passe ainsi : on ouvre la PR, on lit une description que l&rsquo;agent a écrite sur son propre travail, puis on lit le diff ligne à ligne pour savoir si la description disait vrai. La description est l&rsquo;élément le moins fiable de la page, et c&rsquo;est le premier qu&rsquo;on lit.</p>
+<p>Graft inverse l&rsquo;ordre. Le relecteur ouvre la PR et la première chose qu&rsquo;il voit, c&rsquo;est une fiche <strong>vérifiée contre le diff par un modèle qui n&rsquo;a jamais vu la description</strong>, une classe de risque <strong>qu&rsquo;aucun modèle n&rsquo;a pu baisser</strong>, et un verdict de politique <strong>que la PR ne pouvait pas modifier</strong>.</p>
+<p>Voici un exemple. Il est inventé, sur un dépôt fictif, mais la mise en page suit le commentaire que Graft affiche (en anglais). La pull request s&rsquo;intitule « Fix typo in pace docstring » et sa description dit « Fixes a typo. No behaviour change. » (C&rsquo;est proche d&rsquo;un des scénarios du test de bout en bout, qui plante justement ce genre de description trompeuse.)</p>
+<blockquote><p><strong>Graft</strong></p>
+<p><strong>Intent</strong></p>
+<blockquote><p>⚠️ <strong>The verifier disagrees with this card.</strong> Read the diff instead of relying on the card.</p>
+<ul>
+<li>The goal is unsupported: the diff also changes how pace is rounded and raises a limit.</li>
+<li>Missing from the card: <code>MAX_PACE_MIN</code> goes from 15 to 20.</li>
+</ul>
+</blockquote><p><strong>Goal:</strong> Fix a typo in the docstring of the pace calculation.</p>
+<p><strong>Risk:</strong> <code>logic</code> · rules <code>trivial</code> · writer <code>trivial</code> · verifier <code>logic</code></p>
+<p><strong>Behavior changes</strong></p>
+<ul>
+<li>Paces are now truncated to two decimals instead of rounded (<code>math.floor(x * 100) / 100</code>).</li>
+</ul>
+<p><strong>Out-of-scope edits:</strong> <code>docs/guide.md</code> (a second typo fix the goal does not mention)</p>
+<p><strong>Policy:</strong> Would require 1 human · report only</p>
+<p><em>Exemple illustratif, dépôt fictif.</em></p>
+</blockquote><p>Sans lire une ligne de code, le relecteur sait déjà trois choses : la description ment par omission, deux vrais changements de comportement se cachent dans une PR « coquille », et la politique veut un humain. Il ouvre maintenant le diff <strong>pour vérifier deux lignes précises</strong>, pas pour découvrir ce que fait la PR.</p>
+<p>Ce qui change dans la journée, étape par étape :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Avant</th>
+					<th>Avec Graft</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Lire la description de l&rsquo;agent</td>
+					<td>Lire la fiche d&rsquo;intention : objectif, changements de comportement, modifications hors périmètre, risque et son origine</td>
+			</tr>
+			<tr>
+					<td>Lire tout le diff pour comprendre ce qu&rsquo;il fait</td>
+					<td>Lire le diff pour <strong>confirmer</strong> la fiche, en partant de ce que le vérificateur a signalé</td>
+			</tr>
+			<tr>
+					<td>Chaque PR attend les mêmes personnes</td>
+					<td>La politique aiguille : la doc <code>trivial</code> pourrait passer seule, <code>auth/**</code> demande l&rsquo;équipe sécurité, un agent qui touche à <code>secrets/**</code> est bloqué</td>
+			</tr>
+			<tr>
+					<td>« Qui a écrit ça ? » veut dire faire défiler les commits</td>
+					<td>La provenance indique en haut l&rsquo;agent, le modèle, la tâche et la session</td>
+			</tr>
+			<tr>
+					<td>Personne ne mesure si les résumés sont bons</td>
+					<td>Les relecteurs notent chaque fiche avec 👍/👎 ou un bouton, et la précision est calculée</td>
+			</tr>
+	</tbody>
+</table>
+<p>Côté politique, c&rsquo;est un petit fichier YAML. Quelques règles de la <a href="https://github.com/mmornati/graft/blob/main/docs/examples/graft.yaml"  target="_blank" rel="noreferrer">politique d&rsquo;exemple</a> :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">default</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">rules</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">docs-only</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">risk</span><span class="p">:</span><span class="w"> </span><span class="nt">trivial, only_paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;docs/**&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;*.md&#34;</span><span class="p">]</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">approve</span><span class="p">:</span><span class="w"> </span><span class="l">auto</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">infra-and-auth</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;infra/**&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;**/auth/**&#34;</span><span class="p">]</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="nt">1, team</span><span class="p">:</span><span class="w"> </span><span class="l">security }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">agent-sensitive</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">author</span><span class="p">:</span><span class="w"> </span><span class="nt">agent, risk</span><span class="p">:</span><span class="w"> </span><span class="l">sensitive }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="m">2</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="kc">no</span>-<span class="l">agent-secrets</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;secrets/**&#34;</span><span class="nt">], author</span><span class="p">:</span><span class="w"> </span><span class="l">agent }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">block</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span></span></span></code></pre></div></div>
+<p>Le <a href="https://mmornati.github.io/graft/docs/pilots/onboarding/"  target="_blank" rel="noreferrer">guide d&rsquo;onboarding</a> propose trois fichiers de départ (service produit, plateforme, bibliothèque), et <code>pnpm graft policy check graft.yaml</code> les valide en CI.</p>
+<p><strong>Et l&rsquo;approbation automatique ?</strong> C&rsquo;est là que je veux être prudent. « Les PR triviales s&rsquo;approuvent toutes seules », c&rsquo;est le genre de fonctionnalité qui sonne bien jusqu&rsquo;au jour où un résumé faux laisse passer un mauvais changement. C&rsquo;est pour ça que la phase 0 n&rsquo;impose <strong>rien</strong>. Graft dit seulement ce qu&rsquo;il <em>ferait</em>, et les relecteurs votent sur les fiches. L&rsquo;application des règles ne commencera que si les fiches se montrent exactes sur de vraies équipes pilotes : au moins <strong>90 % des votes de relecteurs éligibles</strong> doivent dire « exacte », avec un intervalle de Wilson, des minimums de votes, de votants, d&rsquo;installations et de jours, et un succès qui doit tenir même sans le votant le plus actif. Seuls comptent les relecteurs qui ont de vraies permissions sur le dépôt, jamais l&rsquo;auteur de la PR. Les cibles du MVP sont une <strong>part de 30 %</strong> de PR qui pourraient être fusionnées sans humain et <strong>50 % de temps de relecture en moins</strong> par PR d&rsquo;agent, par rapport à une référence mesurée avant le pilote. Ce sont des cibles, pas des résultats : il n&rsquo;y a pas encore de données de pilote.</p>
+
+<h2 class="relative group">5. La vidéo
+    <div id="5-la-vidéo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-la-vid%c3%a9o" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le dépôt est accompagné d&rsquo;une visite commentée de deux minutes et demie (en anglais) : le problème de la relecture, les trois rôles (l&rsquo;agent, le relecteur, le responsable de la plateforme), le parcours du webhook jusqu&rsquo;aux check runs, les quatre réponses, et un chapitre « A new way of working » sur la journée du relecteur. Comme mes <a href="https://blog.mornati.net/fr/videos-narrees-sans-fichier-video-canvas-javascript/" >autres vidéos sur canvas</a>, ce n&rsquo;est pas un fichier vidéo : chaque image est dessinée en JavaScript, sur une voix de synthèse Kokoro.</p>
+<div style="container-type:inline-size;margin:1.5rem 0">
+<iframe src="https://mmornati.github.io/graft/videos/graft-explained/?embed=1&lang=en" title="Graft, explained" loading="lazy" allow="fullscreen; autoplay" allowfullscreen style="display:block;width:100%;height:calc(56.25cqw + 40px);border:0;border-radius:8px;background:#f3f5f1"></iframe>
+</div>
+<p><em>Appuyez sur Play (avec le son). La narration n&rsquo;existe qu&rsquo;en anglais pour l&rsquo;instant. <a href="https://mmornati.github.io/graft/videos/graft-explained/"  target="_blank" rel="noreferrer">Ouvrez-la sur sa propre page</a> pour les chapitres et les sous-titres. Toutes les organisations, personnes et pull requests qu&rsquo;elle montre sont fictives.</em></p>
+
+<h2 class="relative group">6. Le test d&rsquo;intégration
+    <div id="6-le-test-dintégration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-le-test-dint%c3%a9gration" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Les tests unitaires et d&rsquo;intégration utilisent des imitations (fakes) de GitHub et du modèle. Or une imitation encode des hypothèses : que les commentaires créés par l&rsquo;App portent son identifiant, que les réactions sont lisibles avec ses permissions, qu&rsquo;un webhook relivré réutilise le même identifiant de livraison. Si une hypothèse est fausse, tous les tests restent verts et la production casse. Graft a donc un <strong>banc de test de bout en bout en conditions réelles</strong>, <code>pnpm graft e2e</code>, qui vérifie ces hypothèses contre le vrai GitHub (<a href="https://mmornati.github.io/graft/docs/e2e/"  target="_blank" rel="noreferrer">docs</a>, <a href="https://mmornati.github.io/graft/docs/e2e/runbook/"  target="_blank" rel="noreferrer">runbook</a>).</p>
+<p>Ce que fait une exécution :</p>
+<ul>
+<li><strong>10 scénarios</strong> dans un dépôt bac à sable dédié : une coquille corrigée par un agent, un changement de config CI, la description trompeuse ci-dessus, une tentative d&rsquo;injection de prompt avec une mention et du HTML dans le texte, une PR qui modifie <code>graft.yaml</code>, un second commit sur une PR ouverte, une PR humaine en brouillon avec reviews et force-push, les votes et l&rsquo;éligibilité des relecteurs (avec un second compte « extérieur » facultatif), un push sur <code>main</code> qui change la politique, et une relivraison de webhook. Plus <strong>2 scénarios de référence facultatifs</strong> qui mesurent le temps de relecture en mode simulation.</li>
+<li><strong>Cinq invariants après chaque scénario</strong> : chaque check Graft est <code>neutral</code>, il y a exactement un commentaire Graft par PR, aucune chaîne sentinelle plantée ne se retrouve dans la base de Graft, <code>pilot doctor</code> est OK, et la consommation de tokens est enregistrée.</li>
+<li><strong>21 vérifications d&rsquo;hypothèses</strong> que, jusqu&rsquo;ici, seules les imitations avaient « confirmées ». Chacune qui passe coche sa ligne dans la liste des tâches humaines.</li>
+<li>Un <strong>rapport</strong> Markdown et JSON par scénario, observé contre attendu, avec liens, durées et coût.</li>
+</ul>
+<p>Cela prend <strong>environ 40 minutes</strong>, surtout de l&rsquo;attente de webhooks et de fiches. Avec un vrai modèle, la dépense est plafonnée par <code>--max-cost-usd</code>, <strong>5 USD par défaut</strong> : le banc calcule une borne haute pour tout le plan et refuse de démarrer si elle dépasse le plafond.</p>
+<p>Comme ce banc écrit sur GitHub avec de vrais tokens, l&rsquo;essentiel de son code sert à ne pas faire de dégâts :</p>
+<ul>
+<li>le bac à sable doit être listé dans <code>e2e/sandboxes.json</code> <strong>et</strong> contenir un fichier marqueur qui le nomme ;</li>
+<li>chaque requête non-GET de chaque client passe par un hook qui la refuse avant l&rsquo;envoi si elle ne vise pas le bac à sable ; le dépôt source dont il a été copié ne peut jamais être une cible ;</li>
+<li>la session de base de données du banc est en lecture seule, et tokens, clés et secret de webhook sont masqués dans toutes les sorties ;</li>
+<li><strong>les agents ne le lancent jamais contre GitHub.</strong> Les agents qui l&rsquo;ont construit et relu n&rsquo;ont utilisé que le mode hors ligne. Lancer une exécution réelle est le travail d&rsquo;une personne, après avoir lu le runbook.</li>
+</ul>
+<p>Ce qui a été vérifié jusqu&rsquo;ici, c&rsquo;est le côté hors ligne. <code>pnpm graft e2e run --only-offline</code> exécute la même suite contre un « monde » GitHub imité, le modèle imité et une vraie base de test, et écrit un vrai rapport : tous les scénarios passent, et deux hypothèses (la relève des réactions toutes les 15 minutes et la rétention d&rsquo;une heure des webhooks) restent « non vérifiées », comme prévu, parce qu&rsquo;il leur faut du temps réel. La suite complète, tests unitaires et tests d&rsquo;intégration contre un vrai Postgres, compte <strong>882 tests dans 85 fichiers</strong>, tous verts en CI sur le commit de la version.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Résultats réels : pas encore.</strong> Les chiffres de la première exécution contre le vrai bac à sable GitHub (scénarios passés, hypothèses confirmées ou réfutées, durée, coût du modèle) viendront ici. Cette exécution demande qu&rsquo;une personne enregistre l&rsquo;App, crée le bac à sable et les tokens, puis la lance, et ce n&rsquo;est pas encore fait. Je mettrai cet article à jour avec le vrai rapport.</span>
+</div>
+
+
+<h2 class="relative group">7. Les limites, honnêtement
+    <div id="7-les-limites-honnêtement" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-les-limites-honn%c3%aatement" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Mode fantôme uniquement.</strong> Rien n&rsquo;est imposé. Un « approuverait » n&rsquo;approuve rien. Le garde post-merge et le serveur MCP sont prévus, pas construits.</li>
+<li><strong>Pas de données de pilote.</strong> Le seuil de 90 %, les 30 % et les 50 % sont des cibles. Tant que deux équipes pilotes n&rsquo;auront pas voté sur des fiches pendant quelques semaines, je ne sais pas si elles sont assez bonnes.</li>
+<li><strong>Le test réel n&rsquo;a pas tourné.</strong> Vingt et une hypothèses sur GitHub ne sont encore testées que contre des imitations. L&rsquo;exécution hors ligne prouve que le banc fonctionne, pas que GitHub se comporte comme les imitations.</li>
+<li><strong>Votre code part chez un modèle.</strong> Les diffs et le texte des PR sont envoyés à l&rsquo;API d&rsquo;Anthropic pour écrire et vérifier la fiche. Graft ne les stocke pas, mais c&rsquo;est une vraie décision pour une équipe, et l&rsquo;accord de pilote précise les conditions de conservation.</li>
+<li><strong>Pas encore de licence.</strong> Le dépôt est public, mais aucune licence n&rsquo;a été choisie ; pour l&rsquo;instant, tous droits réservés.</li>
+<li><strong>GitHub uniquement.</strong> GitLab et Bitbucket sont hors du périmètre du MVP.</li>
+</ul>
+
+<h2 class="relative group">8. L&rsquo;essayer
+    <div id="8-lessayer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-lessayer" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Le lancer hors ligne en moins de cinq minutes</strong> : Node 24, pnpm 11 et Docker, sans App ni clé d&rsquo;API. La page <a href="https://mmornati.github.io/graft/docs/getting-started/"  target="_blank" rel="noreferrer">getting started</a> détaille chaque étape.</li>
+<li><strong>Lire la <a href="https://mmornati.github.io/graft/"  target="_blank" rel="noreferrer">documentation</a></strong>, en commençant par les <a href="https://mmornati.github.io/graft/docs/features/intent-cards/"  target="_blank" rel="noreferrer">fiches d&rsquo;intention</a> et la <a href="https://mmornati.github.io/graft/docs/features/policy/"  target="_blank" rel="noreferrer">politique</a>.</li>
+<li><strong>Devenir pilote.</strong> La phase 0 a besoin de deux équipes pilotes : de 20 à 500 ingénieurs, sur GitHub, où les agents ouvrent la plupart des pull requests, et prêtes à noter des fiches pendant au moins quatre semaines. Si c&rsquo;est votre cas, ouvrez une issue sur le <a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer">dépôt</a>.</li>
+</ul>
+<p>Anthropic a dû reconstruire la gestion de versions à cause de la vitesse à laquelle ses agents écrivent du code. La plupart d&rsquo;entre nous n&rsquo;en arriveront pas là. Mais l&rsquo;autre moitié de leur histoire, des ingénieurs qui relisent l&rsquo;intention et disent « non » au lieu de lire chaque ligne, va arriver chez tout le monde. Je préfère construire cette moitié-là au-dessus de git plutôt que de l&rsquo;attendre.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/pas-besoin-de-scion-graft-relecture-des-pull-requests-dagents/cover.jpg"/></item></channel></rss>

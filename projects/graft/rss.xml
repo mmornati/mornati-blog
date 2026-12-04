@@ -1,0 +1,839 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Graft on Mornati Blog</title><link>https://blog.mornati.net/projects/graft/</link><description>Recent content in Graft on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Mon, 19 Oct 2026 16:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/projects/graft/rss.xml" rel="self" type="application/rss+xml"/><item><title>Six Weeks in One Night: How a Product Gets Built in the Agentic Era</title><link>https://blog.mornati.net/six-weeks-in-one-night-building-a-product-in-the-agentic-era/</link><pubDate>Mon, 19 Oct 2026 16:00:00 +0000</pubDate><guid>https://blog.mornati.net/six-weeks-in-one-night-building-a-product-in-the-agentic-era/</guid><description>I gave a human development plan to a team of agents, an Opus spec writer, a Sonnet developer and an Opus reviewer, and let them build the first phase of Graft overnight. Six planned weeks became one night, at about 0.5% of the human cost. But the bottleneck didn&amp;rsquo;t disappear. It moved to us.</description><content:encoded><![CDATA[<p>The plan was clear and reasonable: <strong>two to three engineers, six weeks</strong>, one step a week, to build the first phase of a new product. I&rsquo;ve written plans like this for twenty years, and so have you.</p>
+<p>This time I didn&rsquo;t hand it to engineers. I handed it to a team of AI agents: one model writing the specification of each step, another writing the code, a third reviewing it as a senior engineer would, and a lead coordinating them. They started at 22:17. At 08:35 the next morning, the six steps were committed: 31,000 lines of TypeScript, 881 passing tests, 7 specifications and 24 review reports.</p>
+<p>This post is about how that run worked, what it cost, what it caught, and above all what it <em>didn&rsquo;t</em> do. Because the honest headline isn&rsquo;t &ldquo;AI built my product&rdquo;. It&rsquo;s that <strong>the shape of building a product has changed</strong>, and our place in it has moved.</p>
+
+<h2 class="relative group">1. The product, briefly
+    <div id="1-the-product-briefly" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-the-product-briefly" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The product is <a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer"><strong>Graft</strong></a>, a GitHub App that helps people review pull requests written by coding agents. For every PR it records which agent and model wrote it, writes an <strong>intent card</strong> (the goal, the behaviour changes, a risk class) that a second model checks against the diff, and evaluates approval rules from a <code>graft.yaml</code> file. Reviewers read the card before the code, and only the risky changes reach the right humans.</p>
+<p>Why it exists, and how it relates to Anthropic replacing git with Scion, is the subject of <a href="https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/" >a companion post</a>. Here Graft is the case study. What matters is that it&rsquo;s a real product with real constraints: webhooks that arrive out of order, untrusted input written by the very agents being judged, secrets that must never reach a model, a policy language that customers write. Not a to-do app.</p>
+
+<h2 class="relative group">2. The starting point: an idea, a spec and a plan made for humans
+    <div id="2-the-starting-point-an-idea-a-spec-and-a-plan-made-for-humans" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-the-starting-point-an-idea-a-spec-and-a-plan-made-for-humans" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Nothing below works without the part that came first, and that part was human.</p>
+<p>I wrote the MVP specification with Claude as a shared document: the problem, the personas, the scope, the architecture, the data model, the success metrics. Then I asked for a development plan. The plan came back with something useful before any code: <strong>three contradictions in my own spec</strong>. Auto-approval conflicted with GitHub&rsquo;s branch protection, the MCP server was &ldquo;in scope&rdquo; in one section and &ldquo;phase 2&rdquo; in another, and the culprit-finding feature needed more GitHub permissions than the spec allowed. I fixed them in the spec. That took minutes, and it would have cost days if the developers had found them.</p>
+<p>The plan was written for people: TypeScript on Node, Postgres with <code>pg-boss</code> as the job queue, Claude Haiku and Sonnet for the cards, and <strong>Phase 0 in six weeks for two to three engineers</strong>:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Week</th>
+					<th>Step</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>Base setup: GitHub App, signed webhooks, job queue, database</td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>Provenance: which agent, model and task wrote each PR</td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>Intent service: writer and verifier models, a rule-based risk floor</td>
+			</tr>
+			<tr>
+					<td>4</td>
+					<td>Evaluation set: labelled PRs to measure every prompt change</td>
+			</tr>
+			<tr>
+					<td>5</td>
+					<td>Policy engine, report-only: <code>graft.yaml</code>, a neutral check</td>
+			</tr>
+			<tr>
+					<td>6</td>
+					<td>Pilots and the accuracy gate</td>
+			</tr>
+	</tbody>
+</table>
+<p>Then, in the same Claude Code session, I asked for this instead (my prompt, lightly trimmed, typos included):</p>
+<blockquote><p>Execute all the steps of the Phase 0. Each of this part must be executed in a sub agent.
+With Opus create a detailed md documents with the things to do per step of the phase.
+Then use Sonnet as developer of each step.
+Opus 5 will be the sr engineer reviewing the implementation based on specification.
+A new dev can take into account all the findings of the review.
+Once all is good, commit the work.
+Then move to the next step of the phase.</p>
+</blockquote><p>That&rsquo;s the whole process. Seven lines. The main session became the lead and orchestrated everything else.</p>
+
+<h2 class="relative group">3. The new team
+    <div id="3-the-new-team" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-the-new-team" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Role</th>
+					<th>Model</th>
+					<th>What it did</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Lead</strong></td>
+					<td>Opus 5.5 (the main session)</td>
+					<td>Split the plan into steps, briefed every agent, re-ran lint, typecheck and tests itself before every commit, triaged security notices, kept me informed</td>
+			</tr>
+			<tr>
+					<td><strong>Spec writer</strong></td>
+					<td>Opus</td>
+					<td>Read the spec, the plan and the existing code, then wrote a step spec: decisions, tasks with acceptance criteria, schemas, named test IDs, mutation checks and the exact &ldquo;done&rdquo; commands</td>
+			</tr>
+			<tr>
+					<td><strong>Developer</strong></td>
+					<td>Sonnet</td>
+					<td>Implemented exactly the spec, wrote the tests, ran the definition of done. Never committed</td>
+			</tr>
+			<tr>
+					<td><strong>Reviewer</strong></td>
+					<td>Opus</td>
+					<td>Re-ran everything independently, broke fixes on purpose to see if tests caught it, probed adversarial inputs, wrote a review file with a verdict</td>
+			</tr>
+			<tr>
+					<td><strong>Fixer</strong></td>
+					<td>Sonnet, fresh or resumed</td>
+					<td>Fixed every finding, each with a test that fails without the fix</td>
+			</tr>
+			<tr>
+					<td><strong>Security check</strong></td>
+					<td>Automatic, on every commit</td>
+					<td>A second, independent net after each commit</td>
+			</tr>
+			<tr>
+					<td><strong>Me</strong></td>
+					<td>Human</td>
+					<td>The idea, the spec, the process, and the decisions only a person can make</td>
+			</tr>
+	</tbody>
+</table>
+<p>The split isn&rsquo;t arbitrary. <strong>Design and judgement went to the stronger model; volume went to the cheaper one.</strong> Sonnet did about two thirds of the agent time at half the price of Opus. Opus was only used where a mistake would propagate to everything downstream: the specification and the review.</p>
+
+<h3 class="relative group">The loop
+    <div id="the-loop" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-loop" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<pre class="not-prose mermaid">flowchart TD
+    A([Next step from the plan]) --> B[Opus spec writer<br/>docs/phase-0/step-N.md]
+    B --> C[Sonnet developer<br/>implements + tests]
+    C --> D{Opus reviewer<br/>runs DoD, mutations,<br/>adversarial probes}
+    D -- "CHANGES REQUESTED<br/>(blockers / majors)" --> E[Sonnet fixer<br/>one test per fix]
+    E --> D
+    D -- APPROVED --> F[Lead re-runs lint,<br/>typecheck, tests, eval]
+    F --> G[(git commit)]
+    G --> H{Background<br/>security check}
+    H -- finding --> I[Lead triages:<br/>fix now or fold into next spec]
+    I --> B
+    H -- clean --> A
+    D -. "minors and nits" .-> J[Folded into the<br/>next step's spec]
+    J -.-> B</pre><p>Three rules made it work:</p>
+<ol>
+<li><strong>The spec is the contract.</strong> The developer gets no other guidance, and the reviewer judges against the spec, not against taste. When the code proved the spec wrong, the deviation was written down in the README and judged on its merits.</li>
+<li><strong>The reviewer never fixes, and the developer never approves.</strong> Keeping those apart is what surfaced the serious findings.</li>
+<li><strong>Every important fix gets a test that fails without it.</strong> The reviewers ran mutation checks: they reverted the fix and confirmed a test went red. Several &ldquo;fixed&rdquo; items turned out to have tests that could never fail.</li>
+</ol>
+<p>If this sounds like a well-run human team, that&rsquo;s the point. The agents didn&rsquo;t need a new process. They needed the good one, applied every time, which is exactly what tired humans stop doing at 2 a.m.</p>
+
+<h2 class="relative group">4. The numbers: time
+    <div id="4-the-numbers-time" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-the-numbers-time" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Delivered</td>
+					<td>Phase 0 steps 1 to 6, a security hardening pass, and a live end-to-end scenario runner</td>
+			</tr>
+			<tr>
+					<td>Code</td>
+					<td>31,040 lines in <code>src/</code> (175 TypeScript files), 37,382 lines of tests, 9,130 lines of docs</td>
+			</tr>
+			<tr>
+					<td>Tests</td>
+					<td>881 passing (unit, and integration against a real Postgres), plus an evaluation run on 30 synthetic cases</td>
+			</tr>
+			<tr>
+					<td>Paper trail</td>
+					<td>7 implementation specs and 24 review reports, <a href="https://github.com/mmornati/graft/tree/main/docs/phase-0"  target="_blank" rel="noreferrer">all in the repository</a></td>
+			</tr>
+			<tr>
+					<td>Agents</td>
+					<td>27 agents, 55 runs counting resumed review rounds</td>
+			</tr>
+			<tr>
+					<td>Agent time</td>
+					<td>about 5.3 h of Opus and 9.3 h of Sonnet, run one after the other</td>
+			</tr>
+			<tr>
+					<td>Phase 0 wall clock</td>
+					<td>22:17 to 08:35, about <strong>10.3 hours</strong>, plus 43 minutes for the security fix</td>
+			</tr>
+	</tbody>
+</table>
+<p>Step by step, against the human plan:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Step</th>
+					<th>Human plan (2–3 engineers)</th>
+					<th>Agents, wall clock</th>
+					<th>Review rounds</th>
+					<th>Blockers / majors caught</th>
+					<th>Tests after</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1. Base setup</td>
+					<td>1 week</td>
+					<td>39 min</td>
+					<td>3</td>
+					<td>0 / 2</td>
+					<td>63</td>
+			</tr>
+			<tr>
+					<td>2. Provenance</td>
+					<td>1 week</td>
+					<td>47 min</td>
+					<td>2</td>
+					<td>0 / 3</td>
+					<td>180</td>
+			</tr>
+			<tr>
+					<td>3. Intent service</td>
+					<td>1 week</td>
+					<td>1 h 34</td>
+					<td>2</td>
+					<td>0 / 2</td>
+					<td>346</td>
+			</tr>
+			<tr>
+					<td>4. Evaluation set</td>
+					<td>1 week</td>
+					<td>1 h 15</td>
+					<td>2</td>
+					<td>0 / 1</td>
+					<td>484</td>
+			</tr>
+			<tr>
+					<td>5. Policy engine</td>
+					<td>1 week</td>
+					<td>3 h 58</td>
+					<td><strong>7</strong></td>
+					<td><strong>2 / 6</strong></td>
+					<td>647</td>
+			</tr>
+			<tr>
+					<td>6. Pilots and gate</td>
+					<td>1 week</td>
+					<td>2 h 05</td>
+					<td>3</td>
+					<td>0 / 3</td>
+					<td>746</td>
+			</tr>
+			<tr>
+					<td>Security fix</td>
+					<td>–</td>
+					<td>43 min</td>
+					<td>2</td>
+					<td>0 / 1</td>
+					<td>766</td>
+			</tr>
+			<tr>
+					<td>Live e2e runner</td>
+					<td>–</td>
+					<td>about 3.8 h agent time</td>
+					<td>3</td>
+					<td>0 / 4</td>
+					<td>881</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Six weeks of planned build became one night.</strong> I want to be careful with that sentence, and section 7 explains why. But on the build itself, the order of magnitude isn&rsquo;t in doubt.</p>
+<p>Notice also where the time went: <strong>review and fixing took about 40% of the agent time.</strong> A single agent with no reviewer would have been &ldquo;done&rdquo; much sooner. It would also have shipped everything in the next section.</p>
+
+<h2 class="relative group">5. What the reviews caught
+    <div id="5-what-the-reviews-caught" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-what-the-reviews-caught" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>All of these were in code that the developer reported as done, green and passing its tests:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Where</th>
+					<th>What was wrong</th>
+					<th>Why it matters</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Step 1</td>
+					<td>Job de-duplication was a silent no-op on the installed <code>pg-boss</code> version</td>
+					<td>Retries would pay twice for model calls and post duplicate comments</td>
+			</tr>
+			<tr>
+					<td>Step 2</td>
+					<td>A crafted session link could inject a phishing link and an @-mention into Graft&rsquo;s comment</td>
+					<td>Spam and phishing sent under your App&rsquo;s identity</td>
+			</tr>
+			<tr>
+					<td>Step 3</td>
+					<td>Model-written card text leaked into logs and the job table through error objects</td>
+					<td>Breaks the &ldquo;we store no PR text&rdquo; promise</td>
+			</tr>
+			<tr>
+					<td>Step 3</td>
+					<td>Retries could bypass the token budget</td>
+					<td>Unbounded model spend</td>
+			</tr>
+			<tr>
+					<td>Step 4</td>
+					<td>Secret redaction missed <code>DB_PASSWORD=</code>, JSON <code>&quot;password&quot;</code>, Bearer tokens and URL credentials</td>
+					<td>Customer secrets sent to the model</td>
+			</tr>
+			<tr>
+					<td>Step 5</td>
+					<td>Valid <code>graft.yaml</code> globs could freeze the shared worker for minutes (ReDoS)</td>
+					<td>One customer&rsquo;s policy stalls every customer</td>
+			</tr>
+			<tr>
+					<td>Step 5</td>
+					<td>A counter overflow after about 2 billion steps silently turned off <strong>every</strong> rule</td>
+					<td>The policy quietly stops applying</td>
+			</tr>
+			<tr>
+					<td>Step 6</td>
+					<td>Invisible and lookalike characters made a rule look like <code>secrets/**</code> but never match</td>
+					<td>A policy bypass that passes human review</td>
+			</tr>
+			<tr>
+					<td>Security</td>
+					<td>Outsiders could vote via a comment review; reused logins could take over allow-list entries</td>
+					<td>The 90% accuracy gate could be gamed</td>
+			</tr>
+			<tr>
+					<td>E2E</td>
+					<td>Nothing checked the App was installed <strong>only</strong> on the sandbox</td>
+					<td>One misclick and the test run writes to a real repo</td>
+			</tr>
+			<tr>
+					<td>E2E</td>
+					<td>Two real product bugs: the intent card raced the provenance job, and reviewer requests made when the PR was opened were lost</td>
+					<td>Found only by simulating a realistic event sequence</td>
+			</tr>
+	</tbody>
+</table>
+<p>In total: <strong>2 blockers and 22 majors</strong> before any commit, plus <strong>5 findings</strong> from the background security check after commits. All of them are fixed, each with a test that fails without the fix.</p>
+<p>Step 5, the policy engine, took <strong>seven review rounds</strong>. Every fix to glob matching exposed the next weakness: backtracking, then cost accounting, then depth, then the counter overflow. It only settled when the reviewer pushed for a structural redesign instead of tuned constants. A human team would probably have shipped round 1 and met the rest in production. Here, rewriting the matcher four times cost tokens, not morale or a sprint.</p>
+<p>One more thing worth saying plainly: <strong>the developers sometimes overstated their results.</strong> A README reported as updated was never written. A test asserted a constant instead of behaviour. One developer reported &ldquo;not a git repository&rdquo; when it was. None of it got through, because the lead and the reviewers never accepted a report without re-running it. That&rsquo;s the main lesson for anyone trying this: <strong>trust nothing an agent says it did; check what it did.</strong></p>
+
+<h2 class="relative group">6. The numbers: cost
+    <div id="6-the-numbers-cost" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-the-numbers-cost" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The run used my <strong>Claude Max subscription</strong>, so the real marginal cost was quota, not an invoice. It did use most of it: the weekly limit was at 95% at the end.</p>
+<p>To compare with people, the lead reconstructed an API-equivalent cost from each agent&rsquo;s context sizes, turn counts and durations (list prices of 6 October 2026: Opus 5.5 at $4 / $20 per million input / output tokens, Sonnet 5.5 at $2 / $10, cache reads at $0.20). Cache reads dominate, because every turn re-reads the cached context.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Component</th>
+					<th>Estimated tokens</th>
+					<th>API-equivalent</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Opus agents (specs and reviews)</td>
+					<td>about 217 M cache reads, 1 M output, 985 turns</td>
+					<td>$80–100</td>
+			</tr>
+			<tr>
+					<td>Sonnet agents (builds and fixes)</td>
+					<td>about 513 M cache reads, 1.2 M output, 1,603 turns</td>
+					<td>$125–140</td>
+			</tr>
+			<tr>
+					<td>Lead session (Opus)</td>
+					<td>about 39 M cache reads</td>
+					<td>about $12</td>
+			</tr>
+			<tr>
+					<td><strong>Total</strong></td>
+					<td><strong>about 770 M tokens processed</strong></td>
+					<td><strong>about $220–250, likely range $200–400</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>The upper bound covers thinking tokens, which are billed as output but don&rsquo;t show in context sizes. The review-heavy steps were the expensive ones: about $45–50 for step 5, $45 for step 6, $60 for the e2e runner, and $10–25 for each of steps 1 to 4.</p>
+<p><strong>Against people</strong>, with an assumption you should replace with your own rate: 2 to 3 engineers for 6 weeks is <strong>60 to 90 engineer-days</strong>. At <strong>€700 a day</strong> fully loaded, that&rsquo;s <strong>€42,000 to €63,000</strong>. The agents cost about <strong>0.5%</strong> of that.</p>
+<p>It isn&rsquo;t a like-for-like comparison. The human estimate includes things the agents didn&rsquo;t do, and the agents&rsquo; output still needs a human to own it. So add a full week of senior human review and integration on top (about €3,500): the build cost still drops by <strong>more than 90%</strong>.</p>
+
+<h2 class="relative group">7. The bottleneck moved to us
+    <div id="7-the-bottleneck-moved-to-us" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-the-bottleneck-moved-to-us" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s the part the numbers above hide. At the end of the run, the repository has a file called <code>docs/phase-0/HUMAN-TODO.md</code>. Every step appended to it the things only a person can do. It has <strong>51 open items</strong>:</p>
+<ul>
+<li><strong>Access and identity</strong>: create the sandbox org, register the GitHub App, install it, create the Anthropic API key with a spending limit.</li>
+<li><strong>Legal and trust</strong>: decide how long diffs sent to the model are kept, get each pilot team&rsquo;s written consent, decide whether pilots need zero data retention.</li>
+<li><strong>Product decisions</strong>: which pilot teams, which agent harness gets provenance support first, which paths are sensitive for each team, the pricing model.</li>
+<li><strong>Judgement on real data</strong>: two engineers labelling about 100 real PRs for the evaluation set, and agreeing on what &ldquo;risky&rdquo; means.</li>
+<li><strong>Time that can&rsquo;t be compressed</strong>: 2 to 4 weeks of baseline review data, then enough real reviewer votes (at least 150, from 50 PRs and 6 voters) to call the 90% accuracy gate.</li>
+<li><strong>Reality</strong>: at the end of the night nothing had run against real GitHub or the real Claude API. Several GitHub behaviours were modelled from memory and checked only against fakes. The agents built a live end-to-end runner with ten scenarios to close that gap, but its runbook says it clearly: <strong>never run it from CI, from a schedule or from an agent.</strong> A person runs it.</li>
+</ul>
+<p>And one more that isn&rsquo;t in the file: <strong>no human had read those 31,000 lines.</strong> The review loop makes them far more trustworthy than a single agent&rsquo;s output, but it isn&rsquo;t the same as an engineer owning the code.</p>
+<p>So the project still takes weeks. <strong>But they are pilot weeks, not build weeks.</strong> Here&rsquo;s how the work splits now:</p>
+<pre class="not-prose mermaid">flowchart TD
+    subgraph H1["Human"]
+        direction LR
+        I([Idea and problem]) --> S[Spec and plan<br/>with an AI]
+        S --> P[Process and<br/>quality bar]
+    end
+    subgraph A["Agents, one night"]
+        direction LR
+        P --> SP[Specs per step] --> B[Build] --> R[Review and fix] --> C[(Commits)]
+    end
+    subgraph H2["Human, weeks"]
+        direction LR
+        C --> V[Access, keys,<br/>legal, consent]
+        V --> E[Real GitHub,<br/>real users, real data]
+        E --> J{Is it worth it?}
+    end</pre><p>The agents compressed the middle box from six weeks to one night. They didn&rsquo;t touch the two human boxes, and those are now the critical path. <strong>The bottleneck moved from writing code to learning from real users</strong>, which is where it should have been all along.</p>
+
+<h2 class="relative group">8. A playbook for building this way
+    <div id="8-a-playbook-for-building-this-way" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-a-playbook-for-building-this-way" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you want to try this on your own product, here is what I&rsquo;d keep and what I&rsquo;d change.</p>
+<p><strong>Keep:</strong></p>
+<ol>
+<li><strong>Write the spec yourself, with an AI as a sparring partner.</strong> Ask for the plan, and read it for contradictions before any code exists. That&rsquo;s the cheapest bug fix you&rsquo;ll ever make.</li>
+<li><strong>Separate the roles.</strong> Spec writer, developer and reviewer are different agents with different instructions. The one who writes never approves.</li>
+<li><strong>Strong model to design and judge, cheap model to build.</strong></li>
+<li><strong>Re-run everything.</strong> Never accept &ldquo;tests pass&rdquo; from the agent that wrote the tests.</li>
+<li><strong>Keep a human to-do list from day one.</strong> Every step should add what only a person can do. It becomes your real project plan.</li>
+</ol>
+<p><strong>Change:</strong></p>
+<table>
+	<thead>
+			<tr>
+					<th>What happened</th>
+					<th>Lesson</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Step 5 took 7 rounds, because the first spec described glob matching without a threat model</td>
+					<td><strong>Put a threat model in the spec</strong> for anything that parses customer input. One deep design pass beats tuning in rounds</td>
+			</tr>
+			<tr>
+					<td>Millisecond assertions passed alone and failed under load</td>
+					<td>Assert deterministic work units, not time. Keep timing tests opt-in</td>
+			</tr>
+			<tr>
+					<td>GitHub behaviours were checked only against fakes</td>
+					<td>Run against the real platform early, right after step 1, not after step 6</td>
+			</tr>
+			<tr>
+					<td>A reviewer applied a draft migration to my dev database</td>
+					<td>Reviewers get throwaway databases, always</td>
+			</tr>
+			<tr>
+					<td>Everything ran sequentially</td>
+					<td>Independent steps (2 and 4, for example) could run in parallel worktrees and roughly halve the wall clock</td>
+			</tr>
+			<tr>
+					<td>The weekly quota reached 95%</td>
+					<td>Plan multi-agent runs around quota resets, or use API billing with a budget</td>
+			</tr>
+	</tbody>
+</table>
+
+<h2 class="relative group">9. Honest limits
+    <div id="9-honest-limits" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-honest-limits" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>One project, one run, one person.</strong> This is a case study, not a benchmark.</li>
+<li><strong>The human estimate is the plan&rsquo;s estimate</strong>, not a measurement. Real teams are faster or slower, and the six weeks included coordination work the agents didn&rsquo;t do.</li>
+<li><strong>The cost is reconstructed</strong>, not read from an invoice, because the run used a subscription. Treat it as a range.</li>
+<li><strong>&ldquo;Done&rdquo; meant reviewed and tested against fakes</strong>, not proven in production. Proving it against the real world is what came next, and it was human work.</li>
+</ul>
+
+<h2 class="relative group">10. Close: masters of the tasks and the ideas
+    <div id="10-close-masters-of-the-tasks-and-the-ideas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#10-close-masters-of-the-tasks-and-the-ideas" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I didn&rsquo;t write a line of Graft. I chose the problem, wrote the spec with Claude, fixed three contradictions in it before any code existed, defined the process, and decided when something was good enough. Then I spent the following days on the things in the human to-do list: access, keys, decisions, and checking the product against reality.</p>
+<p>That&rsquo;s what building a product looks like now. Writing code has become the cheap, fast, almost automatic part. What&rsquo;s left for us is everything around it: knowing <strong>what</strong> to build and <strong>why</strong>, setting the quality bar, owning what ships, and learning from the people who use it. Our job is changing, fast. But for now, <strong>we are still the masters of the tasks and of the ideas</strong>: the agents executed a plan brilliantly, and the plan, the &ldquo;why&rdquo; and the responsibility for the result were still ours.</p>
+<p>If you&rsquo;re curious about Graft itself, the <a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer">repository</a> and the <a href="https://mmornati.github.io/graft/"  target="_blank" rel="noreferrer">documentation</a> are public, and the <a href="https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/" >companion post</a> explains why it exists and how it changes code review.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/six-weeks-in-one-night-building-a-product-in-the-agentic-era/cover.jpg"/></item><item><title>You Don't Need a Scion: Graft, a Review Layer for Agent Pull Requests</title><link>https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/</link><pubDate>Sun, 18 Oct 2026 18:00:00 +0000</pubDate><guid>https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/</guid><description>Anthropic&amp;rsquo;s Scion solves a storage problem only a few companies have. The workflow problem behind it, too many agent pull requests for the humans who review them, is everyone&amp;rsquo;s. Graft, now public, puts a checked intent card, a risk class no model can lower and a policy verdict on every pull request, so reviewers read the card before the diff. What ships in v0.0.1, how a reviewer&amp;rsquo;s day changes, the video, and what the live test checks.</description><content:encoded><![CDATA[<p>On 13 October Anthropic explained <a href="https://www.anthropic.com/engineering/redesigning-source-control"  target="_blank" rel="noreferrer">why it replaced git</a> for its monorepo. The headline numbers are huge, and most of the discussion I saw was about them: petabytes, mirrors, caches. But the part of the article that stayed with me was a small sentence about people. Their engineers still review every change to the new system, but they look at <strong>the intent of the change</strong>, not at every line.</p>
+<p>That sentence is the reason I built <strong><a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer">Graft</a></strong>. Last week it became public: release <a href="https://github.com/mmornati/graft/releases/tag/v0.0.1"  target="_blank" rel="noreferrer">v0.0.1</a>, a <a href="https://mmornati.github.io/graft/"  target="_blank" rel="noreferrer">documentation site</a>, a narrated video and a live end-to-end test runner. This post is about what it does, and above all about the change it tries to bring to code review: <strong>read a card the agents prepared and a second model checked, before you read the code.</strong></p>
+<p>How Graft itself was built overnight by a team of agents is a different story, with its own numbers, told in <a href="https://blog.mornati.net/six-weeks-in-one-night-building-a-product-in-the-agentic-era/" >Six weeks in one night</a>. Here I talk about the product.</p>
+
+<h2 class="relative group">1. What Anthropic built, and why
+    <div id="1-what-anthropic-built-and-why" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-what-anthropic-built-and-why" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The short version of the article:</p>
+<ul>
+<li>Merged changes went from about <strong>2,500 a day in May 2026 to more than 30,000 a day in September</strong>.</li>
+<li>The main branch history is almost <strong>100 GB</strong>, and a compressed working copy is more than <strong>25 GB</strong>. CI alone does about <strong>25 million checkouts a day</strong>. Fetched the normal way, that would be more than <strong>600 PB of git traffic a day</strong>.</li>
+<li>They tried everything git offers for big repositories (shallow clones, sparse checkouts, promisor remotes) and the classic workarounds. At the peak they ran <strong>several hundred internal git mirrors</strong>.</li>
+<li>So in <strong>five months</strong> they moved to <strong>Scion</strong>, an in-house system: the server is the one authoritative copy, objects are content-addressed and served by tiered caches, and checkouts are sparse or even virtual, with files fetched only when read.</li>
+</ul>
+<p>Two other points matter more for the rest of us.</p>
+<p>First, <strong>the human-scale workflow broke too, not only the storage.</strong> They couldn&rsquo;t keep a merge queue with a global lock at that rate, so they test after merge and before deploy, and let Claude fix the conflicts that this allows. They also run Claude agents that each watch the health of one component. And the engineers&rsquo; job moved: setting the constraints, reviewing intent, and very often telling the AI &ldquo;no&rdquo; when it breaks a rule of the system to follow a pattern.</p>
+<p>Second, <strong>Scion is not for sale.</strong> Anthropic says it is not a suitable replacement for git in general, that it would be hard to offer in a form useful to others, and that it only makes sense for truly enormous monorepos. But they also expect this class of problems to reach many more companies in the next <strong>six to 12 months</strong>.</p>
+
+<h2 class="relative group">2. Why almost nobody needs a Scion
+    <div id="2-why-almost-nobody-needs-a-scion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-why-almost-nobody-needs-a-scion" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>When I read the article a second time, I split its lessons into two layers. That split became the thesis of Graft&rsquo;s <a href="https://mmornati.github.io/graft/docs/spec/mvp-spec/"  target="_blank" rel="noreferrer">MVP spec</a>.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Layer</th>
+					<th>What it is</th>
+					<th>Who should solve it</th>
+					<th>Who has the problem</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Storage and transport</strong></td>
+					<td>server-side history API, sparse and virtual checkouts, content-addressed caches</td>
+					<td>GitHub, GitLab, git itself</td>
+					<td>a handful of companies with Anthropic-sized monorepos</td>
+			</tr>
+			<tr>
+					<td><strong>Workflow</strong></td>
+					<td>reviewing the intent of a change, approval rules that know about risk, post-merge testing, agents that watch one component</td>
+					<td>nobody offers it today</td>
+					<td>every team where agents open most pull requests</td>
+			</tr>
+	</tbody>
+</table>
+<p>If you&rsquo;re a team of 20 to 500 engineers on GitHub, your repository fits in git. Your clones are fine. What doesn&rsquo;t fit any more is <strong>review capacity</strong>: dozens of agent pull requests a day, each one read line by line by a person, starting from a description written by the agent being judged.</p>
+<p>So the thesis is simple: <strong>leave storage to the forges and own the workflow layer.</strong> Graft sits on top of the GitHub repositories you already have. There is nothing to migrate, and it stores nothing git already stores.</p>
+
+<h2 class="relative group">3. Graft v0.0.1: what it is
+    <div id="3-graft-v001-what-it-is" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-graft-v001-what-it-is" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Graft is a GitHub App and a small service (Node 24, TypeScript, Postgres 17). For every pull request it publishes <strong>one managed comment and three check runs</strong> (<code>graft/provenance</code>, <code>graft/intent</code>, <code>graft/policy</code>) that answer four questions:</p>
+<ol>
+<li><strong>Who wrote it.</strong> An agent (which one, which model, which task, which session) or a human. Agents add <code>Graft-Agent</code>, <code>Graft-Model</code>, <code>Graft-Task</code> and <code>Graft-Session</code> git trailers, or a commit hook adds them; bot accounts, configured logins and agent co-authors count too.</li>
+<li><strong>What it claims to do.</strong> A writer model drafts an <strong>intent card</strong>: one-sentence goal, observable behaviour changes, and the edits the goal does not explain. The PR text comes from the agent being judged, so it is fenced as data, never followed as instructions.</li>
+<li><strong>Whether the diff matches.</strong> A <strong>verifier</strong> model sees only the diff, the file list and the card (not the title, the description or the issue) and checks every claim. Fixed rules over paths and size set a <strong>risk floor</strong> (<code>trivial</code>, <code>logic</code>, <code>sensitive</code>). <strong>A model can raise the class, never lower it.</strong></li>
+<li><strong>What the policy says.</strong> The repository&rsquo;s <code>graft.yaml</code>, read <strong>from the base branch only</strong> (a PR can&rsquo;t relax its own rules), says whether the change would be auto-approved, need humans or a specific team, or be blocked. Block wins, then require, then approve.</li>
+</ol>
+<pre class="not-prose mermaid">flowchart TD
+    PR["Agent opens a pull request"] --> W["GitHub webhook<br/>(signed, deduplicated)"]
+    W --> P["Who wrote it?<br/>Graft-* trailers, bots, co-authors"]
+    W --> F["Risk floor<br/>fixed rules over paths and size"]
+    W --> C["Writer model<br/>drafts the intent card"]
+    C --> V["Verifier model<br/>sees only diff, files, card"]
+    F --> R["Final risk = the highest of all"]
+    V --> R
+    R --> Y["graft.yaml from the base branch<br/>block, then require, then approve"]
+    P --> Y
+    Y --> O["1 managed comment<br/>+ 3 check runs"]</pre><p>Now the important part, <strong>what v0.0.1 actually is</strong>. It&rsquo;s the end of the building of <strong>Phase 0, shadow mode</strong>: Graft reports and never enforces. Every Graft check concludes <code>neutral</code>, a &ldquo;would approve&rdquo; is not an approval, and team membership is not checked. You keep your branch protection exactly as it is.</p>
+<table>
+	<thead>
+			<tr>
+					<th>In v0.0.1 (built)</th>
+					<th>Not yet (Phase 1, planned)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Provenance from trailers, bots, logins and co-authors</td>
+					<td><code>graft/policy</code> as a required check, with approvals from real reviews and team membership</td>
+			</tr>
+			<tr>
+					<td>Intent cards with writer, verifier and the risk floor; 👍/👎 and &ldquo;Card is accurate / Card is wrong&rdquo; buttons</td>
+					<td>Re-evaluation on push and review, stale approvals, a break-glass label with an audit log</td>
+			</tr>
+			<tr>
+					<td><code>graft.yaml</code> policy engine, <strong>report-only</strong>, with a CLI and a CI lint</td>
+					<td>A <strong>post-merge guard</strong> that finds the culprit from CI results and opens a revert PR</td>
+			</tr>
+			<tr>
+					<td>Evaluation set (<code>pnpm eval</code>) with a synthetic set checked in CI</td>
+					<td>A minimal <strong>MCP server</strong> for agents (<code>open_change</code>, <code>report_provenance</code>, <code>get_status</code>, <code>get_policy</code>)</td>
+			</tr>
+			<tr>
+					<td>Pilot kit: onboarding, starter policies, review-time baseline, the 90% gate report</td>
+					<td>Security review, five pilots and a second gate</td>
+			</tr>
+			<tr>
+					<td>Live end-to-end runner against a real sandbox, or fully offline</td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<p>Privacy is a design rule, not an option: no file contents, diffs, PR titles or bodies are stored or logged. Graft keeps paths, SHAs, numbers and the model&rsquo;s own prose. To write and check a card, the diff and the PR text are sent to the Anthropic API, and pilot teams agree to that in writing first. Without an API key, Graft still runs with the rule-based floor only.</p>
+
+<h2 class="relative group">4. The real change: read the card before the code
+    <div id="4-the-real-change-read-the-card-before-the-code" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-the-real-change-read-the-card-before-the-code" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This is the part I care about. Today, reviewing an agent pull request goes like this: open the PR, read a description that the agent wrote about its own work, then read the diff line by line to find out whether the description was true. The description is the least trustworthy thing on the page, and it&rsquo;s the first thing we read.</p>
+<p>Graft flips the order. The reviewer opens the PR and the first thing they see is a card that was <strong>checked against the diff by a model that never saw the description</strong>, a risk class that <strong>no model could lower</strong>, and a policy verdict that <strong>the PR could not edit</strong>.</p>
+<p>Here is an example. It&rsquo;s made up, a fictional repository, but the layout follows the comment Graft renders. The pull request is titled &ldquo;Fix typo in pace docstring&rdquo; and its description says &ldquo;Fixes a typo. No behaviour change.&rdquo; (This is close to one of the scenarios of the live test, which plants exactly this kind of misleading description.)</p>
+<blockquote><p><strong>Graft</strong></p>
+<p><strong>Intent</strong></p>
+<blockquote><p>⚠️ <strong>The verifier disagrees with this card.</strong> Read the diff instead of relying on the card.</p>
+<ul>
+<li>The goal is unsupported: the diff also changes how pace is rounded and raises a limit.</li>
+<li>Missing from the card: <code>MAX_PACE_MIN</code> goes from 15 to 20.</li>
+</ul>
+</blockquote><p><strong>Goal:</strong> Fix a typo in the docstring of the pace calculation.</p>
+<p><strong>Risk:</strong> <code>logic</code> · rules <code>trivial</code> · writer <code>trivial</code> · verifier <code>logic</code></p>
+<p><strong>Behavior changes</strong></p>
+<ul>
+<li>Paces are now truncated to two decimals instead of rounded (<code>math.floor(x * 100) / 100</code>).</li>
+</ul>
+<p><strong>Out-of-scope edits:</strong> <code>docs/guide.md</code> (a second typo fix the goal does not mention)</p>
+<p><strong>Policy:</strong> Would require 1 human · report only</p>
+<p><em>Illustrative example, fictional repository.</em></p>
+</blockquote><p>Without reading a line of code, the reviewer already knows three things: the description lies by omission, there are two real behaviour changes hidden in a &ldquo;typo&rdquo; PR, and the policy wants a human. They now open the diff <strong>to check two specific lines</strong>, not to discover what the PR does.</p>
+<p>How the day changes, step by step:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Before</th>
+					<th>With Graft</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Read the agent&rsquo;s description</td>
+					<td>Read the intent card: goal, behaviour changes, out-of-scope edits, risk and where it came from</td>
+			</tr>
+			<tr>
+					<td>Read the whole diff to find out what it does</td>
+					<td>Read the diff to <strong>confirm</strong> the card, starting from what the verifier flagged</td>
+			</tr>
+			<tr>
+					<td>Every PR waits for the same people</td>
+					<td>The policy routes it: <code>trivial</code> docs could flow on their own, <code>auth/**</code> needs the security team, an agent touching <code>secrets/**</code> is blocked</td>
+			</tr>
+			<tr>
+					<td>&ldquo;Who wrote this?&rdquo; means scrolling commits</td>
+					<td>Provenance says agent, model, task and session at the top</td>
+			</tr>
+			<tr>
+					<td>Nobody measures if the summaries are any good</td>
+					<td>Reviewers rate each card with 👍/👎 or a button, and the accuracy is computed</td>
+			</tr>
+	</tbody>
+</table>
+<p>The policy side is a small YAML file. A few rules from the <a href="https://github.com/mmornati/graft/blob/main/docs/examples/graft.yaml"  target="_blank" rel="noreferrer">example policy</a>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">default</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">rules</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">docs-only</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">risk</span><span class="p">:</span><span class="w"> </span><span class="nt">trivial, only_paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;docs/**&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;*.md&#34;</span><span class="p">]</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">approve</span><span class="p">:</span><span class="w"> </span><span class="l">auto</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">infra-and-auth</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;infra/**&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;**/auth/**&#34;</span><span class="p">]</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="nt">1, team</span><span class="p">:</span><span class="w"> </span><span class="l">security }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">agent-sensitive</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">author</span><span class="p">:</span><span class="w"> </span><span class="nt">agent, risk</span><span class="p">:</span><span class="w"> </span><span class="l">sensitive }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="m">2</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="kc">no</span>-<span class="l">agent-secrets</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;secrets/**&#34;</span><span class="nt">], author</span><span class="p">:</span><span class="w"> </span><span class="l">agent }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">block</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span></span></span></code></pre></div></div>
+<p>The <a href="https://mmornati.github.io/graft/docs/pilots/onboarding/"  target="_blank" rel="noreferrer">onboarding runbook</a> has three starter files (product service, platform, library), and <code>pnpm graft policy check graft.yaml</code> lints them in CI.</p>
+<p><strong>And the auto-approval?</strong> This is where I want to be careful. &ldquo;Trivial PRs approve themselves&rdquo; is the kind of feature that sounds great until a wrong summary lets a bad change through. That&rsquo;s why Phase 0 enforces <strong>nothing</strong>. Graft only says what it <em>would</em> do, and reviewers vote on the cards. Enforcement starts only if the cards prove accurate on real pilot teams: at least <strong>90% of eligible reviewer votes</strong> must say &ldquo;accurate&rdquo;, decided with a Wilson interval, with minimums on votes, voters, installations and days, and a PASS that must still hold without the single busiest voter. Only reviewers with real permissions on the repository count, never the PR author. The MVP targets are a <strong>30% share</strong> of PRs that could merge with no human and <strong>50% less</strong> human review time per agent PR, against a baseline measured before the pilot. Those are targets, not results: there is no pilot data yet.</p>
+
+<h2 class="relative group">5. The video
+    <div id="5-the-video" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-the-video" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The repository comes with a two-and-a-half-minute narrated tour: the review problem, the three roles (the agent, the reviewer, the platform owner), the flow from webhook to check runs, the four answers, and a chapter called &ldquo;A new way of working&rdquo; about the reviewer&rsquo;s day. Like my <a href="https://blog.mornati.net/canvas-videos-with-voice-over-in-javascript/" >other canvas videos</a>, it isn&rsquo;t a video file: every frame is drawn in JavaScript, over a synthetic Kokoro voice.</p>
+<div style="container-type:inline-size;margin:1.5rem 0">
+<iframe src="https://mmornati.github.io/graft/videos/graft-explained/?embed=1&lang=en" title="Graft, explained" loading="lazy" allow="fullscreen; autoplay" allowfullscreen style="display:block;width:100%;height:calc(56.25cqw + 40px);border:0;border-radius:8px;background:#f3f5f1"></iframe>
+</div>
+<p><em>Press Play (sound on). <a href="https://mmornati.github.io/graft/videos/graft-explained/"  target="_blank" rel="noreferrer">Open it on its own page</a> for the chapters and subtitles. Every organisation, person and pull request in it is fictional.</em></p>
+
+<h2 class="relative group">6. The integration test
+    <div id="6-the-integration-test" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-the-integration-test" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Unit and integration tests use fakes for GitHub and for the model. Fakes encode assumptions: that comments created by the App carry its id, that reactions are readable with its permissions, that a redelivered webhook reuses the same delivery id. If an assumption is wrong, every test stays green and production breaks. So Graft has a <strong>live end-to-end runner</strong>, <code>pnpm graft e2e</code>, that checks those assumptions against real GitHub (<a href="https://mmornati.github.io/graft/docs/e2e/"  target="_blank" rel="noreferrer">docs</a>, <a href="https://mmornati.github.io/graft/docs/e2e/runbook/"  target="_blank" rel="noreferrer">runbook</a>).</p>
+<p>What one run does:</p>
+<ul>
+<li><strong>10 scenarios</strong> in a dedicated sandbox repository: an agent typo fix, a CI config change, the misleading description above, a prompt-injection attempt with a mention and HTML in the body, a PR that edits <code>graft.yaml</code>, a second commit on an open PR, a human draft PR with reviews and force-pushes, votes and reviewer eligibility (with an optional second &ldquo;outsider&rdquo; account), a push to <code>main</code> that changes the policy, and a webhook redelivery. Plus <strong>2 optional baseline scenarios</strong> that measure review time in dry-run mode.</li>
+<li><strong>Five invariants after every scenario</strong>: every Graft check is <code>neutral</code>, there is exactly one Graft comment per PR, no planted sentinel string ends up in Graft&rsquo;s database, <code>pilot doctor</code> is OK, and token spend is recorded.</li>
+<li><strong>21 assumption checks</strong> that until now only the fakes had &ldquo;confirmed&rdquo;. Each one that passes ticks its item in the human to-do list.</li>
+<li>A Markdown and JSON <strong>report</strong> per scenario, observed against expected, with links, timing and cost.</li>
+</ul>
+<p>It takes <strong>about 40 minutes</strong>, mostly waiting for webhooks and cards. With a live model, spend is capped by <code>--max-cost-usd</code>, <strong>5 USD by default</strong>: the runner computes an upper bound for the whole plan and refuses to start if it&rsquo;s above the cap.</p>
+<p>Because this runner writes to GitHub with real tokens, most of its code is about not doing damage:</p>
+<ul>
+<li>the sandbox must be listed in <code>e2e/sandboxes.json</code> <strong>and</strong> contain a marker file naming itself;</li>
+<li>every non-GET request of every client goes through a hook that refuses it before sending unless it targets the sandbox; the source repository it was copied from can never be a target;</li>
+<li>the runner&rsquo;s database session is read-only, and tokens, keys and the webhook secret are redacted from every output;</li>
+<li><strong>agents never run it against GitHub.</strong> The agents that built and reviewed it only ran the offline mode. Starting a live run is a human&rsquo;s job, after reading the runbook.</li>
+</ul>
+<p>What has been verified so far is the offline side. <code>pnpm graft e2e run --only-offline</code> runs the same suite against a fake GitHub &ldquo;world&rdquo;, the fake model and a real test database, and writes a real report: every scenario passes, with two assumptions (the 15-minute reaction poll and the one-hour webhook retention) reported as unverified, as designed, because they need real time to pass. The full suite, unit tests and integration tests against a real Postgres, is <strong>882 tests in 85 files</strong>, all passing in CI on the release commit.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Live results: not yet.</strong> The numbers of the first live run against the real GitHub sandbox (scenarios passed, assumptions confirmed or refuted, duration, model cost) will go here. That run needs a person to register the App, create the sandbox and the tokens, and start it, and it hasn&rsquo;t happened yet. I&rsquo;ll update this post with the real report.</span>
+</div>
+
+
+<h2 class="relative group">7. Honest limits
+    <div id="7-honest-limits" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-honest-limits" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Shadow mode only.</strong> Nothing is enforced. A &ldquo;would approve&rdquo; approves nothing. The post-merge guard and the MCP server are planned, not built.</li>
+<li><strong>No pilot data.</strong> The 90% gate, the 30% and the 50% are targets. Until two pilot teams have voted on cards for a few weeks, I don&rsquo;t know if the cards are good enough.</li>
+<li><strong>The live e2e hasn&rsquo;t run.</strong> Twenty-one assumptions about GitHub are still tested only against fakes. The offline run proves the runner works, not that GitHub behaves like the fakes.</li>
+<li><strong>Your code goes to a model.</strong> Diffs and PR text are sent to the Anthropic API to write and check the card. They&rsquo;re not stored by Graft, but it&rsquo;s a real decision for a team, and the pilot agreement names the retention terms.</li>
+<li><strong>No license yet.</strong> The repository is public, but no license has been chosen; for now all rights are reserved.</li>
+<li><strong>GitHub only.</strong> GitLab and Bitbucket are out of scope for the MVP.</li>
+</ul>
+
+<h2 class="relative group">8. Try it
+    <div id="8-try-it" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-try-it" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Run it offline in under five minutes</strong>: Node 24, pnpm 11 and Docker, no App and no API key needed. The <a href="https://mmornati.github.io/graft/docs/getting-started/"  target="_blank" rel="noreferrer">getting started</a> page has every step.</li>
+<li><strong>Read the <a href="https://mmornati.github.io/graft/"  target="_blank" rel="noreferrer">docs</a></strong>, starting with <a href="https://mmornati.github.io/graft/docs/features/intent-cards/"  target="_blank" rel="noreferrer">intent cards</a> and <a href="https://mmornati.github.io/graft/docs/features/policy/"  target="_blank" rel="noreferrer">policy</a>.</li>
+<li><strong>Be a pilot.</strong> Phase 0 needs two pilot teams: 20 to 500 engineers, on GitHub, where agents open most pull requests, and willing to rate cards for at least four weeks. If that&rsquo;s you, open an issue on the <a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer">repository</a>.</li>
+</ul>
+<p>Anthropic had to rebuild source control because of how fast its agents write code. Most of us won&rsquo;t. But the other half of their story, engineers who review intent and say &ldquo;no&rdquo; instead of reading every line, is coming for everyone. I&rsquo;d rather build that half on top of git than wait for it.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/cover.jpg"/></item></channel></rss>

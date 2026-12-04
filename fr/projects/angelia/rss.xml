@@ -1,0 +1,1147 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Angelia on Mornati Blog</title><link>https://blog.mornati.net/fr/projects/angelia/</link><description>Recent content in Angelia on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Wed, 18 Nov 2026 08:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/projects/angelia/rss.xml" rel="self" type="application/rss+xml"/><item><title>Arrêtez de scruter les releases, laissez-les arriver dans votre CI : Angelia, un bus d'événements de versions auto-hébergé</title><link>https://blog.mornati.net/fr/angelia-arreter-de-scruter-les-releases-et-les-recevoir-dans-la-ci/</link><pubDate>Wed, 18 Nov 2026 08:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/angelia-arreter-de-scruter-les-releases-et-les-recevoir-dans-la-ci/</guid><description>GitHub Actions ne peut pas réagir à une release du dépôt de quelqu&amp;rsquo;un d&amp;rsquo;autre, alors les mainteneurs de plugins scrutent avec un cron que GitHub dit pouvoir être en retard ou abandonné. Angelia surveille PyPI, npm, crates.io, GitHub et GitLab à votre place et pousse un événement signé par nouvelle version. Home Assistant 2026.11.2 a été détecté 3 secondes après sa publication et testé dans la CI de mon intégration une heure plus tard. Et 10 000 surveillances tiennent dans 1 vCPU et 256 Mo.</description><content:encoded><![CDATA[<p>Tous les logiciels que je maintiens reposent sur quelque chose que je ne contrôle pas : une bibliothèque, un framework, une plateforme. Quand l&rsquo;un d&rsquo;eux publie une nouvelle version, c&rsquo;est exactement le moment où mon code peut casser. La plupart du temps, il ne se passe rien. Parfois une fonction a été renommée, une classe de base a changé, une API dépréciée a enfin été supprimée, et je l&rsquo;apprends par le rapport de bug d&rsquo;un utilisateur une semaine plus tard.</p>
+<p>C&rsquo;est encore plus vrai quand ce qu&rsquo;on maintient est <strong>un plugin d&rsquo;un gros projet</strong>. Une intégration Home Assistant vit à l&rsquo;intérieur de Home Assistant : elle importe ses classes, suit ses conventions et tourne dans sa boucle d&rsquo;événements. Home Assistant publie une nouvelle version chaque mois, avec des bêtas la semaine précédente. Donc chaque mois, mes intégrations peuvent casser sans que je change une seule ligne.</p>
+<p>La solution semble simple : <em>quand une nouvelle version sort, lancer mes tests dessus</em>. Mais il manque une pièce. GitHub peut démarrer un workflow quand quelque chose se passe <strong>dans votre dépôt</strong> (un push, une pull request, une release que vous publiez). Il ne peut pas en démarrer un quand quelque chose se passe <strong>dans celui de quelqu&rsquo;un d&rsquo;autre</strong> : il n&rsquo;existe aucun événement « home-assistant/core a publié 2026.11.2 » auquel s&rsquo;abonner. Alors tout le monde scrute.</p>
+<p><strong><a href="https://github.com/angelia-dev/angelia"  target="_blank" rel="noreferrer">Angelia</a></strong> inverse le modèle. Vous lui dites de quoi vous dépendez (les <em>surveillances</em>, ou <em>watches</em>), il les vérifie efficacement, et quand une nouvelle version apparaît il <strong>pousse</strong> un événement propre et signé vers qui en a besoin : un workflow GitHub, un webhook, un canal de chat, un agent IA. Cet article explique pourquoi je l&rsquo;ai construit, montre le vrai exemple Home Assistant qui tourne sur mon intégration, puis détaille son fonctionnement interne et le peu qu&rsquo;il coûte à faire tourner.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>En bref.</strong> Angelia est un bus d&rsquo;événements de versions auto-hébergé écrit en Go : <strong>détecter → normaliser → livrer</strong>. Il surveille PyPI, npm, crates.io et les releases GitHub et GitLab, et envoie un <a href="https://cloudevents.io/"  target="_blank" rel="noreferrer">CloudEvent</a> par nouvelle version vers GitHub (<code>repository_dispatch</code>), des webhooks signés, le chat, ou les agents via une API de lecture, SSE et MCP. Un seul binaire, SQLite ou Postgres, Apache-2.0. <a href="https://angelia-dev.github.io/docs/"  target="_blank" rel="noreferrer">Documentation</a>.</span>
+</div>
+
+
+<h2 class="relative group">1. Pourquoi j&rsquo;en avais besoin : dépendre de versions qu&rsquo;on ne contrôle pas
+    <div id="1-pourquoi-jen-avais-besoin--dépendre-de-versions-quon-ne-contrôle-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-pourquoi-jen-avais-besoin--d%c3%a9pendre-de-versions-quon-ne-contr%c3%b4le-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Je maintiens deux intégrations personnalisées pour Home Assistant :</p>
+<ul>
+<li><a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer"><strong>Hitachi CSNet Home</strong></a>, qui pilote ma pompe à chaleur Hitachi via son API cloud (<a href="https://blog.mornati.net/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/" >l&rsquo;histoire de la rétro-ingénierie est ici</a>, en anglais) ;</li>
+<li><a href="https://github.com/mmornati/home-assistant-mel-garbage-collection"  target="_blank" rel="noreferrer"><strong>MEL Garbage Collection</strong></a>, qui affiche les jours de collecte des déchets de la Métropole Européenne de Lille sous forme de calendrier et de capteurs.</li>
+</ul>
+<p>Les deux ont le même problème. Elles sont petites, changent rarement, et dépendent d&rsquo;une plateforme qui change <strong>tous les mois</strong>. Il y a un mois, j&rsquo;ai reconstruit la CI de CSNet pour que <a href="https://blog.mornati.net/fr/home-assistant-sort-chaque-mois-claude-lit-les-notes-de-version/" >Claude lise chaque version de Home Assistant</a> et ouvre une issue avec ce qui risque de casser. Ce workflow avait besoin d&rsquo;un déclencheur : <em>« une nouvelle version de Home Assistant est sortie »</em>.</p>
+<p>Le même besoin apparaît partout dès qu&rsquo;on le cherche :</p>
+<ul>
+<li>une bibliothèque épinglée dans <code>requirements.txt</code> publie une version mineure : on veut que la suite de tests tourne dessus <strong>avant</strong> que Renovate ou Dependabot n&rsquo;ouvre la PR, ou avant que les utilisateurs ne mettent à jour ;</li>
+<li>une image de base ou un outil en ligne de commande utilisé dans la CI reçoit un correctif de sécurité : on veut le savoir aujourd&rsquo;hui, pas au prochain rebuild planifié ;</li>
+<li>un agent IA qui maintient un projet devrait être prévenu qu&rsquo;une chose a changé, au lieu de tout réexaminer à chaque exécution.</li>
+</ul>
+<p>Le schéma commun : <strong>un événement se produit en amont, et la réaction appartient à l&rsquo;aval</strong>, dans un endroit que l&rsquo;amont ne connaît pas.</p>
+
+<h2 class="relative group">2. Pourquoi scruter depuis GitHub Actions n&rsquo;est pas la solution
+    <div id="2-pourquoi-scruter-depuis-github-actions-nest-pas-la-solution" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-pourquoi-scruter-depuis-github-actions-nest-pas-la-solution" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Faute d&rsquo;événement auquel s&rsquo;abonner, le contournement habituel est un workflow planifié. Mon dépôt CSNet avait exactement ça jusqu&rsquo;à la semaine dernière, dans <code>ha-release-review.yaml</code> :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># GitHub has no webhook for releases of another repository, so this polls PyPI.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">on</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">schedule</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">cron</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;17 */6 * * *&#39;</span></span></span></code></pre></div></div>
+<p>Toutes les six heures, un runner démarre, installe Python, demande à PyPI la dernière version de Home Assistant, la compare avec ce qu&rsquo;il a déjà analysé, et dans presque toutes les exécutions ne fait rien. Ça marche, mais il y a trois problèmes.</p>
+<p><strong>Ce n&rsquo;est pas fiable, et GitHub le dit.</strong> La <a href="https://docs.github.com/fr/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule"  target="_blank" rel="noreferrer">documentation de l&rsquo;événement <code>schedule</code></a> est explicite : l&rsquo;événement peut être retardé pendant les périodes de forte charge, le début de chaque heure est une période de forte charge, et si la charge est suffisamment élevée, certains jobs en file d&rsquo;attente peuvent être abandonnés. En plus, dans un dépôt public, les workflows planifiés sont automatiquement désactivés après 60 jours sans activité. Un petit plugin stable est exactement le genre de dépôt qui reste deux mois sans activité, et la surveillance s&rsquo;arrête alors en silence.</p>
+<p><strong>C&rsquo;est lent par construction.</strong> Avec un cron toutes les six heures, une version attend en moyenne trois heures avant d&rsquo;être remarquée, plus quand l&rsquo;exécution est retardée. Scruter toutes les cinq minutes à la place consomme des minutes de runner et du quota d&rsquo;API pour rien 99 % du temps.</p>
+<p><strong>Ça ne passe pas à l&rsquo;échelle de ce dont on dépend.</strong> Chaque dépôt scrute chaque dépendance de son côté. Deux intégrations qui surveillent Home Assistant, ce sont deux crons qui posent la même question. Dix projets avec dix dépendances chacun, ce sont cent petits jobs de scrutation, chacun avec son état, son token et ses bugs (« ai-je déjà analysé cette version ? »).</p>
+<p>Scruter n&rsquo;est pas mauvais en soi : il faut bien que quelqu&rsquo;un interroge le registre. Le problème, c&rsquo;est <strong>qui</strong> scrute et <strong>à quelle fréquence</strong>. C&rsquo;est la partie qu&rsquo;Angelia prend en charge.</p>
+
+<h2 class="relative group">3. L&rsquo;idée : inverser le modèle
+    <div id="3-lidée--inverser-le-modèle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-lid%c3%a9e--inverser-le-mod%c3%a8le" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Angelia scrute une seule fois, de façon centralisée et soigneuse, et transforme ça en <strong>push</strong> :</p>
+<ol>
+<li><strong>Vous déclarez des surveillances</strong> : « home-assistant/core sur les releases GitHub », « requests sur PyPI », « serde sur crates.io ». Chaque surveillance a un intervalle, un schéma de version (SemVer, PEP 440, CalVer…) et une politique (inclure les pré-versions ou non, ignorer les patchs, attendre un délai de refroidissement).</li>
+<li><strong>Angelia détecte</strong> une nouvelle version, la compare avec la précédente et calcule le type de changement : majeur, mineur, patch, pré-version, retrait.</li>
+<li><strong>Il écrit un événement de version immuable</strong> au format <a href="https://cloudevents.io/"  target="_blank" rel="noreferrer">CloudEvents</a>, avec le paquet, la version, la version précédente, le type de saut, les URL et les labels de la surveillance.</li>
+<li><strong>Il livre cet événement</strong> à chaque abonnement qui correspond : un <code>repository_dispatch</code> sur un dépôt GitHub, un webhook signé, un message de chat, ou un flux que les agents peuvent lire.</li>
+</ol>
+<pre class="not-prose mermaid">flowchart TD
+  UP[Registres amont<br/>GitHub · PyPI · npm · crates.io] -->|vérifiés une fois, au centre| A[Angelia<br/>détecter, normaliser, appliquer la politique]
+  A --> E[(Un événement de version<br/>par nouvelle version)]
+  E -->|push| CI[GitHub Actions<br/>repository_dispatch]
+  E -->|push| WH[Webhooks signés]
+  E -->|push| CH[Chat]
+  E -->|lecture| AG[Agents<br/>API · SSE · MCP]</pre><p>Le dépôt ne demande plus « y a-t-il du nouveau ? » toutes les six heures. Il a simplement un workflow qui dit <em>« quand Angelia me dit que Home Assistant a publié une version, teste-la »</em>. Pas de cron, pas d&rsquo;état, pas de logique « déjà vu » dans le dépôt.</p>
+
+<h2 class="relative group">4. Un vrai exemple : Home Assistant 2026.11.2 et mon intégration CSNet
+    <div id="4-un-vrai-exemple--home-assistant-2026112-et-mon-intégration-csnet" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-un-vrai-exemple--home-assistant-2026112-et-mon-int%c3%a9gration-csnet" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>C&rsquo;est la <a href="https://angelia-dev.github.io/docs/recipes/home-assistant-agentic/"  target="_blank" rel="noreferrer">recette de la documentation</a>, qui tourne pour de vrai sur mon instance. Toute la chaîne est aussi dans cette vidéo narrée de 90 secondes (comme <a href="https://blog.mornati.net/fr/videos-narrees-sans-fichier-video-canvas-javascript/" >mes autres vidéos</a>, elle est dessinée en JavaScript sur un canvas, ce n&rsquo;est pas un fichier vidéo ; la narration est en anglais, les sous-titres aussi) :</p>
+<div style="container-type:inline-size;margin:1.5rem 0">
+<iframe src="https://blog.mornati.net/videos/angelia-home-assistant/?embed=1&lang=en" title="Home Assistant to an agentic PR" loading="lazy" allow="fullscreen; autoplay" allowfullscreen style="display:block;width:100%;height:calc(56.25cqw + 40px);border:0;border-radius:8px;background:#0d0b2a"></iframe>
+</div>
+<p><em>Appuyez sur Play (avec le son). <a href="https://blog.mornati.net/videos/angelia-home-assistant/?lang=en" >Ouvrez-la en pleine page</a> pour avoir la liste des chapitres.</em></p>
+
+<h3 class="relative group">Côté Angelia
+    <div id="côté-angelia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#c%c3%b4t%c3%a9-angelia" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Une destination (<em>sink</em>, où envoyer), une surveillance (quoi vérifier), un abonnement (quels événements vont vers quelle destination) :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># watches.yaml</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">sinks</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">csnet-home-ci</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l">github-dispatch</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">config</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">repo</span><span class="p">:</span><span class="w"> </span><span class="l">mmornati/home-assistant-csnet-home</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">token_ref</span><span class="p">:</span><span class="w"> </span><span class="l">gh-dispatch-csnet     </span><span class="w"> </span><span class="c"># PAT fin : Contents en lecture/écriture sur ce dépôt uniquement</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">event_type</span><span class="p">:</span><span class="w"> </span><span class="l">ha-release</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">watches</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">home-assistant</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="l">github-release</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">coordinates</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">repo</span><span class="p">:</span><span class="w"> </span><span class="l">home-assistant/core }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">scheme</span><span class="p">:</span><span class="w"> </span><span class="l">calver                     </span><span class="w"> </span><span class="c"># 2026.11.2, 2026.12.0b0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">interval</span><span class="p">:</span><span class="w"> </span><span class="l">30m</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">labels</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">consumer</span><span class="p">:</span><span class="w"> </span><span class="l">csnet-home }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">policy</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">prerelease</span><span class="p">:</span><span class="w"> </span><span class="l">include              </span><span class="w"> </span><span class="c"># les bêtas aussi : trouver la casse avant les utilisateurs</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">subscriptions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">ha-to-csnet-home</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sink</span><span class="p">:</span><span class="w"> </span><span class="l">csnet-home-ci</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">filter</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">labels</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">consumer</span><span class="p">:</span><span class="w"> </span><span class="l">csnet-home }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">release.published, release.prerelease]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">policy</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">cooldown</span><span class="p">:</span><span class="w"> </span><span class="l">1h                     </span><span class="w"> </span><span class="c"># laisser le wheel arriver sur PyPI ; l&#39;ignorer s&#39;il est retiré</span></span></span></code></pre></div></div>
+<p>Quelques lignes méritent une explication :</p>
+<ul>
+<li><strong><code>scheme: calver</code></strong> : les versions de Home Assistant sont des dates. Angelia sait que <code>2026.12.0b0</code> est une pré-version de <code>2026.12.0</code>, et que <code>2026.11.1 → 2026.11.2</code> est un patch.</li>
+<li><strong><code>prerelease: include</code></strong> : les bêtas sont le moment où la casse coûte le moins cher à corriger, une semaine avant que les utilisateurs ne reçoivent la version.</li>
+<li><strong><code>cooldown: 1h</code></strong> : Home Assistant publie la release GitHub un peu avant que le wheel n&rsquo;arrive sur PyPI. Attendre une heure garantit que la CI peut vraiment faire <code>pip install</code> de la version, et une version retirée dans l&rsquo;heure n&rsquo;atteint jamais la CI.</li>
+</ul>
+<p>Le token est stocké comme secret Angelia (<code>angelia secret set gh-dispatch-csnet --from-file pat.txt --host api.github.com</code>), lié à l&rsquo;hôte de l&rsquo;API GitHub, et jamais écrit dans le fichier. Ma deuxième intégration, MEL Garbage Collection, a les trois mêmes blocs avec sa propre destination : <strong>la même surveillance sert les deux</strong>, et Home Assistant n&rsquo;est vérifié qu&rsquo;une fois.</p>
+
+<h3 class="relative group">Côté dépôt
+    <div id="côté-dépôt" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#c%c3%b4t%c3%a9-d%c3%a9p%c3%b4t" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le dépôt reçoit un workflow qui écoute ce seul type d&rsquo;événement, <a href="https://github.com/mmornati/home-assistant-csnet-home/blob/main/.github/workflows/angelia-ha-release.yaml"  target="_blank" rel="noreferrer"><code>angelia-ha-release.yaml</code></a>. En simplifié :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">HA Release from Angelia</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">on</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">repository_dispatch</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">types</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">ha-release]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">permissions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">contents</span><span class="p">:</span><span class="w"> </span><span class="l">read</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">concurrency</span><span class="p">:</span><span class="w">                          </span><span class="c"># une livraison renvoyée porte le même identifiant d&#39;événement</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">group</span><span class="p">:</span><span class="w"> </span><span class="l">angelia-${{ github.event.client_payload.event_id }}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">jobs</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">validate</span><span class="p">:</span><span class="w">                           </span><span class="c"># la charge utile est une entrée non fiable : la vérifier d&#39;abord</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l">ubuntu-latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">steps</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">env</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">PACKAGE</span><span class="p">:</span><span class="w"> </span><span class="l">${{ github.event.client_payload.package }}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">VERSION</span><span class="p">:</span><span class="w"> </span><span class="l">${{ github.event.client_payload.version }}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="p">|</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">          [ &#34;$PACKAGE&#34; = &#34;home-assistant/core&#34; ] || exit 1
+</span></span></span><span class="line"><span class="cl"><span class="sd">          [[ &#34;$VERSION&#34; =~ ^20[0-9]{2}\.[0-9]+\.[0-9]+(b[0-9]+)?$ ]] || exit 1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">test</span><span class="p">:</span><span class="w">                               </span><span class="c"># installer cette version exacte de HA et lancer les tests</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">needs</span><span class="p">:</span><span class="w"> </span><span class="l">validate</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="c"># … installer HA $VERSION, test d&#39;import, pytest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">review</span><span class="p">:</span><span class="w">                             </span><span class="c"># lancer la revue Claude une fois par version mensuelle</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">needs</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">validate, test]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="c"># … gh workflow run ha-release-review.yaml -f version=&#34;$VERSION&#34;</span></span></span></code></pre></div></div>
+<p>L&rsquo;ancien cron de six heures a été supprimé dans le même commit : <a href="https://github.com/mmornati/home-assistant-csnet-home/commit/dc19cf96ecf4116a51db6b6bbc82fcf6cd448866"  target="_blank" rel="noreferrer"><em>« start HA release checks from Angelia instead of polling PyPI »</em></a>.</p>
+
+<h3 class="relative group">Ce qui s&rsquo;est passé le 16 novembre
+    <div id="ce-qui-sest-passé-le-16-novembre" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-qui-sest-pass%c3%a9-le-16-novembre" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Home Assistant a publié <strong>2026.11.2</strong> le lundi soir. Voici la vraie chronologie, d&rsquo;après l&rsquo;API de GitHub, l&rsquo;événement d&rsquo;Angelia et l&rsquo;exécution Actions :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Heure (UTC)</th>
+					<th>Quoi</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>20:03:59</td>
+					<td>GitHub publie la <a href="https://github.com/home-assistant/core/releases/tag/2026.11.2"  target="_blank" rel="noreferrer">release 2026.11.2</a> de <code>home-assistant/core</code></td>
+			</tr>
+			<tr>
+					<td>20:04:02</td>
+					<td>Angelia la détecte : <code>patch</code> depuis <code>2026.11.1</code>, schéma <code>calver</code> (<strong>3 secondes plus tard</strong>, une vérification chanceuse ; le pire cas est l&rsquo;intervalle de 30 minutes)</td>
+			</tr>
+			<tr>
+					<td>20:04 → 21:04</td>
+					<td>le délai de refroidissement d&rsquo;une heure de l&rsquo;abonnement s&rsquo;écoule</td>
+			</tr>
+			<tr>
+					<td>21:04:05</td>
+					<td>Angelia envoie le <code>repository_dispatch</code> ; GitHub démarre l&rsquo;<a href="https://github.com/mmornati/home-assistant-csnet-home/actions/runs/43956230731"  target="_blank" rel="noreferrer">exécution du workflow</a></td>
+			</tr>
+			<tr>
+					<td>21:04:15</td>
+					<td>charge utile validée</td>
+			</tr>
+			<tr>
+					<td>21:05:14</td>
+					<td>Home Assistant 2026.11.2 installé, test d&rsquo;import et tests unitaires passés</td>
+			</tr>
+			<tr>
+					<td>21:05:23</td>
+					<td>étape de revue : 2026.11 a déjà son issue de revue Claude, donc rien de nouveau à ouvrir</td>
+			</tr>
+	</tbody>
+</table>
+<p>De la publication aux tests : <strong>une heure et 84 secondes</strong>, et l&rsquo;heure est un choix de ma part. Avec l&rsquo;ancien cron, la même version aurait été remarquée entre 17 minutes et six heures plus tard, si l&rsquo;exécution planifiée n&rsquo;avait pas été retardée ou abandonnée.</p>
+<p>Voici l&rsquo;événement tel qu&rsquo;Angelia l&rsquo;a enregistré et livré, dans l&rsquo;interface d&rsquo;administration :</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La page Events de mon instance Angelia : le ruban perforé des 7 derniers jours avec un trou par version, la fiche de home-assistant/core 2026.11.2 (patch depuis 2026.11.1, label consumer=csnet-home) et, à côté, le JSON du CloudEvent avec published_at 20:03:59Z et detected_at 20:04:02Z"
+    src="https://blog.mornati.net/images/angelia-release-events-push-not-poll/admin-events.webp"
+    ></figure>
+<p>La charge utile que reçoit le workflow contient les mêmes informations : <code>package</code>, <code>version</code>, <code>previous_version</code>, <code>bump</code>, <code>event_id</code>. L&rsquo;<code>event_id</code> compte : la livraison est <em>au moins une fois</em>, donc une livraison renvoyée porte le même identifiant et le groupe <code>concurrency</code> du workflow transforme un doublon en non-événement.</p>
+
+<h2 class="relative group">5. L&rsquo;interface d&rsquo;administration
+    <div id="5-linterface-dadministration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-linterface-dadministration" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Angelia a commencé en « fichier YAML et ligne de commande uniquement », et c&rsquo;est toujours la façon GitOps de le configurer. Depuis cette semaine, il a aussi une <strong>interface web d&rsquo;administration</strong>, intégrée au binaire et servie sous <code>/ui/</code>, avec connexion GitHub (ou n&rsquo;importe quel fournisseur OpenID Connect) et trois rôles : lecteur, éditeur, administrateur.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La page Overview de mon instance : 3 surveillances, 0 en échec, 1 événement sur les dernières 24 heures, aucune livraison en attente et aucune lettre morte. Le casier de tri montre un compartiment par surveillance : gh-cli en v2.105.0 (mineure depuis v2.104.0), home-assistant en 2026.11.2 (patch depuis 2026.11.1, vérifié toutes les 30 minutes) et pypi-requests sans nouvelle version depuis la référence, chacun avec une jauge jusqu&rsquo;à sa prochaine vérification"
+    src="https://blog.mornati.net/images/angelia-release-events-push-not-poll/admin-overview.webp"
+    ></figure>
+<p>Le design suit la métaphore d&rsquo;un « fil d&rsquo;agence de presse » : chaque surveillance est un compartiment d&rsquo;un casier de tri avec sa dernière version, le type de saut et une jauge jusqu&rsquo;à la prochaine vérification, et chaque version est une fiche tamponnée ROUTINE (patch), BULLETIN (mineure) ou FLASH (majeure, ou un échec qui demande de l&rsquo;attention). La page Events montre les derniers jours sous forme de ruban perforé, un trou par version, avec le CloudEvent à côté. La page Deliveries montre ce qui a été envoyé où, avec les nouvelles tentatives, les lettres mortes et un bouton pour rejouer.</p>
+<p>L&rsquo;interface appelle la même API REST que la ligne de commande, avec les mêmes contrôles de permissions et les mêmes traces d&rsquo;audit. Les surveillances qui viennent du fichier sont marquées d&rsquo;un badge et ne se modifient pas dans le navigateur : le fichier reste la source de vérité.</p>
+
+<h2 class="relative group">6. Comment ça marche à l&rsquo;intérieur
+    <div id="6-comment-ça-marche-à-lintérieur" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-comment-%c3%a7a-marche-%c3%a0-lint%c3%a9rieur" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Angelia est un seul binaire Go avec quatre rôles qui peuvent tourner ensemble (par défaut) ou séparément pour monter en charge : <strong>API</strong>, <strong>ordonnanceur</strong>, <strong>worker</strong> et <strong>dispatcher</strong>. Le plus intéressant n&rsquo;est pas la liste des fonctionnalités, c&rsquo;est la façon d&rsquo;éviter le travail inutile. Un bus de versions passe presque toute sa vie à demander « du nouveau ? » et à recevoir « non », donc tout le design vise à rendre ce « non » aussi bon marché que possible.</p>
+<pre class="not-prose mermaid">flowchart TD
+  SCH[Ordonnanceur] -->|bail sur les cibles dues| WRK[Workers]
+  WRK -->|ETag, limite par hôte| SRC[Sources<br/>PyPI · npm · crates · GitHub · GitLab]
+  SRC -->|versions| POL[Cœur : schéma de version, saut,<br/>filtres, refroidissement, dédoublonnage]
+  POL -->|une transaction| DB[(SQLite ou Postgres<br/>événement + livraisons)]
+  DB -->|bail sur les livraisons dues| DISP[Dispatcher]
+  DISP --> SINK[Destinations<br/>GitHub dispatch · webhook · chat]
+  DB --> API[API · SSE · MCP · interface admin]</pre><p><strong>Un ordonnanceur continu, pas un traitement par lots.</strong> Un cron qui boucle sur toutes les surveillances crée des pics, atteint les limites de débit, et laisse un registre lent retarder tous les autres. Dans Angelia, chaque cible a son propre <code>next_check_at</code>, avec une part d&rsquo;aléatoire, et les workers prennent un <em>bail</em> sur celles qui sont dues, directement dans la base. Sur Postgres, le bail utilise <code>FOR UPDATE SKIP LOCKED</code>, donc plusieurs processus peuvent se partager le travail sans courtier de messages. Sur SQLite, un seul processus s&rsquo;en charge.</p>
+<p><strong>La mutualisation.</strong> Les surveillances pointent vers une <em>cible</em> partagée. Si cinquante surveillances suivent <code>pypi:requests</code> (cinquante équipes, cinquante labels, cinquante destinations), Angelia fait <strong>une</strong> requête, pas cinquante. Mes deux intégrations Home Assistant partagent une seule vérification.</p>
+<p><strong>Des requêtes conditionnelles partout.</strong> Chaque cible garde son ETag et son Last-Modified. La vérification suivante envoie <code>If-None-Match</code>, et un registre inchangé répond <code>304 Not Modified</code> avec un corps vide. Sur GitHub, une requête authentifiée qui reçoit un 304 <a href="https://docs.github.com/fr/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate"  target="_blank" rel="noreferrer">ne compte même pas dans la limite de débit</a>. Dans le benchmark ci-dessous, <strong>83 % des vérifications</strong> ont reçu un 304.</p>
+<p><strong>Un limiteur de débit par hôte amont.</strong> <code>api.github.com</code> a un seau à jetons dimensionné sur sa vraie limite (4 990 requêtes par heure plus une rafale de 10 pour un token), PyPI et npm ont le leur. Angelia ralentit avant que le registre n&rsquo;ait à dire non, donc les benchmarks ne voient aucune réponse 429 ni 403.</p>
+<p><strong>Des sources simples, un cœur intelligent.</strong> Un plugin de source ne fait que lister des versions : <code>List(cible, état) → versions + nouvel ETag</code>. L&rsquo;analyse des versions, le calcul du saut, le filtrage des pré-versions, le refroidissement et le dédoublonnage se font une seule fois, dans le cœur, de la même façon pour tous les écosystèmes. L&rsquo;ordre des versions a son propre benchmark, comparé à l&rsquo;ordre de chaque registre, parce que « 2.0.0rc1 est-elle plus récente que 2.0.0b3 ? » est exactement là où les bugs se cachent.</p>
+<p><strong>Événement et livraison sont séparés, et écrits ensemble.</strong> Une nouvelle version crée un événement immuable et une ligne de livraison par abonnement correspondant, <strong>dans la même transaction</strong> que le changement d&rsquo;état (un <em>outbox</em> transactionnel). Le dispatcher prend ensuite un bail sur les livraisons dues, réessaie avec un délai croissant, et déplace une livraison qui échoue toujours vers une liste de lettres mortes qu&rsquo;on peut rejouer. Un crash entre « détecté » et « envoyé » ne perd rien : le benchmark tue le processus avec <code>SIGKILL</code> 100 fois pendant les livraisons et vérifie que chaque livraison arrive quand même.</p>
+<p><strong>Push et pull.</strong> La CI veut du push (<code>repository_dispatch</code>, webhooks signés en HMAC). Les agents n&rsquo;ont souvent pas d&rsquo;URL publique, alors ils <em>lisent</em> : une API d&rsquo;événements avec curseur, un flux Server-Sent Events, et un serveur MCP avec des outils comme <code>events_since</code> et <code>latest_version</code>.</p>
+<p><strong>Peu de dépendances, une petite empreinte.</strong> Go avec <code>CGO_ENABLED=0</code>, SQLite via un pilote en Go pur, Postgres via <code>pgx</code> quand on a besoin de haute disponibilité, une image distroless, des métriques Prometheus, des traces OpenTelemetry, des logs JSON. L&rsquo;interface est en React et TypeScript, construite avec Vite et intégrée avec <code>go:embed</code>, polices comprises, donc la Content Security Policy n&rsquo;autorise que <code>'self'</code>.</p>
+
+<h2 class="relative group">7. Performances : ce que coûte la surveillance de 10 000 choses
+    <div id="7-performances--ce-que-coûte-la-surveillance-de-10-000-choses" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-performances--ce-que-co%c3%bbte-la-surveillance-de-10-000-choses" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;architecture a fixé des objectifs réussite/échec avant de choisir Go, et le dépôt contient un <a href="https://github.com/angelia-dev/angelia/tree/main/bench"  target="_blank" rel="noreferrer">outillage de benchmark</a> pour les vérifier. Les benchmarks qui mesurent le temps et la mémoire tournent sur une machine connue : mon portable (Apple M4, 16 Go, OrbStack), avec Angelia dans un conteneur Linux limité à <strong>1 vCPU et 256 Mo de mémoire, sans swap</strong>, face à un faux registre qui publie de nouvelles versions pendant l&rsquo;exécution.</p>
+<p>Pour cet article, je les ai relancés aujourd&rsquo;hui sur le <code>main</code> actuel (avec la nouvelle interface et le travail sur Postgres), à côté de la première exécution du 9 novembre :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Benchmark 1 : 10 000 surveillances, vérifiées toutes les 5 minutes</th>
+					<th>Objectif</th>
+					<th>9 nov. (<code>a7fe3ea</code>)</th>
+					<th>Aujourd&rsquo;hui (<code>5890cc2</code>)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Surveillances (PyPI, npm, crates.io, GitHub ; 2 500 chacun)</td>
+					<td></td>
+					<td>10 000</td>
+					<td>10 000</td>
+			</tr>
+			<tr>
+					<td>Retard entre échéance et vérification, P95</td>
+					<td>&lt; 2 min</td>
+					<td><strong>1,0 s</strong></td>
+					<td><strong>1,1 s</strong></td>
+			</tr>
+			<tr>
+					<td>Mémoire du conteneur, max</td>
+					<td>&lt; 100 Mo</td>
+					<td><strong>45,1 Mio</strong></td>
+					<td><strong>46,0 Mio</strong></td>
+			</tr>
+			<tr>
+					<td>CPU, moyenne (sur 1 vCPU)</td>
+					<td>&lt; 20 %</td>
+					<td><strong>8,1 %</strong></td>
+					<td><strong>13,5 %</strong></td>
+			</tr>
+			<tr>
+					<td>Vérifications en 30 minutes</td>
+					<td></td>
+					<td>60 765 requêtes</td>
+					<td>60 672 requêtes</td>
+			</tr>
+			<tr>
+					<td>Réponses <code>304 Not Modified</code></td>
+					<td></td>
+					<td>83 %</td>
+					<td>83 %</td>
+			</tr>
+			<tr>
+					<td>Erreurs de limite de débit (429 / 403)</td>
+					<td>0</td>
+					<td>0</td>
+					<td>0</td>
+			</tr>
+	</tbody>
+</table>
+<table>
+	<thead>
+			<tr>
+					<th>Benchmark 2 : empreinte au repos, 100 surveillances</th>
+					<th>Objectif</th>
+					<th>9 nov.</th>
+					<th>Aujourd&rsquo;hui</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Mémoire après la phase de chauffe, max</td>
+					<td>&lt; 40 Mo</td>
+					<td><strong>26,6 Mio</strong></td>
+					<td><strong>33,8 Mio</strong></td>
+			</tr>
+			<tr>
+					<td>Binaire (build de release)</td>
+					<td>&lt; 40 Mo</td>
+					<td><strong>23,3 Mo</strong></td>
+					<td><strong>30,7 Mo</strong></td>
+			</tr>
+			<tr>
+					<td>Image du conteneur, non compressée</td>
+					<td>&lt; 50 Mo</td>
+					<td><strong>39,4 Mo</strong> (9,8 Mo compressée)</td>
+					<td><strong>49,1 Mo</strong> (12,0 Mo compressée)</td>
+			</tr>
+	</tbody>
+</table>
+<p>Ce que ces chiffres veulent dire en pratique : <strong>10 000 surveillances vérifiées toutes les cinq minutes</strong>, environ 33 vérifications par seconde, utilisent <strong>moins de mémoire qu&rsquo;un seul onglet de navigateur</strong> et, en moyenne, entre 8 % et 14 % d&rsquo;un cœur de processeur. Chaque vérification démarre en moyenne moins d&rsquo;une seconde après son échéance, donc rien ne s&rsquo;accumule. Un serveur domestique, un Raspberry Pi ou le plus petit VPS peut surveiller toutes les dépendances de tous vos projets.</p>
+<p>La comparaison est aussi un avertissement utile. Entre les deux exécutions, Angelia a gagné l&rsquo;interface d&rsquo;administration (React, intégrée avec ses polices), le stockage Postgres et la connexion OpenID Connect. Le retard et la mémoire sous charge n&rsquo;ont pas bougé, mais le CPU moyen est passé de 8 % à 13,5 %, le binaire de 23 à 31 Mo et l&rsquo;image de 39 à 49 Mo, <strong>juste sous son objectif de 50 Mo</strong>. Tous les objectifs passent encore, et la prochaine fonctionnalité qui ajoute du poids devra le compenser. C&rsquo;est le fait d&rsquo;avoir le benchmark dans le dépôt qui rend ça visible.</p>
+<p>Deux autres résultats de l&rsquo;outillage :</p>
+<ul>
+<li><strong>GitHub avec un seul token</strong> (2 000 vrais dépôts publics, toutes les heures, pendant 6,5 heures) : <strong>aucune</strong> réponse 403 ni 429 de <code>api.github.com</code>, au plus 3 779 requêtes décomptées du token pendant l&rsquo;heure la plus chargée pour une limite de 5 000, avec un conteneur à 0,8 % d&rsquo;un CPU en moyenne. Le taux de réponses ETag y était de 60 %, moins que les 90 % attendus, parce que la liste des releases de GitHub change quand les compteurs de téléchargement changent. C&rsquo;est une story de suivi.</li>
+<li><strong>Résistance aux crashs</strong> (<code>kill -9</code> 100 fois pendant les livraisons) : aucune livraison perdue, sur SQLite comme sur Postgres.</li>
+</ul>
+<p>Le dispatcher n&rsquo;est pas non plus le goulot d&rsquo;étranglement : avec 8 workers et un faux destinataire lent (125 ms par appel), un dispatcher livre environ <strong>60 événements par seconde</strong>, deux sur le même Postgres environ 120, soit 94 % du plafond théorique.</p>
+
+<h2 class="relative group">8. Construit avec des agents, aussi
+    <div id="8-construit-avec-des-agents-aussi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-construit-avec-des-agents-aussi" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Comme <a href="https://blog.mornati.net/fr/un-humain-un-tableau-et-une-equipe-dagents/" >Horae</a>, Angelia a été construit surtout par des agents IA qui suivent un tableau GitHub Project partagé, avec moi comme mainteneur qui valide les tickets, répond aux questions et approuve les versions. Le tableau a été créé le 30 octobre et la v0.1.0 a été taguée le 10 novembre. L&rsquo;article précédent raconte ce côté de l&rsquo;histoire ; celui-ci parle de ce que fait le produit.</p>
+
+<h2 class="relative group">9. L&rsquo;essayer
+    <div id="9-lessayer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-lessayer" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong><a href="https://angelia-dev.github.io/docs/"  target="_blank" rel="noreferrer">Documentation</a></strong> : installation, premier événement en quelques minutes, sources, destinations, recettes.</li>
+<li><strong><a href="https://github.com/angelia-dev/angelia"  target="_blank" rel="noreferrer">angelia-dev/angelia</a></strong> : le code, les <a href="https://github.com/angelia-dev/angelia/releases"  target="_blank" rel="noreferrer">releases</a> (binaires signés et image de conteneur), l&rsquo;architecture et les ADR.</li>
+<li><strong><a href="https://angelia-dev.github.io/docs/recipes/home-assistant-agentic/"  target="_blank" rel="noreferrer">La recette Home Assistant</a></strong> : tout ce qui est montré ci-dessus, prêt à adapter à votre propre intégration.</li>
+<li><strong><a href="https://github.com/angelia-dev/actions"  target="_blank" rel="noreferrer">angelia-dev/actions</a></strong> et <strong><a href="https://github.com/angelia-dev/helm-charts"  target="_blank" rel="noreferrer">helm-charts</a></strong> : consommer les événements dans les workflows, déployer sur Kubernetes.</li>
+</ul>
+<p>L&rsquo;état du projet, honnêtement : c&rsquo;est une jeune pré-version (v0.2.0, avec la v0.3.0 en release candidates). Le mode push avec les fichiers de surveillance est le chemin le plus testé ; l&rsquo;API de lecture, MCP et Postgres sont sur <code>main</code>. Si vous maintenez un plugin, une intégration ou une bibliothèque qui dépend des versions de quelqu&rsquo;un d&rsquo;autre, j&rsquo;aimerais savoir de quelles sources et destinations vous auriez besoin ensuite.</p>
+<p>Le schéma est ce que je garderais même sans jamais utiliser Angelia : <strong>détecter de façon centralisée, livrer un événement, laisser chaque dépôt réagir</strong>. Votre CI ne devrait pas avoir à demander toutes les six heures si le monde a changé. On devrait le lui dire.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/angelia-arreter-de-scruter-les-releases-et-les-recevoir-dans-la-ci/cover.jpg"/></item><item><title>Un humain, un tableau et une équipe d'agents : comment je développe aujourd'hui (et pourquoi mon estimation était fausse)</title><link>https://blog.mornati.net/fr/un-humain-un-tableau-et-une-equipe-dagents/</link><pubDate>Sat, 14 Nov 2026 17:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/un-humain-un-tableau-et-une-equipe-dagents/</guid><description>L&amp;rsquo;estimation disait qu&amp;rsquo;un humain avec quatre agents mettrait 76 semaines à construire Horae, là où trois développeurs en mettent 22. Tout le travail que les agents pouvaient faire a été terminé en 15 jours. Sur les deux projets, les agents ont eu besoin d&amp;rsquo;un tiers à un sixième du temps estimé, et personne n&amp;rsquo;a dû reprendre la main sur 123 stories enregistrées. Le goulot reste l&amp;rsquo;humain, mais pas là où le modèle le plaçait : dans les tickets, les décisions, le quota et le premier vrai déploiement.</description><content:encoded><![CDATA[<p>Depuis quelques semaines, je teste jusqu&rsquo;où le cycle de développement logiciel peut changer quand humains et agents travaillent <strong>sur le même tableau</strong>. Pas « une IA qui écrit du code pour moi », mais un espace de travail partagé : le backlog, les colonnes, les pull requests et les décisions vivent tous dans un GitHub Project, et humains comme agents le lisent et le mettent à jour.</p>
+<p>J&rsquo;ai mené l&rsquo;expérience sur deux vrais projets. <strong>Horae</strong>, un agent personnel auto-hébergé, a été le premier. Avant d&rsquo;écrire la moindre ligne de code, j&rsquo;ai demandé à Claude de l&rsquo;estimer de deux façons : en <strong>jours humains</strong>, si une équipe de développeurs le construisait, et en <strong>jours IA</strong>, si une équipe d&rsquo;agents le construisait sous ma supervision. La réponse était claire, et un peu décevante : <strong>un humain avec quatre agents serait plus lent que trois développeurs</strong>. 76 semaines contre 22, parce que ma supervision serait le goulot d&rsquo;étranglement. <strong>Angelia</strong>, un bus d&rsquo;événements de releases écrit en Go, est arrivé quelques jours plus tard, avec un tableau organisé à partir de ce qu&rsquo;Horae m&rsquo;avait appris.</p>
+<p>L&rsquo;estimation ne m&rsquo;a pas convaincu. J&rsquo;ai donc organisé les deux projets pour que le tableau lui-même me donne la réponse : chaque story porte son estimation, et chaque story reçoit ses chiffres réels une fois terminée. Puis j&rsquo;ai donné aux agents une seule consigne : <em>suis le tableau</em>.</p>
+<p>Deux semaines et demie plus tard, tout le travail d&rsquo;Horae qu&rsquo;un agent pouvait faire est fusionné, Horae tourne sur mon serveur à la maison et a déjà envoyé un rappel sur mon téléphone, et Angelia a publié sa première release. Ce billet raconte comment cela fonctionne au quotidien, ce que disent les chiffres face à l&rsquo;estimation, ce qu&rsquo;ont changé le quota d&rsquo;utilisation et la facture de tokens, et pourquoi le dernier kilomètre est resté surtout humain.</p>
+
+<h2 class="relative group">0. Le résultat d&rsquo;abord
+    <div id="0-le-résultat-dabord" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#0-le-r%c3%a9sultat-dabord" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici toute la boucle en une centaine de secondes. Comme <a href="https://blog.mornati.net/fr/videos-narrees-sans-fichier-video-canvas-javascript/" >mes vidéos précédentes</a>, ce n&rsquo;est pas un fichier vidéo : chaque image est dessinée en JavaScript, sur une voix de synthèse.</p>
+<div style="container-type:inline-size;margin:1.5rem 0">
+<iframe src="https://blog.mornati.net/videos/human-agents-board/?embed=1&lang=fr" title="Un humain, un tableau, une équipe d'agents" loading="lazy" allow="fullscreen; autoplay" allowfullscreen style="display:block;width:100%;height:calc(56.25cqw + 40px);border:0;border-radius:8px;background:#f7f9fc"></iframe>
+</div>
+<p><em>Appuyez sur Lecture (avec le son). Changez de langue dans la barre de contrôle ou activez les sous-titres. <a href="https://blog.mornati.net/videos/human-agents-board/?lang=fr" >Ouvrez-la en pleine page</a> pour avoir la liste des chapitres.</em></p>
+
+<h2 class="relative group">1. Deux projets
+    <div id="1-deux-projets" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-deux-projets" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p><a href="https://github.com/horae-dev/horae"  target="_blank" rel="noreferrer"><strong>Horae</strong></a> est un agent personnel prévisible et auto-hébergé : des pipelines fixes au lieu d&rsquo;une boucle d&rsquo;agent, au plus une étape LLM bornée, des plugins aux permissions déclarées installés depuis git. Le brief du matin, des rappels, des intégrations avec mes notes, mes calendriers et mes mails. Un vrai produit avec de vraies contraintes : des entrées non fiables, des secrets, des plugins que je n&rsquo;ai pas écrits. En Python, 15 dépôts.</p>
+<p><a href="https://github.com/angelia-dev/angelia"  target="_blank" rel="noreferrer"><strong>Angelia</strong></a> est un bus d&rsquo;événements de releases auto-hébergé : il surveille PyPI, npm, crates.io, les releases GitHub et les registres OCI, et livre un CloudEvent signé par nouvelle version à la CI, aux chats et aux agents IA. En Go, 5 dépôts.</p>
+<p>J&rsquo;ai construit les deux <strong>surtout avec des agents dès le premier jour</strong>, avec moi comme mainteneur à temps partiel : le soir, quelques matins et le week-end.</p>
+
+<h2 class="relative group">2. D&rsquo;abord les tickets, et c&rsquo;est l&rsquo;humain qui les valide
+    <div id="2-dabord-les-tickets-et-cest-lhumain-qui-les-valide" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-dabord-les-tickets-et-cest-lhumain-qui-les-valide" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Rien de ce qui suit ne fonctionne sans cette étape, et c&rsquo;est celle qui m&rsquo;a pris le plus de temps.</p>
+<p>En quelques sessions, Claude et moi avons écrit le plan (<code>PLAN.md</code>), les décisions d&rsquo;architecture à prendre et le backlog. Puis j&rsquo;ai demandé à Claude de tout mettre sur GitHub : une organisation, 15 dépôts et un projet public, la <a href="https://github.com/orgs/horae-dev/projects/1"  target="_blank" rel="noreferrer">Horae Roadmap</a>. Il a créé <strong>130 tickets</strong> : 23 epics, 90 stories, 7 tâches réservées aux humains et 10 risques (les « burning points »), avec des types de tickets (Epic, Story, Risk), des sous-tickets et des liens « bloqué par ».</p>
+<p>J&rsquo;ai lu et validé les tickets avant que la moindre ligne de code existe. C&rsquo;est la partie que je ne déléguerais jamais : décider ce que veut dire « terminé ».</p>
+<p>Chaque story a la même forme : un résumé, des <strong>critères d&rsquo;acceptation</strong>, un tableau d&rsquo;estimation, des instructions pour les agents, et une section <strong>Actuals</strong> vide à remplir à la fin.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Le tableau d&rsquo;estimation de la story #13 : taille, estimation humaine en jours idéaux, exécutant, classe de risque, réussite attendue d&rsquo;un agent au premier essai, durée attendue de l&rsquo;agent et supervision humaine attendue"
+    src="https://blog.mornati.net/images/one-human-a-board-and-a-team-of-agents/issue-estimate.webp"
+    ></figure>
+<p>Le projet a des champs personnalisés qui rendent le tableau lisible par les humains comme par les agents :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Champ</th>
+					<th>Valeurs</th>
+					<th>Pourquoi</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Executor</strong></td>
+					<td>Agent · Agent + human check · Human-led · Human-only</td>
+					<td>qui fait le travail, pour que les agents sachent quoi laisser de côté</td>
+			</tr>
+			<tr>
+					<td>Size</td>
+					<td>XS · S · M · L</td>
+					<td>pour l&rsquo;estimation</td>
+			</tr>
+			<tr>
+					<td>Risk class</td>
+					<td>Normal · Docs/CI · Core contract · Security · Integration · External API · Design/prompt</td>
+					<td>la sécurité et les API externes demandent beaucoup plus de supervision</td>
+			</tr>
+			<tr>
+					<td>Human days, Agent hours, Supervision hours, First-pass %</td>
+					<td>nombres</td>
+					<td>les deux estimations, par story et par epic</td>
+			</tr>
+	</tbody>
+</table>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La vue « Backlog by milestone » au départ : chaque epic avec son jalon, sa date cible, ses jours humains, ses heures d&rsquo;agent et ses heures de supervision"
+    src="https://blog.mornati.net/images/one-human-a-board-and-a-team-of-agents/estimates-by-epic.webp"
+    ></figure>
+<p>Chaque dépôt a aussi un <code>AGENTS.md</code> (installation, commandes, conventions, définition de « terminé ») et une politique <code>graft.yaml</code> qui dit quels chemins demandent ma relecture. Les règles vivent dans le dépôt, pas dans un prompt.</p>
+
+<h2 class="relative group">3. Le tableau est l&rsquo;interface
+    <div id="3-le-tableau-est-linterface" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-le-tableau-est-linterface" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La vue tableau a six colonnes. Leurs descriptions comptent, parce qu&rsquo;elles sont le contrat entre les agents et moi :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Colonne</th>
+					<th>Signification</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Backlog</strong></td>
+					<td>pas encore prêt</td>
+			</tr>
+			<tr>
+					<td><strong>Ready</strong></td>
+					<td>spécification complète, on peut commencer</td>
+			</tr>
+			<tr>
+					<td><strong>In progress</strong></td>
+					<td>un agent ou un humain y travaille</td>
+			</tr>
+			<tr>
+					<td><strong>In review</strong></td>
+					<td>PR ouverte, relecture par Graft et/ou le mainteneur</td>
+			</tr>
+			<tr>
+					<td><strong>Human needed</strong></td>
+					<td>bloqué sur le mainteneur</td>
+			</tr>
+			<tr>
+					<td><strong>Done</strong></td>
+					<td>fusionné et accepté</td>
+			</tr>
+	</tbody>
+</table>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Le tableau Horae le 13 novembre : 150 éléments terminés, 1 en cours, 3 en attente de l&rsquo;humain, et un Backlog qui ne contient plus que des tâches humaines : l&rsquo;application Graft, les réglages de sécurité, les clés des fournisseurs, les ressources du serveur, les tests sur téléphone, la configuration de publication et la release v0.1"
+    src="https://blog.mornati.net/images/one-human-a-board-and-a-team-of-agents/board.webp"
+    ></figure>
+<p>Autour, cinq autres vues : <strong>Roadmap</strong>, <strong>Backlog by milestone</strong> (avec les estimations), <strong>Agent-ready</strong> (filtre <code>label:agent-ready status:Ready</code> : ce qu&rsquo;un agent peut prendre maintenant), <strong>Human work</strong> (les éléments Human-led et Human-only, le vrai goulot) et <strong>Burning points</strong> (les risques).</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La vue « Human work » au départ : chaque élément Human-led et Human-only avec ses heures de supervision, de 8 à 28 heures chacun"
+    src="https://blog.mornati.net/images/one-human-a-board-and-a-team-of-agents/human-work.webp"
+    ></figure>
+<p>Regardez la colonne Backlog dans le tableau ci-dessus : ce qui reste sur Horae, c&rsquo;est exactement le travail que je suis seul à pouvoir faire.</p>
+
+<h2 class="relative group">4. Une seule consigne : suis le tableau
+    <div id="4-une-seule-consigne--suis-le-tableau" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-une-seule-consigne--suis-le-tableau" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Puis j&rsquo;ai écrit ceci (en anglais, fautes comprises) :</p>
+<blockquote><p>Following the project on github <a href="https://github.com/orgs/horae-dev/projects/1/views/3"  target="_blank" rel="noreferrer">https://github.com/orgs/horae-dev/projects/1/views/3</a> Start in the right order the epics/issues ready for agents dev.
+Use the proper workflow with subagents when needed assigning the proper model based on the complexity, make a full review with another agent and fix then all the findings with a third agent.
+Create the PR referencing the issue, wait for the CI to be green, merge and move on.</p>
+</blockquote><p>Et un second message une minute plus tard : <em>&ldquo;be sure to assign each task before to start to be able to track the time&rdquo;</em>.</p>
+<p>À partir de là, la session Claude Code principale a piloté le tableau. Pour chaque story Ready, dans l&rsquo;ordre des dépendances :</p>
+<ol>
+<li><strong>Assigner</strong> le ticket (à moi) et le passer en <strong>In progress</strong> : l&rsquo;horodatage lance le chronomètre.</li>
+<li><strong>Construire</strong> : un sous-agent l&rsquo;implémente sur une branche <code>story/&lt;n&gt;-&lt;slug&gt;</code>. L&rsquo;agent principal choisit le modèle selon la complexité : Sonnet pour l&rsquo;échafaudage, la CI et le workflow des agents ; Opus pour les JSON Schemas, la validation des intents, les ADR et tout ce qui touche à la sécurité.</li>
+<li><strong>Relire</strong> : un agent distinct relit le travail au regard des critères d&rsquo;acceptation, de <code>PLAN.md</code> et des stories qui en dépendent. Il ne modifie rien : il reproduit les problèmes dans un clone jetable et écrit ses remarques. Les stories de sécurité ont un relecteur spécialisé en sécurité.</li>
+<li><strong>Corriger</strong> : un troisième agent corrige <em>toutes</em> les remarques.</li>
+<li>Ouvrir la PR qui référence le ticket, <strong>attendre que la CI soit verte</strong>, fusionner.</li>
+<li>Publier les <strong>Actuals</strong> sur le ticket et passer la carte en <strong>Done</strong>.</li>
+</ol>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La story #13 dans l&rsquo;historique du ticket : passée en Ready, assignée, passée en In progress, fermée par la PR fusionnée, puis le commentaire Actuals : 1 implémentation, 1 relecture avec 20 remarques (8 majeures), 1 passe de correction, environ 32 minutes d&rsquo;agent, pas de reprise humaine"
+    src="https://blog.mornati.net/images/one-human-a-board-and-a-team-of-agents/issue-actuals.webp"
+    ></figure>
+<p>Les cartes dont l&rsquo;Executor est <strong>Human-led</strong> sont laissées de côté tant que je n&rsquo;ai pas pris les décisions. Quand des stories indépendantes sont en Ready, l&rsquo;agent principal les lance <strong>en parallèle</strong>, chacune dans son propre worktree git.</p>
+<p>Après la première soirée, mes consignes sont devenues encore plus courtes, et toujours <strong>un jalon à la fois</strong> : <em>&ldquo;Start M2&rdquo;</em>, <em>&ldquo;Can you proceed with the next user stories ready to dev?&rdquo;</em>, <em>&ldquo;continue&rdquo;</em>. Onze jours plus tard, la dernière a été <em>&ldquo;yes go to complete the full project with the remaining tasks&rdquo;</em>. Je n&rsquo;ai jamais demandé tout le backlog d&rsquo;un coup. Cela s&rsquo;est révélé important (section 8).</p>
+<p>Le tableau a aussi grandi tout seul. Les agents ont ouvert <strong>43 nouveaux tickets</strong> sur Horae et 34 sur Angelia : des suites issues des relectures, des stories coupées en deux, des manques dans le cœur découverts en construisant les plugins. Ils sont passés par la même boucle.</p>
+
+<h3 class="relative group">Ce que les relecteurs ont trouvé
+    <div id="ce-que-les-relecteurs-ont-trouvé" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-les-relecteurs-ont-trouv%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>C&rsquo;est la partie qui m&rsquo;a convaincu que la boucle fonctionne. L&rsquo;implémenteur disait toujours « tous les contrôles passent ». Le relecteur trouvait presque toujours quelque chose de réel, et souvent de sérieux. Sur les 36 premières stories d&rsquo;Horae à elles seules, les Actuals recensent <strong>plus de 360 remarques de relecture</strong>, toutes corrigées avant fusion. Quelques exemples :</p>
+<ul>
+<li><strong>#15 workflow des agents</strong> : le hook de commit utilisait le premier <code>python3</code> du PATH. Avec le Python 3.9 par défaut de macOS, il plantait et <strong>bloquait tous les commits</strong>, y compris les miens.</li>
+<li><strong>#13 schémas</strong> (20 remarques, dont 8 majeures) : un chemin de note pouvait sortir du coffre Obsidian vers <code>.obsidian/plugins</code> (exécution de code sur mon portable), <code>notify.push</code> acceptait des liens <code>javascript:</code>, et le lockfile acceptait des URL git <code>ext::</code>.</li>
+<li><strong>#18 stockage SQLite</strong> : les clés étrangères étaient activées avant les migrations, donc une future reconstruction de table aurait effacé en silence toutes les entrées du journal. Le relecteur a reproduit la perte de données.</li>
+<li><strong>#32 cache</strong> : après l&rsquo;annulation d&rsquo;une exécution, l&rsquo;exécution suivante, inchangée, aurait réappliqué les mêmes intents depuis le cache, gratuitement, pendant jusqu&rsquo;à 7 jours, y compris des intents issus d&rsquo;une injection de prompt.</li>
+<li><strong>#191 installations tierces</strong> : un plugin tiers pouvait déposer un paquet empoisonné dans le cache de téléchargement partagé avec les installations officielles, qu&rsquo;une compilation ultérieure aurait exécuté sur ma machine, sans que le plugin ait jamais tourné. Le relecteur a reproduit l&rsquo;attaque de bout en bout.</li>
+<li><strong>#52 suite de plugins malveillants</strong> : aucune des 41 attaques n&rsquo;est passée. Puis un relecteur a désactivé 24 protections une par une pour vérifier que le test correspondant échouait. Cinq tests passaient encore avec leur protection retirée : pour ces garanties, la suite donnait une fausse assurance. Corrigé avant fusion.</li>
+</ul>
+<p>Et une que les relecteurs ne pouvaient pas trouver : le backend claude-cli (#29) passait tous les tests avec mocks, mais la première exécution réelle avec mon vrai token a fait échouer quatre tests. Le vrai CLI enveloppe le JSON dans des blocs de code, réfléchit avant de répondre et relance en silence les réponses tronquées jusqu&rsquo;à trois fois, si bien qu&rsquo;un appel plafonné à 64 tokens en facturait 256. Les mocks sont d&rsquo;accord avec vos hypothèses ; la réalité, non. La section 10 en contient bien d&rsquo;autres.</p>
+
+<h2 class="relative group">5. Quand on a besoin d&rsquo;un humain
+    <div id="5-quand-on-a-besoin-dun-humain" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-quand-on-a-besoin-dun-humain" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Certaines stories sont à moi par conception : le modèle de menaces, l&rsquo;hôte de plugins, tout ce où un mauvais choix par défaut devient une faille. Pour celles-là, l&rsquo;agent ne devine pas. Il écrit une <strong>note de conception</strong> dans une PR en brouillon, avec des questions numérotées et une recommandation pour chacune, et la carte passe en <strong>Human needed</strong>.</p>
+<p>Le protocole tient en deux étapes :</p>
+<ol>
+<li><strong>Répondre sur la PR</strong>, en gardant les numéros des questions. Des réponses courtes suffisent ; « tout comme proposé » aussi.</li>
+<li><strong>Remettre la carte en Ready.</strong> C&rsquo;est le signal. La prochaine fois qu&rsquo;un agent la prend, il lit mes commentaires, transforme la note en livrable réel et relance la boucle habituelle construire → relire → corriger → fusionner.</li>
+</ol>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La pull request #85, la note de conception de l&rsquo;hôte de plugins : dix questions numérotées pour le mainteneur, et en dessous mes réponses, une ligne chacune"
+    src="https://blog.mornati.net/images/one-human-a-board-and-a-team-of-agents/pr-questions-answers.webp"
+    ></figure>
+<p>Dix questions, dix réponses d&rsquo;une ligne, une carte remise en Ready. C&rsquo;est toute l&rsquo;interface.</p>
+<p>Quand <code>PLAN.md</code> était ambigu, les agents <strong>ont choisi l&rsquo;option la plus stricte</strong> (assouplir une règle plus tard ne casse rien, la durcir si), l&rsquo;ont notée comme provisoire et me l&rsquo;ont listée. À la fin, il y avait plus de 70 décisions numérotées dans le <code>schemas/README.md</code> d&rsquo;Horae.</p>
+
+<h3 class="relative group">Le protocole a changé le treizième jour
+    <div id="le-protocole-a-changé-le-treizième-jour" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-protocole-a-chang%c3%a9-le-treizi%c3%a8me-jour" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le 9 novembre, plusieurs cartes m&rsquo;attendaient sur le tableau, toutes avec du code déjà fusionné et seulement une vérification en conditions réelles à faire. J&rsquo;ai écrit : <em>&ldquo;Get for all of them the recommendation you would like to do and move on. Plan the next development phases and go.&rdquo;</em> L&rsquo;agent principal les a fermées, a déplacé chaque vérification réelle dans l&rsquo;un de trois tickets de checklist pour moi, a accepté le modèle de note par défaut comme un choix de conception que je lui avais délégué, a publié un plan pour M4 à M8, et s&rsquo;est mis à construire.</p>
+<p>Il a quand même tracé une limite que je n&rsquo;avais pas demandée. Les stories qui contrôlent quel code de plugin est installé et exécuté (#44, #46, #47) se sont arrêtées à une PR relue : <em>« Fusionner du code d&rsquo;installation critique pour la sécurité sans que vous l&rsquo;ayez regardé, ce n&rsquo;est pas à moi de le décider. »</em> Dans les deux jours suivants, j&rsquo;ai approuvé neuf de ces PR : l&rsquo;installation depuis git, l&rsquo;approbation des permissions et le lockfile, la mise à jour et l&rsquo;audit, l&rsquo;environnement d&rsquo;exécution en conteneur, l&rsquo;authentification MCP, le proxy de sortie, les exécutions de pipeline soumises à approbation, les montages et les limites, et les installations tierces.</p>
+<p>Voici la partie inconfortable. Certaines de ces approbations m&rsquo;ont pris quelques minutes : <em>&ldquo;I&rsquo;ll review it&rdquo;</em>, puis <em>&ldquo;review done, you can proceed&rdquo;</em> deux minutes plus tard. Un relecteur sécurité indépendant avait déjà parcouru chaque diff, et la PR listait les décisions à vérifier, alors j&rsquo;ai lu les décisions, pas le code. C&rsquo;est pour cela que l&rsquo;organisation est conçue, mais cela veut aussi dire que <strong>la barrière humaine ne vaut que l&rsquo;attention qu&rsquo;on y met</strong>.</p>
+
+<h2 class="relative group">6. L&rsquo;estimation, et pourquoi j&rsquo;en doutais
+    <div id="6-lestimation-et-pourquoi-jen-doutais" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-lestimation-et-pourquoi-jen-doutais" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici ce que disait le modèle pour Horae, dans son cas probable :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Équipe humaine</th>
+					<th>Un humain + 4 agents</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Effort</td>
+					<td>218 jours-personne</td>
+					<td>325 heures d&rsquo;agent + <strong>1 134 h de ma supervision</strong></td>
+			</tr>
+			<tr>
+					<td>Calendrier</td>
+					<td><strong>22 semaines</strong> à 3 développeurs · 67 semaines seul</td>
+					<td><strong>76 semaines</strong> à 15 h/semaine · 38 semaines à plein temps</td>
+			</tr>
+	</tbody>
+</table>
+<p>Le modèle était soigneux et ses sources étaient bonnes : les <a href="https://metr.org/blog/2026-1-29-time-horizon-1-1/"  target="_blank" rel="noreferrer">horizons temporels de METR</a>, l&rsquo;<a href="https://metr.org/blog/2026-02-24-uplift-update/"  target="_blank" rel="noreferrer">étude METR de 2025</a> où des développeurs expérimentés étaient 19 % <em>plus lents</em> avec l&rsquo;IA, les rapports de <a href="https://www.coderabbit.ai/blog/state-of-ai-vs-human-code-generation-report"  target="_blank" rel="noreferrer">CodeRabbit</a> et de <a href="https://www.veracode.com/wp-content/uploads/2026-GenAI-Report-Infographic.pdf"  target="_blank" rel="noreferrer">Veracode</a> sur les défauts du code écrit par l&rsquo;IA. Ses hypothèses principales :</p>
+<ul>
+<li>La <strong>réussite au premier essai</strong> d&rsquo;un agent chute vite avec la taille et le risque : 85 % pour une story S, 30 % pour une L, encore divisée par deux pour la sécurité.</li>
+<li>Chaque essai raté coûte une <strong>relecture humaine</strong> d&rsquo;environ 15 % de l&rsquo;effort humain, le double pour la sécurité.</li>
+<li>Après trois échecs, <strong>un humain reprend</strong> la story à 60 % de l&rsquo;effort humain.</li>
+<li>Durée d&rsquo;un agent : 0,75 h pour une story S, 2 h pour une M, 5 h pour une L.</li>
+</ul>
+<p>Donc l&rsquo;essentiel des 1 134 heures, c&rsquo;était moi, en train de relire des diffs et de sauver des agents. La roadmap construite dessus allait du <strong>2 novembre 2026 au 13 avril 2028</strong>.</p>
+
+<h2 class="relative group">7. Ce que disent les tableaux
+    <div id="7-ce-que-disent-les-tableaux" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-ce-que-disent-les-tableaux" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Horae : terminé en 15 jours
+    <div id="horae--terminé-en-15-jours" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#horae--termin%c3%a9-en-15-jours" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Sur les 97 stories et tâches du backlog initial d&rsquo;Horae, <strong>89 sont terminées</strong>. Les 8 restantes sont 7 tâches réservées aux humains (comptes, réglages, appareils, la release elle-même) et une intégration qui demande une petite modification dans deux services que je fais tourner. Les agents ont aussi ouvert et fermé 41 tickets à eux en chemin.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Jalon</th>
+					<th>Terminées</th>
+					<th>Prévu (début → cible)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>M0 Fondations</td>
+					<td>6 / 8</td>
+					<td>nov. 2026 → déc. 2026</td>
+			</tr>
+			<tr>
+					<td>M1 Squelette fonctionnel</td>
+					<td>11 / 11</td>
+					<td>déc. 2026 → févr. 2027</td>
+			</tr>
+			<tr>
+					<td>M2 Étape LLM</td>
+					<td>12 / 13</td>
+					<td>févr. 2027 → avr. 2027</td>
+			</tr>
+			<tr>
+					<td>M3 Dogfood</td>
+					<td>39 / 42</td>
+					<td>avr. 2027 → août 2027</td>
+			</tr>
+			<tr>
+					<td>M4 Marketplace</td>
+					<td>9 / 9</td>
+					<td>août 2027 → oct. 2027</td>
+			</tr>
+			<tr>
+					<td>M5 Isolation forte</td>
+					<td>7 / 7</td>
+					<td>oct. 2027 → janv. 2028</td>
+			</tr>
+			<tr>
+					<td>M6 Services MCP existants</td>
+					<td>2 / 3</td>
+					<td>janv. 2028 → févr. 2028</td>
+			</tr>
+			<tr>
+					<td>M7 Mail, école, maison</td>
+					<td>10 / 10</td>
+					<td>févr. 2028 → mars 2028</td>
+			</tr>
+			<tr>
+					<td>M8 v0.1 publique</td>
+					<td>3 / 5</td>
+					<td>mars 2028 → <strong>avr. 2028</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Tout ce qui reste ouvert est entre les mains d&rsquo;un humain. La première story a démarré le <strong>27 octobre</strong>, et la dernière tâche d&rsquo;agent a été fusionnée le <strong>11 novembre</strong> : <strong>15 jours calendaires</strong>, dont 8 pendant lesquels les agents ont réellement tourné. Le plan disait 76 semaines. Même l&rsquo;équipe de trois développeurs de l&rsquo;estimation aurait eu besoin d&rsquo;environ 18 semaines pour ces mêmes 89 stories (183 jours-personne).</p>
+
+<h3 class="relative group">Temps d&rsquo;agent : un tiers à un sixième de l&rsquo;estimation
+    <div id="temps-dagent--un-tiers-à-un-sixième-de-lestimation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#temps-dagent--un-tiers-%c3%a0-un-sixi%c3%a8me-de-lestimation" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Les deux projets enregistrent la durée des agents dans les Actuals. Voici les stories qui ont à la fois une durée et une estimation :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Stories chronométrées</th>
+					<th>Temps d&rsquo;agent estimé</th>
+					<th><strong>Temps d&rsquo;agent mesuré</strong></th>
+					<th>Rapport</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Horae</td>
+					<td>42</td>
+					<td>116 h</td>
+					<td><strong>39 h</strong></td>
+					<td>environ 3× moins</td>
+			</tr>
+			<tr>
+					<td>Angelia</td>
+					<td>30</td>
+					<td>106 h</td>
+					<td><strong>18 h</strong></td>
+					<td>environ 6× moins</td>
+			</tr>
+	</tbody>
+</table>
+<p>Sur Angelia, où le modèle est sur la carte, le schéma est le même à tous les niveaux : une story Opus a pris en moyenne <strong>44 minutes</strong> contre 4,2 heures estimées, une story Sonnet <strong>30 minutes</strong> contre 2,9 heures, et une story M <strong>34 minutes</strong> contre 3,5 heures.</p>
+<p>Horae a un trou que j&rsquo;ai créé moi-même : quand je suis passé à une boucle plus légère pour économiser des tokens (section 8), les Actuals ont continué à dire quel agent et quel modèle avaient fait le travail, mais ont <strong>cessé d&rsquo;enregistrer la durée</strong>. Résultat : 88 stories d&rsquo;Horae n&rsquo;ont pas de durée mesurée. Si vous copiez cette organisation, protégez la durée dans votre modèle d&rsquo;Actuals ; c&rsquo;est la première chose qui disparaît quand on optimise les coûts.</p>
+
+<h3 class="relative group">Reprises et supervision
+    <div id="reprises-et-supervision" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#reprises-et-supervision" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p><strong>Aucune reprise humaine</strong>, sur les 123 Actuals qui l&rsquo;enregistrent, sur les deux projets. Le modèle s&rsquo;attendait à ce que les stories M ratent leur premier essai la plupart du temps et retombent sur moi. Ce n&rsquo;est pas arrivé : le relecteur a trouvé les problèmes et le correcteur les a corrigés. Un premier essai raté est devenu une itération interne peu coûteuse, pas un sauvetage humain.</p>
+<p>Pour les 89 stories d&rsquo;Horae terminées, l&rsquo;estimation prévoyait <strong>684 heures de ma supervision</strong>, surtout pour relire des diffs. Je n&rsquo;ai relu presque aucun diff. Pendant ces 15 jours, j&rsquo;ai envoyé une quarantaine de messages à la session principale, la plupart d&rsquo;une ligne (<em>&ldquo;continue&rdquo;</em>, <em>&ldquo;Start M2&rdquo;</em>, <em>&ldquo;review done, you can proceed&rdquo;</em>), répondu à sept notes de conception, accepté les ADR et le format des skills, pris une poignée de décisions (<em>&ldquo;Relax it (option 2)&rdquo;</em>, <em>&ldquo;Yes, container only&rdquo;</em>) et approuvé neuf PR de sécurité. Je ne l&rsquo;ai pas chronométré, donc je ne vais pas inventer un chiffre, mais on est très loin de 684 heures. Le reste de mon temps est allé <strong>en amont</strong>, dans les sessions de planification et la validation des tickets, et <strong>en aval</strong>, dans le déploiement de la section 10.</p>
+
+<h3 class="relative group">Pourquoi le modèle se trompait
+    <div id="pourquoi-le-modèle-se-trompait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#pourquoi-le-mod%c3%a8le-se-trompait" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le modèle n&rsquo;était pas bâclé. Il était <strong>construit sur des chiffres de 2025, et il plaçait l&rsquo;humain au mauvais endroit</strong>.</p>
+<ul>
+<li><strong>Les données ont vieilli vite.</strong> La mise à jour de METR place le temps de doublement de la longueur des tâches que savent mener les modèles de pointe à <a href="https://metr.org/blog/2026-1-29-time-horizon-1-1/"  target="_blank" rel="noreferrer">environ 89 jours pour les modèles depuis 2024</a>, et Anthropic parle d&rsquo;un doublement <a href="https://www.anthropic.com/institute/recursive-self-improvement"  target="_blank" rel="noreferrer">« environ tous les quatre mois, contre tous les sept mois auparavant »</a>. Une estimation faite en octobre à partir d&rsquo;études du début 2025 est calibrée sur des modèles qui ont deux ou trois doublements de retard.</li>
+<li><strong>Il supposait qu&rsquo;un humain relit chaque essai.</strong> Dans ce workflow, c&rsquo;est un agent indépendant qui relit, et moi je relis les décisions. C&rsquo;est aussi la direction que prennent les grandes équipes : Anthropic écrit que <a href="https://www.anthropic.com/institute/recursive-self-improvement"  target="_blank" rel="noreferrer">« la relecture de code humaine est devenue un nouveau goulot »</a>, avec plus de 80 % de son code fusionné désormais écrit par Claude. L&rsquo;équipe .NET de Microsoft, après dix mois avec l&rsquo;agent de code Copilot, <a href="https://devblogs.microsoft.com/dotnet/ten-months-with-cca-in-dotnet-runtime/"  target="_blank" rel="noreferrer">désigne elle aussi la relecture comme le goulot</a>.</li>
+<li><strong>La « réussite au premier essai » était la mauvaise unité.</strong> Elle mesure si le premier diff est fusionnable. Avec un relecteur et un correcteur dans la boucle, ce qui compte, c&rsquo;est si la <em>boucle</em> converge sans humain. 123 sur 123 l&rsquo;ont fait.</li>
+</ul>
+
+<h3 class="relative group">Ce que le modèle dit encore de juste
+    <div id="ce-que-le-modèle-dit-encore-de-juste" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-le-mod%c3%a8le-dit-encore-de-juste" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Je ne veux pas remplacer un chiffre faux par un autre, alors voici les limites honnêtes :</p>
+<ul>
+<li><strong>L&rsquo;essentiel n&rsquo;a pas encore fait ses preuves à l&rsquo;usage.</strong> Le cœur d&rsquo;Horae et les plugins Obsidian, calendrier et ntfy tournent maintenant sur mon serveur (section 10). Les plugins mail, école, Home Assistant et Google n&rsquo;ont jamais touché un vrai compte ; le protocole ÉcoleDirecte a été écrit à partir de documentation communautaire.</li>
+<li><strong>Les défauts ne disparaissent pas.</strong> Les études trouvent toujours plus de problèmes dans les PR écrites par l&rsquo;IA (<a href="https://www.coderabbit.ai/blog/state-of-ai-vs-human-code-generation-report"  target="_blank" rel="noreferrer">1,7 fois plus de problèmes majeurs pour CodeRabbit</a>, <a href="https://www.veracode.com/wp-content/uploads/2026-GenAI-Report-Infographic.pdf"  target="_blank" rel="noreferrer">44 % des tâches avec une vulnérabilité à risque pour Veracode</a>, plus d&rsquo;instabilité pour DORA). Mes centaines de remarques disent la même chose : le premier jet est souvent faux. Ce qui a changé, c&rsquo;est qui le rattrape.</li>
+<li><strong>Le temps en amont et en aval est réel.</strong> Écrire et valider les tickets m&rsquo;a pris plus longtemps qu&rsquo;il n&rsquo;en a fallu aux agents pour livrer des jalons entiers. Le déploiement m&rsquo;a pris deux soirées. L&rsquo;équipe .NET a vu la partie en amont elle aussi : le taux de réussite de leur agent est passé de 38 % à 69 % après de meilleures instructions, et ils concluent que <a href="https://devblogs.microsoft.com/dotnet/ten-months-with-cca-in-dotnet-runtime/"  target="_blank" rel="noreferrer">« la préparation compte plus que le modèle »</a>.</li>
+<li><strong>Le modèle n&rsquo;a pas chiffré deux nouvelles limites</strong> : le quota d&rsquo;utilisation et la facture de tokens. Section suivante.</li>
+</ul>
+<p>L&rsquo;estimation avait donc raison de dire que <strong>je suis le goulot</strong>. Elle se trompait sur <em>le genre</em> de travail que j&rsquo;allais faire. Elle me comptait comme relecteur de code. J&rsquo;ai travaillé comme product owner, comme architecte qui répond à des questions, comme approbateur, et enfin comme opérateur.</p>
+
+<h2 class="relative group">8. Arrêts, quota et facture de tokens
+    <div id="8-arrêts-quota-et-facture-de-tokens" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-arr%c3%aats-quota-et-facture-de-tokens" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici une chose qu&rsquo;aucune estimation ne mentionne : le travail <strong>s&rsquo;arrête</strong>. Pas parce que quelque chose casse, mais parce que l&rsquo;humain n&rsquo;est pas là, ou parce que le quota d&rsquo;utilisation est épuisé.</p>
+<p>Horae a fermé des stories sur 9 jours entre le 27 octobre et le 12 novembre. Entre les deux : les nuits, mes journées de travail, quatre arrêts pour limite d&rsquo;utilisation, et deux longues pauses, les 30 et 31 octobre et du 2 au 7 novembre. La seconde, c&rsquo;était le quota hebdomadaire et l&rsquo;autre projet : du 1er au 7 novembre je faisais tourner Angelia, puis de nouveau Horae à partir du 8 novembre. <strong>Deux tableaux partagent un seul humain et un seul quota.</strong></p>
+<p>Ce que les arrêts m&rsquo;ont appris :</p>
+<ul>
+<li><strong>Le tableau est la sauvegarde.</strong> Quand tout s&rsquo;arrête, rien n&rsquo;est perdu : chaque carte dit où elle en est, chaque PR garde ses questions, chaque story terminée a ses Actuals. Une semaine plus tard, <em>&ldquo;Continue&rdquo;</em> a suffi pour reprendre Horae.</li>
+<li><strong>Demander un jalon à la fois, c&rsquo;est ce qui rend les arrêts peu coûteux.</strong> Chaque arrêt est tombé entre deux lots ou au milieu d&rsquo;un petit lot.</li>
+<li><strong>Un arrêt au milieu d&rsquo;une story a un coût.</strong> Quand une limite d&rsquo;utilisation tombe, l&rsquo;agent principal arrête volontairement ses agents en cours au lieu de brûler ce qui reste du quota, et il note où en était chacun (branche, chemin du worktree, ce qui restait à faire). C&rsquo;est cette note qui rend une reprise possible.</li>
+<li><strong>L&rsquo;agent principal doit relire le tableau entre les stories.</strong> Une fois, j&rsquo;ai répondu à une note de conception et remis la carte en Ready, et trois heures plus tard l&rsquo;agent principal la listait encore comme « en attente de vos réponses » : il travaillait à partir de ses propres notes, pas du tableau.</li>
+</ul>
+
+<h3 class="relative group">La facture de tokens
+    <div id="la-facture-de-tokens" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-facture-de-tokens" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le 8 novembre, après le troisième arrêt pour limite d&rsquo;utilisation, j&rsquo;ai demandé à l&rsquo;agent principal d&rsquo;analyser où partaient les tokens. La réponse était claire :</p>
+<ul>
+<li><strong>Trois agents par story</strong> (construire, relire, corriger) relisaient chacun l&rsquo;essentiel des mêmes docs et du même code : environ <strong>600 000 à 1 million de tokens par story</strong>.</li>
+<li><strong>Jusqu&rsquo;à 7 stories en parallèle</strong> provoquaient des conflits de fusion et trois collisions sur les numéros de décisions, chacune coûtant des tours supplémentaires.</li>
+<li><strong>Chaque remarque mineure avait droit à une passe de correction</strong>, et les petites modifications partaient chez des agents.</li>
+</ul>
+<p>La nouvelle « boucle légère » :</p>
+<ol>
+<li><strong>Un seul agent par story par défaut</strong> : il implémente, relit son propre diff à l&rsquo;aide d&rsquo;une checklist, corrige, ouvre la PR et attend la CI. Sonnet par défaut, Opus pour la sécurité ou le contrat central.</li>
+<li><strong>Un relecteur indépendant seulement pour les stories de sécurité ou de contrat central</strong>, limité au diff, qui remonte les remarques élevées et moyennes, et les corrige lui-même.</li>
+<li><strong>Les remarques mineures deviennent des tickets de suivi.</strong></li>
+<li><strong>Au plus deux stories en cours.</strong></li>
+<li><strong>L&rsquo;agent principal fait lui-même les fusions, les renumérotations et les petites modifications.</strong></li>
+</ol>
+<p>Les trois stories suivantes ont utilisé environ <strong>80 000, 108 000 et 220 000 tokens</strong>. C&rsquo;est trois à dix fois moins cher, et c&rsquo;est la boucle qui a terminé M3 à M7. Le travail de sécurité a gardé son relecteur indépendant, et c&rsquo;est de là que viennent les remarques sérieuses de la section 4. Le prix à payer, ce sont les données de durée, comme je l&rsquo;ai dit plus haut.</p>
+
+<h2 class="relative group">9. Un second tableau : Angelia
+    <div id="9-un-second-tableau--angelia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-un-second-tableau--angelia" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le 30 octobre, j&rsquo;ai demandé à Claude de reprendre ce que nous avions fait sur horae-dev et de construire &ldquo;a full board agent + human development oriented to work together&rdquo;, où <strong>les agents décident quand un humain est nécessaire</strong> et où <strong>le modèle est choisi selon la complexité</strong>. En environ 45 minutes, il a mis en place cinq dépôts et <strong>129 tickets</strong> sur l&rsquo;<a href="https://github.com/orgs/angelia-dev/projects/1"  target="_blank" rel="noreferrer">Angelia Roadmap</a>.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Le tableau Angelia le 13 novembre : 180 éléments terminés (tickets et leurs pull requests), 35 en Backlog, 2 en Ready, 3 en cours, 3 en relecture et 4 en attente de l&rsquo;humain. Chaque carte affiche son exécutant, son modèle et sa taille"
+    src="https://blog.mornati.net/images/one-human-a-board-and-a-team-of-agents/angelia-board.webp"
+    ></figure>
+<p>C&rsquo;est similaire à Horae, mais pas identique :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Horae</th>
+					<th>Angelia</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Dépôts</td>
+					<td>15</td>
+					<td>5</td>
+			</tr>
+			<tr>
+					<td>Tickets au départ</td>
+					<td>130</td>
+					<td>129</td>
+			</tr>
+			<tr>
+					<td><strong>Choix du modèle</strong></td>
+					<td>l&rsquo;agent principal choisit story par story</td>
+					<td>un champ <strong>Complexity</strong> pilote un champ <strong>Model</strong> sur chaque carte : Low → Haiku, Medium → Sonnet, High et Very high → Opus ; je peux le modifier</td>
+			</tr>
+			<tr>
+					<td><strong>Quand demander à un humain</strong></td>
+					<td>le champ Executor, plus le jugement de l&rsquo;agent</td>
+					<td>des déclencheurs explicites dans <code>AGENTS.md</code> : un contrat public, un choix de sécurité, une nouvelle dépendance, une spécification ambiguë, ou le même contrôle de CI qui échoue trois fois</td>
+			</tr>
+			<tr>
+					<td><strong>Escalade</strong></td>
+					<td>rien d&rsquo;écrit</td>
+					<td>trois échecs de CI ou deux fois le temps estimé → un nouvel essai avec le modèle au-dessus → puis un humain</td>
+			</tr>
+			<tr>
+					<td><strong>Niveau de détail des spécifications</strong></td>
+					<td>chaque story détaillée dès le départ</td>
+					<td>Phases 0 et 1 détaillées (<code>agent-ready</code>) ; les Phases 2 et 3 sont <strong>27 ébauches</strong> (<code>needs-spec</code>), détaillées juste avant de démarrer</td>
+			</tr>
+			<tr>
+					<td><strong>Première phase</strong></td>
+					<td>les fondations</td>
+					<td>un <strong>spike</strong> avec des benchmarks et un go/no-go humain</td>
+			</tr>
+			<tr>
+					<td><strong>Où tournent les agents</strong></td>
+					<td>une session Claude Code locale</td>
+					<td>un fil coordinateur et des agents dans le cloud ; mon Mac pour les écritures sur le tableau et les benchmarks</td>
+			</tr>
+			<tr>
+					<td><strong>Vues</strong></td>
+					<td>6</td>
+					<td>8, avec en plus un tableau <strong>Human needed</strong> et un <strong>Model planner</strong></td>
+			</tr>
+	</tbody>
+</table>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La vue « Model planner » : les stories ouvertes avec leur statut, le modèle suggéré, la phase, la complexité, la taille, l&rsquo;exécutant et les heures d&rsquo;agent"
+    src="https://blog.mornati.net/images/one-human-a-board-and-a-team-of-agents/angelia-model-planner.webp"
+    ></figure>
+
+<h3 class="relative group">Ce qui s&rsquo;est passé
+    <div id="ce-qui-sest-passé" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-qui-sest-pass%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Angelia a démarré le 1er novembre avec un seul message : regarde le tableau, agis comme coordinateur, construis chaque story Ready avec le modèle indiqué sur sa carte, fais relire par un autre agent, corrige, et fusionne quand la CI est verte. <strong>35 stories fermées ce premier jour.</strong> Au 13 novembre :</p>
+<ul>
+<li><strong>83 stories terminées</strong> : 55 des 95 du backlog initial, plus 28 ajoutées par les agents. La Phase 0 en est à 32 sur 38, la Phase 1 à 21 sur 30, et la Phase 2 a démarré.</li>
+<li><strong>Releases</strong> : v0.1.0 taguée le 10 novembre et <strong>v0.1.2 publiée le 12 novembre</strong>. La roadmap prévoyait le MVP v0.1 pour mars 2027.</li>
+<li><strong>Des benchmarks sur du vrai matériel</strong> : les benchmarks du spike ont tourné sur mon Mac, dont un qui surveille 2 000 dépôts GitHub avec un seul token. Une exécution réelle de 6,5 heures a été interrompue par un redémarrage de Claude Code et a produit un rapport partiel.</li>
+</ul>
+<p>Et trois choses ne se sont pas passées comme prévu :</p>
+<ul>
+<li><strong>Le tableau a dérivé.</strong> Le coordinateur ne pouvait pas écrire lui-même dans le projet, alors il a relayé <strong>64 demandes de mise à jour du tableau</strong> à une session d&rsquo;appoint sur mon Mac. Le 3 novembre, j&rsquo;ai écrit : <em>&ldquo;there is nothing on the board to approve. Where the PR/Issues concerned are?&rdquo;</em> La correction a été de mettre chaque PR sur le tableau comme carte à part entière, c&rsquo;est pourquoi la colonne Done compte tickets et PR. <strong>L&rsquo;agent qui fait le travail doit pouvoir mettre à jour le tableau directement</strong>, sinon le tableau cesse d&rsquo;être la vérité.</li>
+<li><strong>La release est arrivée avant le go/no-go.</strong> La v0.1 est sortie, mais le rapport de la Phase 0 et la décision go/no-go (#110, #119) sont encore en Backlog. Les agents sont allés plus vite que ma paperasse ; la décision formelle doit rattraper son retard.</li>
+<li><strong>L&rsquo;estimation n&rsquo;a pas été recalibrée.</strong> La grille d&rsquo;Angelia dit toujours qu&rsquo;une story M prend 3,5 heures d&rsquo;agent. Elle a pris 34 minutes en moyenne. Les données d&rsquo;Horae étaient là ; j&rsquo;aurais dû les injecter.</li>
+</ul>
+<p><strong>Les spécifications juste à temps</strong> ont fonctionné comme prévu : les ébauches des phases ultérieures ne sont détaillées que maintenant, après que le spike a répondu aux grandes questions. Et <strong>le modèle sur la carte</strong> a rendu le coût visible avant chaque exécution : parmi les stories chronométrées, 15 ont tourné sur Opus, 14 sur Sonnet et 1 sur Haiku.</p>
+
+<h2 class="relative group">10. Le dernier kilomètre est humain
+    <div id="10-le-dernier-kilomètre-est-humain" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#10-le-dernier-kilom%c3%a8tre-est-humain" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le 12 novembre, j&rsquo;ai demandé à l&rsquo;agent principal d&rsquo;Horae : <em>&ldquo;What is the status of the horae-dev project? Are we able to finish and start to test?&rdquo;</em> Il a fait tourner Horae en local sur une copie neuve en quelques minutes. Puis je lui ai demandé de le déployer sur mon serveur à la maison, où Coolify, authentik, un tunnel Cloudflare, ntfy et Uptime Kuma tournaient déjà.</p>
+<p>Cela a pris <strong>deux soirées</strong>, et c&rsquo;est là que la CI verte a rencontré la réalité :</p>
+<ul>
+<li>L&rsquo;image de conteneur sur GHCR était <strong>privée</strong>, donc le serveur ne pouvait pas la récupérer. GitHub n&rsquo;a pas d&rsquo;API pour changer cela ; j&rsquo;ai dû cliquer moi-même.</li>
+<li><strong>Cloudflare bloquait le contrôle de santé de l&rsquo;assistant LiveSync</strong> parce qu&rsquo;il s&rsquo;identifiait comme <code>Python-urllib</code>, et l&rsquo;assistant interprétait le 403 comme de mauvais identifiants.</li>
+<li>Coolify a créé un fichier de configuration monté <strong>vide et en lecture seule</strong>.</li>
+<li>La base LiveSync était <strong>verrouillée</strong> sur mes deux appareils, donc le serveur était refusé comme nouvel appareil.</li>
+<li><strong>Toutes les installations de plugins échouaient</strong> : les plugins prenaient le SDK depuis un commit git, et l&rsquo;installateur d&rsquo;Horae refuse à juste titre les sources sans hash. La correction a été de publier le SDK sur PyPI, ce qui m&rsquo;a demandé de configurer le trusted publisher.</li>
+<li><strong>Les packs ne pouvaient pas du tout être installés</strong> : l&rsquo;installateur essayait de construire un environnement Python pour un plugin qui ne livre que des fichiers. C&rsquo;était un vrai bug, corrigé dans #201.</li>
+<li>Mon Obsidian sur ordinateur a <strong>cessé de se synchroniser</strong> à cause d&rsquo;un problème DNS sur le Mac.</li>
+</ul>
+<p>Chacun de ces problèmes a pris quelques minutes à un agent pour être diagnostiqué, une fois ma part faite : me connecter à Coolify et authentik dans le panneau de navigateur, taper les secrets, ajouter le nom d&rsquo;hôte du tunnel, configurer PyPI, déverrouiller des choses dans Obsidian, coller des commandes dans le terminal du conteneur, et regarder mon téléphone.</p>
+<p>À 21:24 le 13 novembre, j&rsquo;ai écrit deux mots dans la session : <em>&ldquo;Phone rang.&rdquo;</em> Une tâche que j&rsquo;avais écrite dans Obsidian sur mon ordinateur s&rsquo;était synchronisée sur le serveur, Horae l&rsquo;avait trouvée, et ntfy avait envoyé le rappel sur mon iPhone. Le brief du matin est le prochain, en attente de #201.</p>
+<p>Les agents ont fait des semaines de travail en quelques jours. Le premier vrai déploiement a quand même eu besoin d&rsquo;un humain pour chaque compte, secret, réglage et appareil, et il a trouvé des bugs qu&rsquo;aucune relecture et aucune exécution de CI n&rsquo;avaient vus.</p>
+
+<h2 class="relative group">11. Équipe à deux pizzas ou équipe sandwich ?
+    <div id="11-équipe-à-deux-pizzas-ou-équipe-sandwich-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#11-%c3%a9quipe-%c3%a0-deux-pizzas-ou-%c3%a9quipe-sandwich-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;estimation comparait « un humain + des agents » à « trois développeurs ». Je pense que la comparaison la plus intéressante porte sur la forme de l&rsquo;équipe.</p>
+<p>L&rsquo;<strong>équipe à deux pizzas</strong> d&rsquo;Amazon (assez petite pour être nourrie avec deux pizzas, soit six à dix personnes) a été pensée pour limiter la coordination. Même ainsi, huit personnes ont <strong>28 canaux de communication</strong> entre elles (n(n−1)/2). Matt Ström-Awn écrit que l&rsquo;idée <a href="https://mattstromawn.com/writing/high-agency-strategy/"  target="_blank" rel="noreferrer">s&rsquo;est transformée en « équipes à deux sandwichs »</a> : « le même principe, mais avec une équipe de deux personnes ». En juillet, <a href="https://finance.yahoo.com/technology/ai/articles/2-pizza-days-over-heres-095501046.html"  target="_blank" rel="noreferrer">Business Insider a recueilli le même signal chez des dirigeants de la tech</a> : le field CTO de Cursor estime que « deux pizzas, c&rsquo;est trop de pizza », le PDG de Coinbase parle d&rsquo;« équipes d&rsquo;une personne ».</p>
+<p>Un tableau comme celui-ci est un <strong>moyeu</strong>, pas un maillage. Un humain parle à un agent principal, l&rsquo;agent principal parle aux agents de travail, et ceux-ci ne se parlent jamais entre eux. Avec quatre agents, cela fait quatre canaux, pas 28. Ce n&rsquo;est pas un détail : la recherche sur la coopération entre agents trouve que des agents qui se coordonnent entre eux <a href="https://www.mintlify.com/cooperbench/CooperBench/results/findings"  target="_blank" rel="noreferrer">font nettement moins bien qu&rsquo;un agent seul</a>, donc le moyeu est aussi la bonne forme pour les agents. L&rsquo;analyse des tokens d&rsquo;Horae dit la même chose du côté des coûts : plus d&rsquo;agents en parallèle, c&rsquo;était plus de conflits, pas plus de vitesse.</p>
+<p>Ce que j&rsquo;en retiens :</p>
+<ul>
+<li><strong>L&rsquo;unité de débit, ce sont maintenant les décisions par jour, pas les lignes de code par jour.</strong> La capacité de décision d&rsquo;une personne est le plafond, et il y a désormais un second plafond : le quota d&rsquo;utilisation.</li>
+<li><strong>Une équipe à deux pizzas devient plusieurs équipes sandwich</strong>, chacune responsable d&rsquo;un produit avec son propre tableau. C&rsquo;est littéralement ce que j&rsquo;ai fait avec Horae et Angelia : deux tableaux, un humain, chacun avec ses propres agents. Mais ils ne tournent pas en parallèle comme deux équipes le feraient : ils partagent mon attention et mon quota, alors en pratique j&rsquo;ai alterné.</li>
+<li><strong>Une équipe sandwich de deux personnes est probablement le bon équilibre.</strong> Deux personnes doublent la capacité de décision pour un seul canal de plus, le tableau continue d&rsquo;avancer quand l&rsquo;une des deux est occupée, et une seconde personne rend les approbations de sécurité de la section 5 beaucoup moins formelles.</li>
+<li><strong>Les équipes à deux pizzas gagnent encore</strong> là où le travail est irréductiblement humain et parallèle : revues de sécurité, astreintes, connaissance du métier, échanges avec les utilisateurs, déploiements sur une vraie infrastructure, et le facteur bus. Une équipe sandwich avec des agents a un facteur bus de un ou deux.</li>
+</ul>
+<p>L&rsquo;étude de terrain de Microsoft sur Claude Code et Copilot CLI a mesuré <a href="https://arxiv.org/abs/2607.01418"  target="_blank" rel="noreferrer">environ 24 % de PR fusionnées en plus</a> chez les adoptants, dans une organisation qui a gardé la forme de ses équipes. C&rsquo;est un vrai gain, mais rien à voir avec ce qu&rsquo;on observe quand le processus est reconstruit autour des agents. Je soupçonne que l&rsquo;essentiel de la différence tient à la forme de l&rsquo;équipe et au processus, pas au modèle.</p>
+
+<h2 class="relative group">12. Le mettre en place chez vous
+    <div id="12-le-mettre-en-place-chez-vous" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#12-le-mettre-en-place-chez-vous" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Si vous voulez essayer sur votre propre projet, voici le minimum qui l&rsquo;a fait fonctionner, avec ce qu&rsquo;Angelia et la facture de tokens ont ajouté :</p>
+<ol>
+<li><strong>Écrivez le backlog avec l&rsquo;agent, validez-le vous-même.</strong> Des critères d&rsquo;acceptation sur chaque story. Ne détaillez que la prochaine phase ou les deux suivantes ; gardez le reste sous forme d&rsquo;ébauches.</li>
+<li><strong>Ajoutez un champ Executor</strong> (Agent, Agent + human check, Human-led, Human-only) et une <strong>vue Agent-ready</strong>. Les agents doivent savoir quoi laisser de côté.</li>
+<li><strong>Mettez le modèle sur la carte</strong> : un champ Complexity et un Model suggéré que vous pouvez modifier.</li>
+<li><strong>Décrivez les colonnes.</strong> « Ready = spécification complète », « Human needed = bloqué sur le mainteneur ». Les descriptions sont le protocole.</li>
+<li><strong>Écrivez quand un agent doit s&rsquo;arrêter et demander</strong> : contrats publics, choix de sécurité, nouvelles dépendances, spécifications ambiguës, échecs de CI répétés.</li>
+<li><strong>Mettez une estimation et une section Actuals dans chaque story</strong>, et faites de la durée une ligne obligatoire. Recalibrez après 15 stories, et reportez le calibrage sur votre projet suivant.</li>
+<li><strong>Commencez avec un seul agent par story et une auto-relecture sur checklist</strong> ; ajoutez un relecteur indépendant pour la sécurité et les contrats publics. Celui qui écrit n&rsquo;approuve jamais ceux-là.</li>
+<li><strong>Faites de la CI la porte d&rsquo;entrée</strong>, et gardez au plus deux stories en cours.</li>
+<li><strong>Mettez-vous d&rsquo;accord sur le protocole Human needed</strong> : questions numérotées dans la PR, réponses sur la PR, carte remise en Ready. Faites en sorte que l&rsquo;agent principal relise le tableau entre les stories, et laissez-le mettre à jour le tableau lui-même.</li>
+<li><strong>Demandez un jalon à la fois</strong>, et attendez-vous à des arrêts.</li>
+<li><strong>Déployez tôt.</strong> Une vraie instance sur une vraie infrastructure trouve ce que les relectures et la CI ne trouvent pas, et elle a besoin de vous.</li>
+</ol>
+
+<h2 class="relative group">13. Pour conclure
+    <div id="13-pour-conclure" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#13-pour-conclure" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;estimation disait que je serais le goulot, et je le suis. Mais les heures que j&rsquo;y passe ne sont pas dans les diffs. Elles sont dans les tickets, avant que le code existe, dans les questions auxquelles les agents ne peuvent pas, et ne doivent pas, répondre, dans la décision d&rsquo;appuyer sur « continue », et dans les comptes, les secrets et les appareils du premier vrai déploiement. Tout ce qui se passe entre ces moments prend désormais quelques minutes, ou quelques jours pour un projet entier.</p>
+<p>Écrivez bien vos tickets. Laissez le tableau piloter. Gardez les décisions humaines.</p>
+
+<h2 class="relative group">Liens
+    <div id="liens" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#liens" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>🗂️ <a href="https://github.com/orgs/horae-dev/projects/1"  target="_blank" rel="noreferrer">Horae Roadmap</a> : le tableau public, avec toutes ses vues</li>
+<li>📦 <a href="https://github.com/horae-dev/horae"  target="_blank" rel="noreferrer">horae-dev/horae</a> : le code, <code>docs/ESTIMATION.md</code> et <code>docs/ROADMAP.md</code></li>
+<li>🗂️ <a href="https://github.com/orgs/angelia-dev/projects/1"  target="_blank" rel="noreferrer">Angelia Roadmap</a> et <a href="https://github.com/angelia-dev/angelia"  target="_blank" rel="noreferrer">angelia-dev/angelia</a> : le second tableau, avec <code>docs/ESTIMATION.md</code>, <code>AGENTS.md</code> et la <a href="https://github.com/angelia-dev/angelia/releases/tag/v0.1.2"  target="_blank" rel="noreferrer">release v0.1.2</a></li>
+<li>🎬 <a href="https://blog.mornati.net/videos/human-agents-board/?lang=fr" >La vidéo en pleine page</a>, faite avec <a href="https://github.com/mmornati/canvas-video-skill"  target="_blank" rel="noreferrer">canvas-video-skill</a></li>
+<li>📖 <a href="https://blog.mornati.net/fr/six-semaines-en-une-nuit-construire-un-produit-a-lere-des-agents/" >Six semaines en une nuit</a> : l&rsquo;expérience précédente, avec Graft</li>
+</ul>
+<p><strong>Sources :</strong> <a href="https://metr.org/blog/2026-1-29-time-horizon-1-1/"  target="_blank" rel="noreferrer">METR, Time Horizon 1.1</a> (janv. 2026) · <a href="https://metr.org/blog/2026-02-24-uplift-update/"  target="_blank" rel="noreferrer">METR, uplift update</a> (févr. 2026) · <a href="https://www.anthropic.com/institute/recursive-self-improvement"  target="_blank" rel="noreferrer">Anthropic, When AI builds itself</a> (mis à jour en sept. 2026) · <a href="https://arxiv.org/abs/2607.01418"  target="_blank" rel="noreferrer">Murphy-Hill, Butler et Savelieva, les agents de code en ligne de commande chez Microsoft</a> (juil. 2026) · <a href="https://devblogs.microsoft.com/dotnet/ten-months-with-cca-in-dotnet-runtime/"  target="_blank" rel="noreferrer">Équipe .NET, dix mois avec l&rsquo;agent de code Copilot</a> (mars 2026) · <a href="https://www.coderabbit.ai/blog/state-of-ai-vs-human-code-generation-report"  target="_blank" rel="noreferrer">CodeRabbit, code IA contre code humain</a> (déc. 2025) · <a href="https://www.veracode.com/wp-content/uploads/2026-GenAI-Report-Infographic.pdf"  target="_blank" rel="noreferrer">Rapport GenAI 2026 de Veracode</a> · <a href="https://mattstromawn.com/writing/high-agency-strategy/"  target="_blank" rel="noreferrer">Matt Ström-Awn, High-agency strategy</a> · <a href="https://finance.yahoo.com/technology/ai/articles/2-pizza-days-over-heres-095501046.html"  target="_blank" rel="noreferrer">Business Insider, la fin des équipes à deux pizzas</a> (juil. 2026) · <a href="https://www.mintlify.com/cooperbench/CooperBench/results/findings"  target="_blank" rel="noreferrer">Résultats de CooperBench</a></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/un-humain-un-tableau-et-une-equipe-dagents/cover.jpg"/></item></channel></rss>

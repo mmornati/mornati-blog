@@ -1,0 +1,1875 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>leanproxy-mcp on Mornati Blog</title><link>https://blog.mornati.net/projects/leanproxy-mcp/</link><description>Recent content in leanproxy-mcp on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 29 Nov 2026 20:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/projects/leanproxy-mcp/rss.xml" rel="self" type="application/rss+xml"/><item><title>Code Got Cheap, CI Didn't: Ichnos Follows the Footprints of Your Tests</title><link>https://blog.mornati.net/ichnos-code-got-cheap-ci-did-not/</link><pubDate>Sun, 29 Nov 2026 20:00:00 +0000</pubDate><guid>https://blog.mornati.net/ichnos-code-got-cheap-ci-did-not/</guid><description>Agents write code fast, so the waiting moves to review and CI. Ichnos (ἴχνος, the footprint) is my open-source experiment on the CI side. It traces what a command reads with strace or eBPF, remembers that footprint next to the passing result, and skips the command while nothing in it changes. The safest mode, asking GitHub whether the pull request already passed on the same files, is in service on four of my repositories. The research on where delivery time goes, how the tracing works, the measures, the video and the limits.</description><content:encoded><![CDATA[<p>A few weeks ago I released <a href="https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/" >Graft</a>, a review layer for pull requests written by agents. The idea behind it was simple: when an agent writes the code in ten minutes, the slow part of the job is no longer writing. It&rsquo;s everything after. Someone has to understand the change, and something has to check that it works.</p>
+<p>Graft was my experiment on the first half, the review. This post is about the second half: <strong>continuous integration</strong>. The project is called <strong><a href="https://github.com/mmornati/ichnos"  target="_blank" rel="noreferrer">Ichnos</a></strong>, and its first version, <a href="https://github.com/mmornati/ichnos/releases/tag/v0.1.0"  target="_blank" rel="noreferrer">v0.1.0</a>, came out today with a <a href="https://mmornati.github.io/ichnos/"  target="_blank" rel="noreferrer">website</a>, documentation and a narrated video.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Ichnos is an early prototype.</strong> Its safest mode runs today on four of my repositories. Its most ambitious mode, tracing every test, is correct on a real project but doesn&rsquo;t save time everywhere yet. All the numbers below come from my own public repositories: no other project has used it so far.</span>
+</div>
+
+
+<h2 class="relative group">First, the name (yes, Greek again)
+    <div id="first-the-name-yes-greek-again" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#first-the-name-yes-greek-again" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>After <a href="https://blog.mornati.net/projects/horae/" >Horae</a>, <a href="https://blog.mornati.net/projects/angelia/" >Angelia</a> and <a href="https://blog.mornati.net/paeon-an-on-call-colleague-for-my-home-server/" >Paeon</a>, you know the routine. A bit of culture never hurt anyone.</p>
+<p><strong>Ichnos</strong> (ἴχνος) means <strong>track, footprint</strong>: the mark a foot leaves on the ground. The word is still with us in <em>ichnology</em>, the science of trace fossils, which studies dinosaurs from their footprints rather than their bones.</p>
+<p>The best story about footprints in Greek mythology is told in the <em>Homeric Hymn to Hermes</em>. On the day he is born, baby Hermes steals fifty cows from his brother Apollo. To cover his tracks, he makes the herd walk backwards and ties branches under his own feet. Apollo follows the strange footprints anyway, finds the thief in his cradle, and the whole thing ends in front of Zeus. Sophocles later turned the story into a satyr play, the <em>Ichneutae</em>, &ldquo;the Trackers&rdquo;, where a chorus of satyrs looks for the cows by following their traces.</p>
+<p>That&rsquo;s the job of this project: <strong>read the tracks a command leaves behind</strong>, and deduce from them whether it really needs to run again. No god is involved, just a lot of <code>openat</code> calls.</p>
+
+<h2 class="relative group">1. Where the time goes when code is cheap
+    <div id="1-where-the-time-goes-when-code-is-cheap" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-where-the-time-goes-when-code-is-cheap" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I have the feeling on my own projects, but a feeling isn&rsquo;t a measure. So I looked for numbers. They all tell the same story: <strong>agents make more changes, bigger changes, and the time moves to what comes after the code.</strong></p>
+<p><strong>More changes than ever.</strong> GitHub&rsquo;s <a href="https://github.blog/news-insights/octoverse/octoverse-commits-pushes-reach-new-highs-in-2026-as-developers-build-with-agents/"  target="_blank" rel="noreferrer">Octoverse 2026</a> (October 2026) counts <strong>1.3 billion merged pull requests</strong> in a year, more than three times two years earlier. In September, <strong>more than 40% of pull requests were started with an agent</strong>, against 17% in March. And <strong>GitHub Actions ran 1,440 jobs every second</strong>, 124 million a day, more than three times the previous year.</p>
+<p><strong>The review is the new queue.</strong> Faros AI measured it twice on telemetry from thousands of teams. In <a href="https://www.faros.ai/blog/ai-productivity-paradox-report-2025"  target="_blank" rel="noreferrer">2025</a>, teams with high AI adoption merged <strong>98% more pull requests</strong>, each <strong>154% bigger</strong>, and the review time went up <strong>91%</strong>. In the <a href="https://www.faros.ai/blog/ai-acceleration-whiplash-takeaways"  target="_blank" rel="noreferrer">2026 edition</a> (22,000 developers), the median time a pull request spends in review is up <strong>441%</strong>, and pull requests merged without any review are up 31%. <a href="https://linearb.io/blog/engineering-benchmarks-report"  target="_blank" rel="noreferrer">LinearB&rsquo;s 2026 benchmarks</a> (8.1 million pull requests) say pull requests opened by agents wait <strong>5.3 times longer</strong> before someone picks them up.</p>
+<p><strong>CI pays the bill too.</strong> CircleCI&rsquo;s <a href="https://circleci.com/blog/five-takeaways-2026-software-delivery-report"  target="_blank" rel="noreferrer">2026 State of Software Delivery</a> (28.7 million workflows) sees daily workflow runs up <strong>59% in one year</strong>, the biggest jump they&rsquo;ve ever measured. But the success rate on the main branch fell to <strong>70.8%</strong>, the lowest in five years, and for the median team the throughput on feature branches went up 15% while the one on <code>main</code> went <em>down</em> 7%. More code goes in, less comes out green.</p>
+<p><strong>And at the extreme, Anthropic.</strong> In the article that started Graft, <a href="https://www.anthropic.com/engineering/redesigning-source-control"  target="_blank" rel="noreferrer">Anthropic explains</a> that it went from about 2,500 merged changes a day in May 2026 to more than 30,000 in September, with <strong>about 25 million checkouts a day for CI</strong>. Their answer included giving up the global merge-queue lock and testing after the merge.</p>
+<p>Google&rsquo;s DORA reports show the same tension from another angle: in <a href="https://cloud.google.com/blog/products/devops-sre/announcing-the-2024-dora-report"  target="_blank" rel="noreferrer">2024</a>, more AI came with an estimated 7.2% <em>less</em> delivery stability; in <a href="https://www.infoq.com/news/2025/09/dora-state-of-ai-in-dev-2025"  target="_blank" rel="noreferrer">2025</a>, throughput is up but &ldquo;instability continues to rise&rdquo;. AI, they write, is an amplifier.</p>
+<p>Two warnings on these sources. Faros, LinearB and CircleCI sell tools for exactly this problem, so they have an interest in describing it. And these are correlations, not controlled experiments. But they point in the same direction, and that direction matches what I see on my repositories: <strong>the agent writes the change in minutes, then the change waits for a human and for the pipeline.</strong></p>
+<p>That&rsquo;s why I&rsquo;m doing two experiments, one on each side:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Step</th>
+					<th>What got slower with agents</th>
+					<th>My experiment</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Writing the code</td>
+					<td>nothing, it&rsquo;s the part that got fast</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>Review</td>
+					<td>more and bigger pull requests, for the same humans</td>
+					<td><a href="https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/" >Graft</a>: read a checked intent card before the diff</td>
+			</tr>
+			<tr>
+					<td>CI</td>
+					<td>more runs, same tests re-run on every change, red <code>main</code></td>
+					<td><strong>Ichnos</strong>: don&rsquo;t run what can&rsquo;t have changed</td>
+			</tr>
+	</tbody>
+</table>
+
+<h2 class="relative group">2. How I work on these projects
+    <div id="2-how-i-work-on-these-projects" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-how-i-work-on-these-projects" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A word on method, because it matters more than the tool.</p>
+<p>Graft, Paeon, Ichnos: all these projects are <strong>experiments I run on my own open-source projects</strong>. I have about fifteen public repositories, most with agents opening pull requests every day, and they are my test bench. An idea goes into one of them only after I&rsquo;ve measured that it&rsquo;s worth it, and it stays only if it keeps its promise on real history.</p>
+<p>The code of Ichnos was written with Claude Code, in a single long session. But &ldquo;an agent wrote it&rdquo; is not a guarantee of anything. The rule I give myself is the same as for a human colleague: <strong>I don&rsquo;t let anything skip a test until I can prove a skip is never wrong.</strong> So most of the work in this project wasn&rsquo;t writing the tool, it was checking it: replaying real merges, running every skipped test anyway, comparing the results. That audit found three bugs that the unit tests had missed. I&rsquo;ll come back to them.</p>
+
+<h2 class="relative group">3. The question I started from
+    <div id="3-the-question-i-started-from" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-the-question-i-started-from" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>It started with a very practical question on one of my repositories: <em>in GitHub Actions, is there a simple way to know, for each commit, which parts of the workflow are worth running?</em></p>
+<p>The usual answer is a <strong>path filter</strong>: <code>paths:</code> in the trigger, or actions like <code>dorny/paths-filter</code>. &ldquo;Run the docker job only if <code>Dockerfile</code>, <code>scripts/</code> or <code>web/</code> changed.&rdquo; It works on day one. Then the project lives: a test starts reading a new config folder, a script moves, a template appears. Nobody updates the filter, because nothing breaks when it&rsquo;s wrong. It just stops running a test it should have run. <strong>A path filter is a dependency map written by hand, and it goes stale silently.</strong></p>
+<p>My first idea was to put an LLM in front of the pipeline: give it the diff and let it decide what to run. I dropped it quickly. It costs money on every commit, it&rsquo;s not deterministic, and above all it&rsquo;s the wrong kind of tool for the job: the question &ldquo;which files does this test depend on?&rdquo; has an exact answer. You don&rsquo;t need to guess it, you can <strong>observe</strong> it.</p>
+<p>Looking at my repositories, I noticed that the information was already there, scattered: a <code>COPY</code> line in a Dockerfile, a list of copied files in a test sandbox, a <code>mkdocs.yml</code>. Every job already declares or reveals its inputs somewhere. The CI just never reads them.</p>
+
+<h2 class="relative group">4. How Ichnos works
+    <div id="4-how-ichnos-works" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-how-ichnos-works" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">One rule
+    <div id="one-rule" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#one-rule" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Everything rests on one sentence:</p>
+<blockquote><p><strong>A command that passed is not run again while everything it read is unchanged.</strong></p>
+</blockquote><p>There is no map to learn and no diff to compute. When a command runs, Ichnos watches which files it touches. If it passes, that set, the <strong>footprint</strong>, is stored next to the result. Next time, before running the command, Ichnos checks the footprint against the current files. Nothing changed? The command is skipped. Something changed? It runs, and the new run records a new footprint.</p>
+
+<h3 class="relative group">What a footprint contains
+    <div id="what-a-footprint-contains" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-a-footprint-contains" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Reading files is not enough. A test can also depend on a folder&rsquo;s content, or on a file <em>not</em> existing. So a footprint holds four kinds of entries:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Entry</th>
+					<th>Recorded when the command&hellip;</th>
+					<th>Runs again when&hellip;</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>files</code></td>
+					<td>reads or executes a file</td>
+					<td>its content changes or it disappears</td>
+			</tr>
+			<tr>
+					<td><code>exists</code></td>
+					<td>only looks at a path (<code>stat</code>, <code>access</code>)</td>
+					<td>the path disappears or changes type</td>
+			</tr>
+			<tr>
+					<td><code>listings</code></td>
+					<td>lists a folder</td>
+					<td>an entry is added or removed</td>
+			</tr>
+			<tr>
+					<td><code>absent</code></td>
+					<td>looks for a path that isn&rsquo;t there</td>
+					<td>the path appears</td>
+			</tr>
+	</tbody>
+</table>
+<p>The last two are the subtle ones. A test that runs on &ldquo;every skill in <code>skills/</code>&rdquo; depends on the list of names in that folder: adding a skill must run it again, even if no existing file changed. And Python looking for a module in five places before finding it depends on the four places where it <em>wasn&rsquo;t</em>: create a file with that name earlier in the path, and the import changes.</p>
+<p>Entries are checked against the files git can see: tracked files, and untracked files that aren&rsquo;t ignored. Ignored files are treated as build outputs, not inputs. Content is compared through git&rsquo;s own blob hashes, so checking the footprints of 1,140 test classes takes 2 to 3 seconds.</p>
+
+<h3 class="relative group">Why it can&rsquo;t go stale
+    <div id="why-it-cant-go-stale" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-it-cant-go-stale" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>This is the part I like most, and it&rsquo;s why there is no &ldquo;learning&rdquo; phase. A deterministic command can only start depending on a new file <strong>if something it already reads changes</strong>: a new import comes from an edited source file, a new config key from an edited config. That edit is in the old footprint, so the command runs again, and the new run records the new footprint. The check &ldquo;nothing in the footprint changed&rdquo; also guarantees that the footprint itself is still right.</p>
+<p>In the first version of the plan, there was a separate step to learn a dependency map, refreshed every week. I measured it: after one week, the map had missed <strong>395 real dependencies</strong>. Remembering results with their footprint, instead of maintaining a map, made that problem disappear.</p>
+
+<h3 class="relative group">How to see what a command reads
+    <div id="how-to-see-what-a-command-reads" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-to-see-what-a-command-reads" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>You ask the kernel. Every time a program opens, lists or looks for a file, it makes a system call (<code>openat</code>, <code>getdents64</code>, <code>newfstatat</code>&hellip;). Ichnos records those calls, with two possible tracers:</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>eBPF (<code>bpftrace</code>)</th>
+					<th><code>strace</code></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Needs</td>
+					<td>root, or <code>sudo</code> without a password (GitHub&rsquo;s runners have it)</td>
+					<td>nothing</td>
+			</tr>
+			<tr>
+					<td>How</td>
+					<td>the kernel reports each call when it returns; nothing is stopped</td>
+					<td>stops the process at each call</td>
+			</tr>
+			<tr>
+					<td>Cost on GitHub&rsquo;s runners</td>
+					<td>about <strong>1.3×</strong> the run time</td>
+					<td><strong>1.8× to 2×</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Both produce the same list of calls, read by the same rules. Without either one, or on macOS, the command just runs and is never skipped.</p>
+<pre class="not-prose mermaid">flowchart TD
+    A["ichnos run --id tests -- pytest"] --> B{"Remembered result<br/>for this command?"}
+    B -- no --> R["Run under the tracer<br/>(eBPF or strace)"]
+    B -- yes --> C{"Footprint still holds?<br/>files · exists · listings · absent"}
+    C -- yes --> S["Skip: passed on the same inputs"]
+    C -- no --> R
+    R --> D{"Passed, and<br/>nothing doubtful?"}
+    D -- yes --> M["Remember the result<br/>with its footprint"]
+    D -- no --> N["Report it, remember nothing<br/>(a failure never allows a skip)"]</pre>
+<h3 class="relative group">The traps
+    <div id="the-traps" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-traps" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Reading syscalls is easy. Turning them into a correct footprint is where the work is. A few cases I had to handle, almost all found on real repositories:</p>
+<ul>
+<li><strong>Copies are not dependencies.</strong> One of my test suites copies the whole <code>scripts/</code> folder into a sandbox before running an installer. Read naively, every test depends on every script: a median of <strong>225 files</strong> per test. Ichnos follows copies (<code>sendfile</code>, <code>copy_file_range</code>, and <code>cp</code>/<code>install</code>/<code>mv</code> by name) and only keeps the originals of the files that were then read in the sandbox: <strong>42 files</strong>. A copy it doesn&rsquo;t recognise counts as a read, which costs precision but never correctness.</li>
+<li><strong>Bytecode stands for its source.</strong> Reading <code>__pycache__/x.cpython-312.pyc</code> means depending on <code>x.py</code>.</li>
+<li><strong>A run that modifies a file it read is not remembered.</strong> Its result depends on its own history.</li>
+<li><strong>Anything doubtful means &ldquo;run, but don&rsquo;t remember&rdquo;.</strong> Events lost by the tracer, a path too long, an unknown file descriptor: the test runs and the reason is printed.</li>
+<li><strong>io_uring, <code>chroot</code> and 32-bit programs</strong> are detected with eBPF and never remembered. With <code>strace</code> they go unnoticed. On a real project, eBPF found <strong>3 test classes using io_uring</strong> that <code>strace</code> had remembered without seeing what they read.</li>
+</ul>
+<p>Some things can&rsquo;t be traced at all: tool versions, the runner image, the network, the clock. Those go into the key with <code>--key &quot;$(python --version)&quot;</code>, and a scheduled run with <code>--no-skip</code> catches the rest.</p>
+
+<h3 class="relative group">Where the memory lives
+    <div id="where-the-memory-lives" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#where-the-memory-lives" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Results have to be shared between CI runs: the pull request runs the tests, <code>main</code> should be able to reuse them. The Actions cache doesn&rsquo;t fit: a cache created by a pull request is only readable by that same pull request, and entries are evicted after 7 days.</p>
+<p>So Ichnos stores its memory <strong>in the project&rsquo;s own git repository</strong>, under a dedicated ref, <code>refs/ichnos/memo</code>. No branch or tag points to it, clones don&rsquo;t download it, and it&rsquo;s a single commit without parents, replaced at every publish, so the repository doesn&rsquo;t grow. Committing the memory to a branch was ruled out: on my biggest repository it&rsquo;s about 8 KB per test class, and most of it changes every week.</p>
+<p>And since <strong>whoever can write the memory can make CI skip a test</strong>, records can be signed with a secret (<code>ICHNOS_SIGNING_KEY</code>) that pull requests from forks can&rsquo;t read. Unsigned records are then ignored. That one came out of an automated security review during development, and it was right.</p>
+
+<h2 class="relative group">5. Three ways to use it, safest first
+    <div id="5-three-ways-to-use-it-safest-first" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-three-ways-to-use-it-safest-first" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>While measuring, I realised the biggest gain didn&rsquo;t need any tracing at all. So Ichnos offers three modes.</p>
+<p><strong>1. Ask GitHub what the pull request passed.</strong> When a pull request was up to date with <code>main</code>, the push that follows its merge has <strong>exactly the same files</strong> as the pull request&rsquo;s last commit. The tests on <code>main</code> repeat a run that just passed. Ichnos asks GitHub three questions: is this commit the merge of a pull request, does that pull request&rsquo;s last commit have the same git tree, and did the named jobs succeed there? If so, they&rsquo;re skipped. Nothing is stored, no write access is needed, any doubt or API error runs everything.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">jobs</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">changes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l">ubuntu-latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">permissions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">contents</span><span class="p">:</span><span class="w"> </span><span class="l">read</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">actions</span><span class="p">:</span><span class="w"> </span><span class="l">read       </span><span class="w"> </span><span class="c"># the jobs of the pull request&#39;s run</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">pull-requests</span><span class="p">:</span><span class="w"> </span><span class="l">read </span><span class="w"> </span><span class="c"># which pull request this commit merged</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">outputs</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">seen</span><span class="p">:</span><span class="w"> </span><span class="l">${{ steps.ichnos.outputs.seen == &#39;true&#39; }}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">steps</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l">actions/checkout@v7</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">if</span><span class="p">:</span><span class="w"> </span><span class="l">github.event_name == &#39;push&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">ichnos</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">if</span><span class="p">:</span><span class="w"> </span><span class="l">github.event_name == &#39;push&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l">mmornati/ichnos@v0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">with</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">passed-in-pull-request</span><span class="p">:</span><span class="w"> </span><span class="p">|</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">            test</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">test</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">needs</span><span class="p">:</span><span class="w"> </span><span class="l">changes</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">if</span><span class="p">:</span><span class="w"> </span><span class="l">needs.changes.outputs.seen != &#39;true&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l">ubuntu-latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">steps</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l">actions/checkout@v7</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="l">make test</span></span></span></code></pre></div></div>
+<p><strong>2. Remember that a whole tree passed.</strong> A docker build or a browser test can&rsquo;t be followed file by file. Ichnos can still remember, in the shared memory, that <em>this exact set of files</em> already passed a job: one hash over every file git can see. It skips re-runs of an unchanged commit and the run on <code>main</code> after a merge.</p>
+<p><strong>3. Trace every command.</strong> The full mode described above: <code>ichnos run --id tests -- pytest</code>, or <code>ichnos batch</code> to split a test suite into units (one per <code>unittest</code> class or <code>pytest</code> file) and only run those that a change can reach. This is the experimental one.</p>
+
+<h2 class="relative group">6. What I measured
+    <div id="6-what-i-measured" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-what-i-measured" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Is a skip ever wrong?
+    <div id="is-a-skip-ever-wrong" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#is-a-skip-ever-wrong" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>This is the only question that really matters. A tool that skips a test that would have failed is worse than no tool.</p>
+<p>I took the 12 last merges of <code>ai-running-coach</code> (1,130 test classes, many of them testing an installer in a sandbox). At each merge, Ichnos ran with the memory built so far. Then <strong>every class it skipped was run anyway</strong>, and its result and footprint compared.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Final audit</th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Skips audited (run anyway)</td>
+					<td><strong>8,126</strong>, out of 13,537 class runs</td>
+			</tr>
+			<tr>
+					<td>Skipped classes that failed when run</td>
+					<td><strong>0</strong></td>
+			</tr>
+			<tr>
+					<td>Skipped classes whose footprint differed</td>
+					<td><strong>0</strong></td>
+			</tr>
+			<tr>
+					<td>Test time skipped</td>
+					<td>43%</td>
+			</tr>
+	</tbody>
+</table>
+<p>The word <em>final</em> is important. The audit ran three times, and the first two found real bugs:</p>
+<ol>
+<li><strong>Copying a <code>.pyc</code> counted as reading its source.</strong> Some footprints went from about 15 files to about 100. A safe error (needless runs), but an error.</li>
+<li><strong><code>strace</code> pads short lines with spaces, and Ichnos dropped them.</strong> About one call in a thousand was lost. A lost read means a file missing from the footprint, so a wrong skip was possible. It showed up as 10 footprints that differed between two runs of the same test.</li>
+<li><strong>A flaky test was skipped once.</strong> <code>ReviewFixTests</code> fails in the container 12 times out of 13. It passed once by luck, the pass was remembered, and the next merge skipped it. Ichnos now remembers failures too: two different results on the same files mark a test as flaky, and it always runs for 14 days. A pass right after a failure has to happen twice before it can be skipped.</li>
+</ol>
+<p>None of these three bugs was caught by Ichnos&rsquo;s own unit tests. They were caught by <strong>running the tool against real history and checking every decision</strong>. That&rsquo;s the whole point of the method.</p>
+
+<h3 class="relative group">How much time does it save?
+    <div id="how-much-time-does-it-save" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-much-time-does-it-save" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Here is the part where I have to be honest: <strong>on <code>ai-running-coach</code>, tracing every test doesn&rsquo;t save waiting time.</strong> Skipping 43% of the test work is real, but a handful of modules (<code>coach_config.py</code>, <code>arc_contract.py</code>) are read by more than 800 classes, and 18 of the last 100 commits touch one of them. Those merges run everything, with the tracing cost on top, and they cancel the gain of the others. Coupling in the code, not the tracing rules, sets the limit.</p>
+<p>The tracing cost itself, measured on three GitHub-hosted runners on the whole suite (1,140 classes, 4 at a time):</p>
+<table>
+	<thead>
+			<tr>
+					<th>Runner</th>
+					<th>Plain</th>
+					<th>eBPF</th>
+					<th><code>strace</code></th>
+					<th>Second run, everything skipped</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>461 s</td>
+					<td>586 s (1.27×)</td>
+					<td>823 s (1.79×)</td>
+					<td>2 s</td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>631 s</td>
+					<td>840 s (1.33×)</td>
+					<td>1,237 s (1.96×)</td>
+					<td>3 s</td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>445 s</td>
+					<td>573 s (1.29×)</td>
+					<td>853 s (1.92×)</td>
+					<td>2 s</td>
+			</tr>
+	</tbody>
+</table>
+<p>The two tracers agree on 1,136 footprints out of 1,137. The one difference is a test that writes its own <code>fetch-sparkle.sh</code> in a temporary folder: the <code>strace</code> reader confused it with the repository&rsquo;s file of the same name, eBPF didn&rsquo;t.</p>
+<p>The safe mode is a different story. On my other repositories, <strong>between 37% and 98% of merges produce exactly the files the pull request was already tested on</strong>. I added mode 1 to four of them, and in each case the merge of the pull request that added it was the first real test:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Repository</th>
+					<th>Run on <code>main</code> after the merge</th>
+					<th>Before</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>graft</code></td>
+					<td><strong>17 s</strong>: everything skipped</td>
+					<td>6.0 min median</td>
+			</tr>
+			<tr>
+					<td><code>ai-running-coach</code></td>
+					<td><strong>18 s</strong>: the whole Tests workflow skipped</td>
+					<td>3 to 11 min</td>
+			</tr>
+			<tr>
+					<td><code>ai-nutrition-coach</code></td>
+					<td><strong>3.7 min</strong>: tests skipped, image build and publish still run</td>
+					<td>5.9 min median</td>
+			</tr>
+			<tr>
+					<td><code>leanproxy-mcp</code></td>
+					<td>Lint <strong>30 s</strong> instead of 2.5 min; Test unchanged</td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<p>On <code>leanproxy-mcp</code> I left the <code>test</code> job running on <code>main</code> on purpose: its coverage report is the baseline Codecov compares pull requests with. On <code>ai-nutrition-coach</code> the image still builds, so that what gets published comes from tested layers. Knowing what <em>not</em> to skip is part of the job.</p>
+<p>All my repositories are public, so GitHub runners are free for me: what I save is waiting time, not money. On a private repository the same minutes would be on the bill.</p>
+
+<h2 class="relative group">7. The others who solved this before
+    <div id="7-the-others-who-solved-this-before" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-the-others-who-solved-this-before" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I didn&rsquo;t invent the idea of skipping what didn&rsquo;t change. Before writing a line, I looked at what exists. The family is large, and the difference is always in <strong>what the tool asks of your repository</strong> in exchange:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Tool</th>
+					<th>How it decides</th>
+					<th>What it needs</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Bazel, Buck2, Pants</strong> (remote cache)</td>
+					<td>hash of the declared inputs of each target</td>
+					<td>a fully declared, hermetic build graph</td>
+			</tr>
+			<tr>
+					<td><strong>Nx <code>affected</code>, Turborepo</strong></td>
+					<td>project graph, hash of the inputs of each task</td>
+					<td>a monorepo workspace and its configuration</td>
+			</tr>
+			<tr>
+					<td><strong>Gradle Develocity</strong> Predictive Test Selection</td>
+					<td>a model trained on build history</td>
+					<td>Gradle or Maven, a Develocity server, a paid licence</td>
+			</tr>
+			<tr>
+					<td><strong>CloudBees Smart Tests</strong> (formerly Launchable)</td>
+					<td>a model trained on test history</td>
+					<td>test results uploaded to their SaaS</td>
+			</tr>
+			<tr>
+					<td><strong>Meta</strong> <a href="https://engineering.fb.com/2018/11/21/developer-tools/predictive-test-selection/"  target="_blank" rel="noreferrer">Predictive Test Selection</a></td>
+					<td>a model on past changes; halved test infrastructure cost while catching over 99.9% of faulty changes</td>
+					<td>Meta-scale history and the build graph</td>
+			</tr>
+			<tr>
+					<td><strong>Datadog</strong> <a href="https://docs.datadoghq.com/tests/test_impact_analysis/how_it_works/"  target="_blank" rel="noreferrer">Test Impact Analysis</a></td>
+					<td>per-test code coverage; skips a test that passed where its files are identical</td>
+					<td>Datadog&rsquo;s tracer, per language; data files and dependencies are not seen</td>
+			</tr>
+			<tr>
+					<td><strong>pytest-testmon</strong></td>
+					<td>Coverage.py, test by test</td>
+					<td>Python and pytest only</td>
+			</tr>
+			<tr>
+					<td><strong><a href="https://github.com/brushtechnology/fabricate"  target="_blank" rel="noreferrer">fabricate</a></strong>, memoize.py</td>
+					<td><code>strace</code> on a build command, hash of the files it opened</td>
+					<td>it&rsquo;s a build tool, not a CI tool</td>
+			</tr>
+			<tr>
+					<td><strong><a href="https://github.com/fkirc/skip-duplicate-actions"  target="_blank" rel="noreferrer">skip-duplicate-actions</a></strong>, <a href="https://github.com/kibalabs/github-action-skip-if-passed"  target="_blank" rel="noreferrer">skip-if-passed</a></td>
+					<td>skip a GitHub job that already succeeded on the same git tree</td>
+					<td>GitHub Actions</td>
+			</tr>
+			<tr>
+					<td><strong>dorny/paths-filter</strong></td>
+					<td>globs on the changed files</td>
+					<td>rules written and maintained by hand</td>
+			</tr>
+	</tbody>
+</table>
+<p>Two things stand out. The big systems (Bazel, Develocity, Meta) are excellent, but they ask you either to declare your whole dependency graph, or to send your history to a model. That&rsquo;s a reasonable price for a company with thousands of engineers, not for a repository with three workflows. And the closest ancestor of Ichnos, <strong>fabricate</strong>, had the same idea more than fifteen years ago with <code>strace</code>, but for builds.</p>
+<p>So Ichnos sits in a small gap: <strong>observed dependencies (no graph to declare, no model to train), applied to CI commands and tests, with the memory in your own repository.</strong> For mode 1, the &ldquo;same git tree&rdquo; idea already exists in <code>skip-duplicate-actions</code>; Ichnos looks job by job: the commit must be the merge of that pull request, and each named job must have really run and passed there. A job the pull request skipped doesn&rsquo;t count.</p>
+
+<h2 class="relative group">8. The video
+    <div id="8-the-video" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-the-video" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Like <a href="https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/" >Graft&rsquo;s</a>, the video isn&rsquo;t a video file: every frame is drawn in JavaScript on a canvas, over a synthetic Kokoro voice (<a href="https://blog.mornati.net/canvas-videos-with-voice-over-in-javascript/" >how it&rsquo;s made</a>). Eighty seconds, seven scenes: the problem, the rule, the footprint, the three modes, what was measured, what&rsquo;s still experimental.</p>
+<div style="container-type:inline-size;margin:1.5rem 0">
+<iframe src="https://mmornati.github.io/ichnos/videos/ichnos-explained/?embed=1&lang=en" title="Ichnos, explained" loading="lazy" allow="fullscreen; autoplay" allowfullscreen style="display:block;width:100%;height:calc(56.25cqw + 40px);border:0;border-radius:8px;background:#ecebe6"></iframe>
+</div>
+<p><em>Press Play (sound on). <a href="https://mmornati.github.io/ichnos/videos/ichnos-explained/"  target="_blank" rel="noreferrer">Open it on its own page</a> for chapters and subtitles. English only.</em></p>
+
+<h2 class="relative group">9. Honest limits
+    <div id="9-honest-limits" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-honest-limits" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Tracing is Linux only.</strong> On macOS and Windows, commands run untraced and are never skipped.</li>
+<li><strong>Tracing costs time</strong>: about 1.3× with eBPF, 2× with <code>strace</code>, nearly 3× on a Node test suite. On tightly coupled code, most tests run anyway, so the cost isn&rsquo;t paid back.</li>
+<li><strong>Not everything is a file.</strong> Tool versions, the network, the clock and environment variables are invisible. Keep a scheduled run with <code>--no-skip</code>.</li>
+<li><strong>Tests with a time limit</strong> can time out under tracing: one 5-second test failed one traced run out of two.</li>
+<li><strong>Only my repositories.</strong> Nobody else has used it. The audit was done on one Python project; Go and Rust haven&rsquo;t been tried.</li>
+<li><strong>Version 0.</strong> Options and the memory format can still change, and it isn&rsquo;t on PyPI yet (the name <code>ichnos</code> is taken there; the package will be <code>ichnos-ci</code>).</li>
+</ul>
+
+<h2 class="relative group">10. Try it
+    <div id="10-try-it" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#10-try-it" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Start with mode 1.</strong> A few lines in one workflow, nothing stored, no write access. The <a href="https://mmornati.github.io/ichnos/docs/getting-started/"  target="_blank" rel="noreferrer">getting started</a> page has the workflow and the three decisions to make (a single required check, jobs that must really run on <code>main</code>, jobs that depend on the outside world).</li>
+<li><strong>Read the <a href="https://github.com/mmornati/ichnos/blob/main/docs/design.md"  target="_blank" rel="noreferrer">design</a> and the <a href="https://github.com/mmornati/ichnos/blob/main/docs/findings.md"  target="_blank" rel="noreferrer">findings</a></strong> before using the tracing mode: everything I measured is there, including what didn&rsquo;t work.</li>
+<li><strong>On your own machine</strong>: <code>pip install git+https://github.com/mmornati/ichnos@v0.1.0</code>, then <code>ichnos doctor</code> tells you which tracer it can use, and <code>ichnos estimate</code> replays your git history to predict the saving before you change anything.</li>
+</ul>
+<p>Code got cheap. Review and CI didn&rsquo;t. With Graft and Ichnos I&rsquo;m trying to push the weight back down where it can be pushed, but always the same way: measure first, prove that nothing breaks, and only then let a machine decide on my behalf.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/ichnos-code-got-cheap-ci-did-not/cover.jpg"/></item><item><title>Narrated Product Videos Without a Video File: a Canvas, JavaScript and a Free Voice-Over</title><link>https://blog.mornati.net/canvas-videos-with-voice-over-in-javascript/</link><pubDate>Sun, 11 Oct 2026 05:00:00 +0000</pubDate><guid>https://blog.mornati.net/canvas-videos-with-voice-over-in-javascript/</guid><description>A video that is a web page: frames drawn in JavaScript, a free synthetic voice, an agent doing the heavy lifting. The method, every free TTS option worth knowing (and which ones you are actually allowed to publish), and a step-by-step example you can watch right here.</description><content:encoded><![CDATA[<p>Less than two weeks ago, <a href="https://blog.mornati.net/ai-running-coach-five-days-later-chat-gear-map-videos/" >ai-running-coach</a> got a video series: <strong>&ldquo;The Trail&rdquo;</strong>, a trailer and 20 episodes, one per feature, narrated in French and English. That is roughly 35 minutes of video per language. I never opened a video editor, never recorded my screen and never spoke into a microphone.</p>
+<p>None of them is a video file. Each &ldquo;video&rdquo; is a web page: <strong>every frame is drawn in JavaScript on a canvas</strong> from the elapsed time alone, over a narration track produced by a text-to-speech engine. Claude Code wrote most of the code, from prompts like &ldquo;make me a video that explains this feature&rdquo;.</p>
+<p>People asked how it works, so this post is the method. It covers the idea, the free voice-over options (and the licence traps, which matter more than voice quality), what 21 episodes taught me, and prompts you can reuse. Everything is now packaged as two Claude Code skills in <strong><a href="https://github.com/mmornati/canvas-video-skill"  target="_blank" rel="noreferrer">canvas-video-skill</a></strong>, and section 6 walks through the example below, made on a different project, step by step with the skill&rsquo;s commands.</p>
+
+<h2 class="relative group">0. The result first
+    <div id="0-the-result-first" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#0-the-result-first" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here is the example built for this post: an 80-second explainer of <a href="https://github.com/mmornati/leanproxy-mcp"  target="_blank" rel="noreferrer">leanproxy-mcp</a>, my token firewall for MCP. It is narrated in English, French and Italian, and it runs inside this page:</p>
+<div style="container-type:inline-size;margin:1.5rem 0">
+<iframe src="https://mmornati.github.io/canvas-video-skill/leanproxy-mcp/?embed=1&lang=en" title="leanproxy-mcp in 80 seconds" loading="lazy" allow="fullscreen; autoplay" allowfullscreen style="display:block;width:100%;height:calc(56.25cqw + 40px);border:0;border-radius:8px;background:#f3f5f1"></iframe>
+</div>
+<p><em>Press Play (sound on). Switch the language in the control bar, or turn on the subtitles. <a href="https://mmornati.github.io/canvas-video-skill/leanproxy-mcp/?lang=en"  target="_blank" rel="noreferrer">Open it full page</a> to get the chapter list.</em></p>
+<p>Some numbers about it:</p>
+<ul>
+<li><strong>2 MB</strong> for the three languages: about 40 KB of JavaScript and JSON, plus about 600 KB of AAC audio per language. An MP4 export of the English version alone weighs 3.6 MB.</li>
+<li><strong>About 900 lines of JavaScript</strong>: the reusable engine (about 500 lines, no dependencies) and the eight scenes of this video (389).</li>
+<li><strong>0 euros</strong>: the voice is <a href="https://huggingface.co/hexgrad/Kokoro-82M"  target="_blank" rel="noreferrer">Kokoro</a>, an open-weight model (Apache-2.0) that runs on a laptop CPU.</li>
+<li><strong>Hosting:</strong> a folder of static files on GitHub Pages, next to the skill that made it (<a href="https://github.com/mmornati/canvas-video-skill/tree/main/docs/leanproxy-mcp"  target="_blank" rel="noreferrer"><code>docs/leanproxy-mcp/</code></a>). No YouTube, no third-party player.</li>
+</ul>
+
+<h3 class="relative group">Get it: canvas-video-skill
+    <div id="get-it-canvas-video-skill" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#get-it-canvas-video-skill" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The engine, the scripts, the template, the pronunciation workflow and the licence notes below are all in <strong><a href="https://github.com/mmornati/canvas-video-skill"  target="_blank" rel="noreferrer">canvas-video-skill</a></strong>, a Claude Code plugin with two skills:</p>
+<ul>
+<li><strong><code>canvas-video</code></strong> walks the agent through the whole method: facts, storyboard, scaffold, voice, scenes, visual check, embed.</li>
+<li><strong><code>narration-lexicon</code></strong> finds and fixes mispronounced words with Whisper instead of your ears.</li>
+</ul>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">/plugin marketplace add mmornati/canvas-video-skill
+</span></span><span class="line"><span class="cl">/plugin install canvas-video@canvas-video-skill</span></span></code></pre></div></div>
+<p>Then ask for a video. The scripts also work without an agent, or with another one: they are plain Python files run with <code>uv</code>, and the video itself is HTML and JavaScript.</p>
+
+<h2 class="relative group">1. The idea: a video is a function of time
+    <div id="1-the-idea-a-video-is-a-function-of-time" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-the-idea-a-video-is-a-function-of-time" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The whole technique rests on one rule: <strong>every frame is a pure function of time</strong>. A scene is a function <code>scene(t, d, cues)</code> that draws, from scratch, what the screen looks like <code>t</code> seconds into the scene. It keeps no hidden state and uses no unseeded randomness. The same <code>t</code> always gives the same pixels.</p>
+<p>That single rule gives you everything a video player needs:</p>
+<ul>
+<li><strong>Playing</strong> is calling <code>render(t)</code> on every animation frame.</li>
+<li><strong>Seeking</strong> is calling <code>render(t)</code> with another <code>t</code>.</li>
+<li><strong>Exporting</strong> to MP4 is calling <code>render(t)</code> 30 times per second of video in a headless browser and piping the PNGs into ffmpeg. It is never real time, so no frame is ever dropped.</li>
+</ul>
+<p>Then the voice. The narration is written in a <code>script.json</code>, sentence by sentence, scene by scene. A script synthesises each sentence, measures how long it lasts, and computes the timeline: <strong>the voice sets the pace, the animation adapts to it</strong>. A scene lasts as long as what is said in it, plus a little air.</p>
+<pre class="not-prose mermaid">flowchart LR
+  A["script.json<br/>scenes + sentences<br/>(en, fr, it)"] --> B["narrate.py<br/>TTS per sentence<br/>+ pronunciation lexicon"]
+  B --> C["audio/en.m4a<br/>audio/fr.m4a …"]
+  B --> D["timing.js<br/>scene starts, durations,<br/>sentence timestamps"]
+  E["scenes.js<br/>scene(t, d, cues)"] --> F["engine.js<br/>render(t) + player"]
+  C --> F
+  D --> F
+  F --> G["the page = the video"]
+  F -. "optional" .-> H["render.py<br/>headless Chrome → ffmpeg<br/>→ MP4"]</pre><p>Two details make it feel like a real video.</p>
+<p><strong>Animations hook onto sentences, not seconds.</strong> <code>timing.js</code> gives each scene the start and end of every sentence. A scene never says &ldquo;show the counter at 3.2 s&rdquo;. It says &ldquo;show the counter when the second sentence starts&rdquo;. So the same scene works in English, French and Italian, even though the Italian narration is 13 seconds longer:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-js" data-lang="js"><span class="line"><span class="cl"><span class="kd">function</span> <span class="nx">sTax</span><span class="p">(</span><span class="nx">t</span><span class="p">,</span> <span class="nx">d</span><span class="p">,</span> <span class="nx">cues</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="kr">const</span> <span class="nx">a2</span> <span class="o">=</span> <span class="nx">at</span><span class="p">(</span><span class="nx">cues</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mf">7.7</span><span class="p">);</span>              <span class="c1">// start of the 2nd sentence (fallback 7.7 s)
+</span></span></span><span class="line"><span class="cl">  <span class="kr">const</span> <span class="nx">k</span> <span class="o">=</span> <span class="nx">seg</span><span class="p">(</span><span class="nx">t</span><span class="p">,</span> <span class="nx">a2</span><span class="p">,</span> <span class="nx">a2</span> <span class="o">+</span> <span class="mf">0.8</span><span class="p">);</span>            <span class="c1">// 0 → 1 over 0.8 s from that moment
+</span></span></span><span class="line"><span class="cl">  <span class="nx">panel</span><span class="p">(</span><span class="mi">700</span><span class="p">,</span> <span class="mi">470</span><span class="p">,</span> <span class="mi">500</span><span class="p">,</span> <span class="mi">46</span><span class="p">,</span> <span class="p">{</span> <span class="nx">alpha</span><span class="o">:</span> <span class="nx">k</span> <span class="p">});</span>    <span class="c1">// the &#34;context window&#34; fades in
+</span></span></span><span class="line"><span class="cl">  <span class="c1">// …
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p><strong>The audio is the master clock.</strong> While the narration plays, the player reads its time from the <code>&lt;audio&gt;</code> element instead of the system clock, so voice and image never drift apart, even on a slow machine or a hidden tab:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-js" data-lang="js"><span class="line"><span class="cl"><span class="k">if</span> <span class="p">(</span><span class="nx">soundOn</span> <span class="o">&amp;&amp;</span> <span class="o">!</span><span class="nx">a</span><span class="p">.</span><span class="nx">paused</span> <span class="o">&amp;&amp;</span> <span class="nx">a</span><span class="p">.</span><span class="nx">readyState</span> <span class="o">&gt;=</span> <span class="mi">3</span><span class="p">)</span> <span class="p">{</span> <span class="nx">t</span> <span class="o">=</span> <span class="nx">a</span><span class="p">.</span><span class="nx">currentTime</span><span class="p">;</span> <span class="nx">t0</span> <span class="o">=</span> <span class="nx">now</span> <span class="o">-</span> <span class="nx">t</span> <span class="o">*</span> <span class="mi">1000</span><span class="p">;</span> <span class="p">}</span></span></span></code></pre></div></div>
+<p>Why not just make an MP4? You can, it&rsquo;s one command (section 7). But the page version has real advantages for documentation:</p>
+<ul>
+<li><strong>Languages are cheap.</strong> Translate the sentences in <code>script.json</code> and regenerate: the scenes re-time themselves. On the leanproxy video, most of the effort per language went into checking pronunciation.</li>
+<li><strong>It is reviewable.</strong> A change to a video is a diff in a pull request. When a feature changes, the agent edits a sentence and a scene, and CI checks that the narration was regenerated.</li>
+<li><strong>It is tiny and self-hosted</strong>, as seen above.</li>
+<li><strong>Text stays text.</strong> Subtitles, chapters and the transcript come from the same script.</li>
+</ul>
+
+<h2 class="relative group">2. Anatomy of a video
+    <div id="2-anatomy-of-a-video" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-anatomy-of-a-video" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The engine lives in the skill, in <a href="https://github.com/mmornati/canvas-video-skill/tree/main/skills/canvas-video/engine"  target="_blank" rel="noreferrer"><code>skills/canvas-video/engine/</code></a>. It is a smaller, generic version of the ai-running-coach one, without the series-specific parts (the race bib intro, the finish arch, the screenshot manager). A video is a folder next to it:</p>
+<table>
+	<thead>
+			<tr>
+					<th>File</th>
+					<th>Written by</th>
+					<th>Role</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>index.html</code></td>
+					<td>hand (10 lines)</td>
+					<td>loads the engine, the timing and the scenes</td>
+			</tr>
+			<tr>
+					<td><code>script.json</code></td>
+					<td>you or the agent</td>
+					<td>scenes, chapters, and what is said, per language</td>
+			</tr>
+			<tr>
+					<td><code>lexicon.json</code></td>
+					<td>you or the agent</td>
+					<td>pronunciation fixes (spoken text only, subtitles untouched)</td>
+			</tr>
+			<tr>
+					<td><code>scenes.js</code></td>
+					<td>the agent, mostly</td>
+					<td>one drawing function per scene, then <code>VIDEO.create({...})</code></td>
+			</tr>
+			<tr>
+					<td><code>timing.js</code></td>
+					<td><strong>generated</strong></td>
+					<td>scene durations and sentence timestamps, per language</td>
+			</tr>
+			<tr>
+					<td><code>audio/&lt;lang&gt;.m4a</code></td>
+					<td><strong>generated</strong></td>
+					<td>the narration track</td>
+			</tr>
+	</tbody>
+</table>
+<p>The script is the contract between the voice and the image:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span><span class="nt">&#34;id&#34;</span><span class="p">:</span> <span class="s2">&#34;router&#34;</span><span class="p">,</span> <span class="nt">&#34;min&#34;</span><span class="p">:</span> <span class="mi">6</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl"> <span class="nt">&#34;en&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;Clients without their own tool search get a router: four tools, three hundred and eighteen tokens.&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="s2">&#34;The model searches every server, and loads only the tool it needs.&#34;</span><span class="p">],</span>
+</span></span><span class="line"><span class="cl"> <span class="nt">&#34;fr&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;Les clients sans recherche d&#39;outils intégrée reçoivent un routeur : quatre outils, trois cent dix-huit tokens.&#34;</span><span class="p">,</span> <span class="s2">&#34;…&#34;</span><span class="p">],</span>
+</span></span><span class="line"><span class="cl"> <span class="nt">&#34;it&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;I client senza una ricerca degli strumenti integrata ricevono un router: quattro strumenti, trecentodiciotto token.&#34;</span><span class="p">,</span> <span class="s2">&#34;…&#34;</span><span class="p">]}</span></span></span></code></pre></div></div>
+<p>Numbers are written out in words on purpose. TTS engines read &ldquo;318&rdquo; correctly most of the time, but &ldquo;10,049&rdquo; can come out as &ldquo;ten, zero forty-nine&rdquo; in French, where the comma is a decimal separator. Words are never ambiguous.</p>
+<p>The engine gives scenes a small vocabulary: <code>text</code>, <code>para</code>, <code>panel</code>, <code>pill</code>, <code>terminal</code> (with typed lines and a cursor), <code>arrow</code>, <code>packets</code> (dots flowing along a wire), <code>highlight</code>, <code>callout</code>, <code>check</code>, plus easing functions and a seeded random generator. That is enough for explainers. For anything more, the scene has the raw canvas <code>ctx</code>.</p>
+<p>The tooling is a handful of Python scripts run with <code>uv</code>, so nothing gets installed in your project:</p>
+<ul>
+<li><a href="https://github.com/mmornati/canvas-video-skill/blob/main/skills/canvas-video/scripts/new_video.py"  target="_blank" rel="noreferrer"><code>new_video.py</code></a> scaffolds a video that plays before you write a single scene.</li>
+<li><a href="https://github.com/mmornati/canvas-video-skill/blob/main/skills/canvas-video/scripts/narrate.py"  target="_blank" rel="noreferrer"><code>narrate.py</code></a> does the voice, the timing and the <code>--check</code> used by CI.</li>
+<li><a href="https://github.com/mmornati/canvas-video-skill/blob/main/skills/canvas-video/scripts/render.py"  target="_blank" rel="noreferrer"><code>render.py</code></a> does contact sheets, PNG stills and MP4 export.</li>
+<li><a href="https://github.com/mmornati/canvas-video-skill/blob/main/skills/narration-lexicon/scripts/verify.py"  target="_blank" rel="noreferrer"><code>verify.py</code></a> and <a href="https://github.com/mmornati/canvas-video-skill/blob/main/skills/narration-lexicon/scripts/try_words.py"  target="_blank" rel="noreferrer"><code>try_words.py</code></a> check and fix the pronunciation.</li>
+</ul>
+<p>The video itself is 100% HTML, CSS and JavaScript.</p>
+
+<h2 class="relative group">3. The voice: free options, and which ones you may publish
+    <div id="3-the-voice-free-options-and-which-ones-you-may-publish" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-the-voice-free-options-and-which-ones-you-may-publish" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This is where most of the time went on ai-running-coach, and where the landscape changed again <strong>yesterday</strong>.</p>
+
+<h3 class="relative group">What happened to the series
+    <div id="what-happened-to-the-series" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-happened-to-the-series" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>The first narration used <strong>Kokoro</strong>. It runs offline, but its single French voice sounds robotic.</li>
+<li>PR #161 switched to <strong>edge-tts</strong>, which gives you the Microsoft neural voices of Edge&rsquo;s &ldquo;Read aloud&rdquo; for free, without an account. Remy and Andrew Multilingual sound great, and the trailer plus episodes 1 to 15 use them.</li>
+<li>Yesterday, while narrating episodes 16 to 20, edge-tts started answering <strong>HTTP 403</strong>. It is not just me: <a href="https://github.com/rany2/edge-tts/issues/490"  target="_blank" rel="noreferrer">issue #490 of edge-tts</a> was opened on October 10. Reports come from France, Central Europe and the UK; it still works from North America. Edge&rsquo;s new version talks to a new host with a new token format, and there is no fix yet.</li>
+<li>Episodes 16 to 20 were narrated with Kokoro, so the series now mixes two voices.</li>
+</ul>
+<p>That outage was a reminder of something I had glossed over. <strong>edge-tts was never licensed.</strong> It uses a private endpoint of the browser. The audio sounded professional, but nothing allowed me to publish it. So I redid the research properly, with one constraint: <strong>free, and publishable</strong>.</p>
+
+<h3 class="relative group">The options in October 2026
+    <div id="the-options-in-october-2026" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-options-in-october-2026" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p><strong>Local, open-weight models</strong> (run on your machine, no account, no quota):</p>
+<table>
+	<thead>
+			<tr>
+					<th>Engine</th>
+					<th>Licence of the audio you publish</th>
+					<th>EN / FR / IT</th>
+					<th>Notes</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><a href="https://huggingface.co/hexgrad/Kokoro-82M"  target="_blank" rel="noreferrer">Kokoro-82M</a></td>
+					<td>Apache-2.0: OK, commercial included</td>
+					<td>EN excellent, FR 1 voice (B-), IT 2 voices (C)</td>
+					<td>Tiny, fast on CPU. Best quality for its size in English. Python (<code>kokoro</code>, <code>kokoro-onnx</code>) and JavaScript (<a href="https://www.npmjs.com/package/kokoro-js"  target="_blank" rel="noreferrer"><code>kokoro-js</code></a>, Node and browser, English voices only).</td>
+			</tr>
+			<tr>
+					<td><a href="https://github.com/resemble-ai/chatterbox"  target="_blank" rel="noreferrer">Chatterbox Multilingual</a></td>
+					<td>MIT: OK. Every file carries an inaudible &ldquo;Perth&rdquo; watermark</td>
+					<td>EN, FR, IT and 20 more</td>
+					<td>Voice cloning from a sample. Runs on Apple Silicon (MPS).</td>
+			</tr>
+			<tr>
+					<td><a href="https://huggingface.co/kyutai/pocket-tts"  target="_blank" rel="noreferrer">Kyutai Pocket TTS</a></td>
+					<td>CC-BY-4.0: OK <strong>with credit to Kyutai</strong>; cloning someone without consent forbidden</td>
+					<td>EN, FR, IT, DE, ES, PT</td>
+					<td>New in 2026: 100M parameters, real time on a laptop CPU. Gated download.</td>
+			</tr>
+			<tr>
+					<td><a href="https://huggingface.co/kyutai/tts-1.6b-en_fr"  target="_blank" rel="noreferrer">Kyutai TTS 1.6B</a></td>
+					<td>CC-BY-4.0 (credit)</td>
+					<td>EN, FR</td>
+					<td>Very good French. On a Mac through MLX.</td>
+			</tr>
+			<tr>
+					<td><a href="https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"  target="_blank" rel="noreferrer">Qwen3-TTS</a></td>
+					<td>Apache-2.0</td>
+					<td>EN, FR, IT and 7 more</td>
+					<td>Strong, cloning from 3 s of audio, but it wants a GPU.</td>
+			</tr>
+			<tr>
+					<td><a href="https://github.com/OHF-Voice/piper1-gpl"  target="_blank" rel="noreferrer">Piper</a></td>
+					<td>Engine GPL-3.0 (doesn&rsquo;t cover your audio), but <strong>each voice has its own dataset licence</strong>: check its model card</td>
+					<td>Many voices</td>
+					<td>Reliable, a bit robotic, runs on a Raspberry Pi.</td>
+			</tr>
+	</tbody>
+</table>
+<p>Look out for the <strong>non-commercial traps</strong>: some of the best-sounding open models forbid exactly the use we want (a product or marketing video). These include Fish Audio S2, Voxtral TTS, F5-TTS (the weights), Spark-TTS, XTTS-v2 (and Coqui no longer exists to sell you a licence), OuteTTS 1B and Breeze TTS 2 (currently #1 on the open-weights leaderboard). Read the licence of the <em>weights</em>, not only the code.</p>
+<p><strong>Official cloud free tiers</strong> (an account is required, and the audio is licensed):</p>
+<table>
+	<thead>
+			<tr>
+					<th>Service</th>
+					<th>Free allowance</th>
+					<th>Notes</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><a href="https://azure.microsoft.com/en-us/pricing/details/cognitive-services/speech-services/"  target="_blank" rel="noreferrer">Azure AI Speech F0</a></td>
+					<td>500,000 characters per month</td>
+					<td><strong>The same voices edge-tts was using</strong>, legally. The whole ai-running-coach series is about 31,000 characters.</td>
+			</tr>
+			<tr>
+					<td><a href="https://cloud.google.com/text-to-speech/pricing"  target="_blank" rel="noreferrer">Google Cloud TTS</a></td>
+					<td>1M characters/month of Chirp 3 HD (its best voices), 4M Standard, 4M WaveNet</td>
+					<td>Requires a billing account (a card on file).</td>
+			</tr>
+			<tr>
+					<td><a href="https://ai.google.dev/gemini-api/docs/pricing"  target="_blank" rel="noreferrer">Gemini API TTS</a></td>
+					<td>Free tier on the Flash TTS models</td>
+					<td>Voices steered by a text prompt; tight rate limits.</td>
+			</tr>
+			<tr>
+					<td><a href="https://aws.amazon.com/polly/pricing/"  target="_blank" rel="noreferrer">Amazon Polly</a></td>
+					<td>Credits for new accounts (up to $200)</td>
+					<td>The old &ldquo;12 months free&rdquo; quotas only apply to accounts created before July 2025.</td>
+			</tr>
+			<tr>
+					<td><a href="https://developers.cloudflare.com/workers-ai/models/melotts/"  target="_blank" rel="noreferrer">Cloudflare Workers AI</a></td>
+					<td>10,000 neurons/day, about 9 hours of MeloTTS audio</td>
+					<td>French and English, no Italian; dated quality.</td>
+			</tr>
+	</tbody>
+</table>
+<p>The commercial services&rsquo; free plans are not an option for this use: <strong>ElevenLabs Free</strong> forbids commercial use and requires &ldquo;elevenlabs.io&rdquo; in the title of what you publish, Cartesia&rsquo;s free plan has no commercial licence, and OpenAI has no free TTS tier at all.</p>
+<p><strong>Built into your computer</strong>, the fallback when nothing else works:</p>
+<ul>
+<li><strong>macOS <code>say</code></strong> is great for drafts and timing passes: zero install, decent voices in every language. But the macOS licence (section 2F of the Tahoe SLA) only allows system voices &ldquo;for your personal, non-commercial use&rdquo; and explicitly forbids publishing recordings of them. <strong>Use it, don&rsquo;t publish it.</strong></li>
+<li><strong>Windows</strong> natural voices have no publishing grant that I could find.</li>
+<li><strong>espeak-ng</strong> (Linux, macOS, Windows) sounds like 1995, but it is GPL software with no claim on your audio: it is the zero-cost fallback you are actually allowed to publish.</li>
+</ul>
+<p>The skill&rsquo;s <code>narrate.py</code> supports four engines: <code>kokoro</code> (default), <code>azure</code> (the official free tier), <code>espeak</code> (the publishable fallback) and <code>say</code> (drafts). The ai-running-coach one also has <code>edge</code>, <code>chatterbox</code> and <code>kyutai</code>. Adding an engine is a 15-line class: take a sentence, write a WAV.</p>
+
+<h3 class="relative group">What I would pick
+    <div id="what-i-would-pick" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-i-would-pick" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>English only:</strong> Kokoro. It is hard to beat for 82M parameters, and it is the only one that also runs in JavaScript.</li>
+<li><strong>French and Italian, local:</strong> Chatterbox Multilingual, or Pocket TTS if you can credit Kyutai.</li>
+<li><strong>The best voices for free:</strong> Azure F0, 500k characters a month, officially. It is the natural way to re-narrate the ai-running-coach series with a single voice again.</li>
+<li><strong>Drafts:</strong> <code>say</code>, then switch engines for the final version. Since the timing is computed from the real audio, switching engines just re-flows the scenes.</li>
+</ul>
+<p>For this post I deliberately used Kokoro in all three languages, so you can hear where it is excellent (English) and where it shows its limits (the French and Italian voices are graded B- and C by its own author).</p>
+
+<h2 class="relative group">4. What 21 episodes taught me
+    <div id="4-what-21-episodes-taught-me" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-what-21-episodes-taught-me" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><strong>Pronunciation is the real work, and you can&rsquo;t check it by ear.</strong> After three listens you hear what you expect. Transcribe the track with Whisper (<code>faster-whisper</code> runs locally) and diff it against the script. The <code>narration-lexicon</code> skill automates this: it cuts every sentence out of the track using the timestamps, transcribes it on its own, and compares it with the script. On the leanproxy video it caught:</p>
+<ul>
+<li>&ldquo;your AI client&rdquo; heard as &ldquo;your iClient&rdquo;;</li>
+<li>&ldquo;binaire Go&rdquo; heard as &ldquo;binergo&rdquo;;</li>
+<li>&ldquo;LeanProxy&rdquo; in Italian heard as &ldquo;L&rsquo;improxia&rdquo;;</li>
+<li>&ldquo;Homebrew&rdquo; in French heard as &ldquo;Chromebook&rdquo;. I had missed that one listening to the whole track.</li>
+</ul>
+<p>Each one was fixed with a one-line entry in <code>lexicon.json</code> (a respelling, or raw IPA phonemes for Kokoro: <code>&quot;AI&quot;: &quot;[[ˌeɪˈaɪ]]&quot;</code>) or by rewording the sentence. Subtitles keep the original text.</p>
+<p><strong>Not every diff is a voice problem.</strong> In the final report, all 15 English sentences match. The French and Italian diffs that remain are homophones (&ldquo;surcoût&rdquo; heard as &ldquo;sur coût&rdquo;, &ldquo;Mesuré&rdquo; as &ldquo;Mesurée&rdquo;) or Whisper&rsquo;s own language priors: in an Italian sentence, &ldquo;LeanProxy&rdquo; comes back as an Italian-looking word even when the voice says it right. The skill teaches the agent to sort these out instead of &ldquo;fixing&rdquo; a correct voice.</p>
+<p><strong>Kokoro reads its own language flags aloud.</strong> When a French sentence contains an English word, espeak (which Kokoro uses for phonemes) wraps it in language-switch markers: <code>(en)kˈoʊtʃ(fr)</code>. kokoro-onnx strips the brackets but not the letters, so the voice literally said &ldquo;en coach fr&rdquo;. The fix is one parameter (<code>language_switch=&quot;remove-flags&quot;</code>), and it is in <code>narrate.py</code>.</p>
+<p><strong>Let the voice set the timing, never the reverse.</strong> The first trailer was silent, with hand-tuned scene durations. When narration arrived, durations started being computed from the audio instead: no sentence is ever cut, and a translation or an engine switch just re-flows the scenes.</p>
+<p><strong>Make determinism a test.</strong> ai-running-coach has a lint test that fails if a scene uses <code>Math.random()</code> or <code>Date.now()</code>. One nondeterministic frame and the MP4 export no longer matches what people see in the browser.</p>
+<p><strong>Make stale narration a CI failure.</strong> <code>narrate.py --check</code> uses only the standard library. It compares a fingerprint of the script, the voice and the lexicon with the one stored in <code>timing.js</code>. Change a sentence and forget to regenerate, and CI says so.</p>
+<p><strong>Write the audio atomically.</strong> With several agents regenerating in parallel, a track could be read while half-written. The script writes it to a temporary file and moves it into place.</p>
+<p><strong>Parallel agents and shared files don&rsquo;t mix.</strong> Episodes were built by several Claude Code sessions in parallel. Each added its line to the shared episode list in <code>engine.js</code>, so every branch conflicted with every other. Keep shared registries tiny, or generate them.</p>
+<p><strong>Use fictional data, and say so on screen.</strong> The ai-running-coach videos use &ldquo;Camille&rdquo;, a demo athlete generated by the test fixtures, so I never publish my own health data. The leanproxy video uses only numbers from the project&rsquo;s own benchmark, with the test conditions printed next to them.</p>
+
+<h2 class="relative group">5. Prompts you can reuse
+    <div id="5-prompts-you-can-reuse" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-prompts-you-can-reuse" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The sessions that built &ldquo;The Trail&rdquo; are gone: the first one ran in a cloud sandbox, and the local ones have since been cleaned up. What follows is rewritten from the pull request descriptions and generalised, so it works on any project.</p>
+<p>With the skill installed you mostly don&rsquo;t need them: its instructions encode exactly these steps, and the last prompt is enough. They are still useful without the skill, with another agent, or to understand what the skill makes the agent do.</p>
+<p><strong>Start the engine</strong> (the very first video):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">I want a ~80 s presentation video of this project that is NOT a video file:
+</span></span><span class="line"><span class="cl">a single HTML page where every frame is drawn on a 16:9 canvas by a pure
+</span></span><span class="line"><span class="cl">function render(t) of the elapsed time. No framework, no build step, no
+</span></span><span class="line"><span class="cl">third-party requests (bundle the fonts with their licences). Expose
+</span></span><span class="line"><span class="cl">window.renderFrame(t) and window.videoReady so a script can export an MP4
+</span></span><span class="line"><span class="cl">frame by frame with headless Chrome + ffmpeg. Read the README and the docs
+</span></span><span class="line"><span class="cl">first, use the project&#39;s real colours, and never invent a feature.</span></span></code></pre></div></div>
+<p><strong>Turn it into a narrated series:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">Turn the trailer into a series: one short episode per feature, half demo,
+</span></span><span class="line"><span class="cl">half documentation, sharing one engine (player, chapters, subtitles,
+</span></span><span class="line"><span class="cl">drawing helpers). Each episode has a script.json with the scenes and the
+</span></span><span class="line"><span class="cl">narration in FR and EN. Generate the voice offline, compute each scene&#39;s
+</span></span><span class="line"><span class="cl">duration from the audio (the voice sets the pace), and expose the sentence
+</span></span><span class="line"><span class="cl">timestamps so animations can start when a sentence starts. Add a CI check
+</span></span><span class="line"><span class="cl">that fails when the narration is stale. Propose the episode list first.</span></span></code></pre></div></div>
+<p><strong>When the voice sounds wrong:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">The French voice sounds robotic. Make the narration script support several
+</span></span><span class="line"><span class="cl">TTS engines behind a --engine flag, render one scene with each engine for
+</span></span><span class="line"><span class="cl">A/B listening (--sample), and tell me the licence of the audio each one
+</span></span><span class="line"><span class="cl">produces: I must be allowed to publish it.</span></span></code></pre></div></div>
+<p><strong>Fix pronunciation without guessing:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">Transcribe every narration track with faster-whisper and diff it against
+</span></span><span class="line"><span class="cl">script.json. For each word that comes out wrong, add an entry to
+</span></span><span class="line"><span class="cl">lexicon.json (respelling, or IPA for Kokoro), regenerate, and transcribe
+</span></span><span class="line"><span class="cl">again until the transcript matches. Don&#39;t change the subtitles.</span></span></code></pre></div></div>
+<p><strong>Add an episode</strong> (the one I used most):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">New episode for the feature in PR #&lt;n&gt;: read the PR and the docs page,
+</span></span><span class="line"><span class="cl">propose 6-8 scenes with the narration in FR and EN, wait for my OK, then
+</span></span><span class="line"><span class="cl">build it, regenerate the narration, render stills of every scene so you
+</span></span><span class="line"><span class="cl">can check the layout yourself, and update the gallery.</span></span></code></pre></div></div>
+<p><strong>A video of someone else&rsquo;s project</strong> (the example below):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">Make an ~80 s narrated explainer of github.com/&lt;owner&gt;/&lt;repo&gt; for my blog,
+</span></span><span class="line"><span class="cl">in EN, FR and IT, with a free voice I&#39;m allowed to publish. Use only facts
+</span></span><span class="line"><span class="cl">and numbers from the repo (README, docs, benchmarks), with their test
+</span></span><span class="line"><span class="cl">conditions on screen. Use the project&#39;s visual identity. Check the
+</span></span><span class="line"><span class="cl">pronunciation with Whisper, render stills of every scene and fix the
+</span></span><span class="line"><span class="cl">layout before showing me anything.</span></span></code></pre></div></div>
+<p>The part that matters in all of them: <strong>ask the agent to look at its own output.</strong> Rendering stills of every scene and reading them back as images, and transcribing the audio, is what turns &ldquo;it compiles&rdquo; into &ldquo;it looks and sounds right&rdquo;.</p>
+
+<h2 class="relative group">6. Step by step: the leanproxy-mcp video with the skill
+    <div id="6-step-by-step-the-leanproxy-mcp-video-with-the-skill" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-step-by-step-the-leanproxy-mcp-video-with-the-skill" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here is how the video at the top of this post was made. I built it with Claude Code first, then packaged the steps, the scripts and the checks into the skill, so this is exactly what the skill now makes an agent do. Paths are relative to the plugin&rsquo;s <code>skills/</code> folder; the agent runs these commands itself, and you can run them by hand.</p>
+<p><strong>1. Install the skill and ask.</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">/plugin marketplace add mmornati/canvas-video-skill
+</span></span><span class="line"><span class="cl">/plugin install canvas-video@canvas-video-skill
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">&gt; Make an ~80 s narrated explainer of github.com/mmornati/leanproxy-mcp, in EN, FR and IT,
+</span></span><span class="line"><span class="cl">  with a free voice I&#39;m allowed to publish. Only facts from the repo.</span></span></code></pre></div></div>
+<p><strong>2. Facts first.</strong> The skill makes the agent read the repository, the docs site and the benchmark results before anything else. The first thing it found was a trap: the GitHub description still says &ldquo;50-80%&rdquo;, while the current, measured figures are <em>65 to 94% fewer tokens per session</em>, <em>10,049 → 318 tokens</em> of static load, and <em>0 of 3</em> planted secrets leaked. My two older blog posts about the project carried even older numbers. The video only uses the current harness results, and prints the conditions (&ldquo;make harness · 5 mock servers · 118 tools · upper bounds&rdquo;) on screen.</p>
+<p><strong>3. Storyboard, approved before building.</strong> Eight scenes: the schema tax, the cost, the proxy, router mode, the response governor, the firewall, the measurements, the install. About 170 words in English, numbers written out in words, opt-in features said to be opt-in. Once approved, it becomes <code>script.json</code>.</p>
+<p><strong>4. Scaffold.</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">python3 canvas-video/scripts/new_video.py docs/leanproxy-mcp --title <span class="s2">&#34;leanproxy-mcp in 80 seconds&#34;</span> --langs en,fr,it</span></span></code></pre></div></div>
+<p>This copies the shared <code>engine/</code> next to the video and a template that already plays.</p>
+<p><strong>5. Generate the voice.</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uv run --with kokoro-onnx --with soundfile canvas-video/scripts/narrate.py docs/leanproxy-mcp</span></span></code></pre></div></div>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">leanproxy-mcp [en] 77.9 s (kokoro/af_heart)
+</span></span><span class="line"><span class="cl">leanproxy-mcp [fr] 81.8 s (kokoro/ff_siwis)
+</span></span><span class="line"><span class="cl">leanproxy-mcp [it] 90.9 s (kokoro/im_nicola)</span></span></code></pre></div></div>
+<p><strong>6. Check the pronunciation</strong> with the <code>narration-lexicon</code> skill:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uv run --with faster-whisper --with num2words narration-lexicon/scripts/verify.py docs/leanproxy-mcp
+</span></span><span class="line"><span class="cl">uv run --with kokoro-onnx --with soundfile --with faster-whisper --with num2words <span class="se">\
+</span></span></span><span class="line"><span class="cl">  narration-lexicon/scripts/try_words.py docs/leanproxy-mcp --lang fr <span class="se">\
+</span></span></span><span class="line"><span class="cl">  <span class="s2">&#34;Installez-le avec Homebrew, lancez&#34;</span> <span class="s2">&#34;Installez-le avec Home Brew, lancez&#34;</span></span></span></code></pre></div></div>
+<p><code>verify.py</code> lists the sentences that don&rsquo;t come back right, with the word-level diff. <code>try_words.py</code> speaks a few candidate spellings in the video&rsquo;s own voice and transcribes them back. The winner goes into <code>lexicon.json</code>, then narrate and verify again. For the three languages this took a few rounds and roughly a quarter of an hour.</p>
+<p><strong>7. Write the scenes, then look at them.</strong> The visual identity comes from the project&rsquo;s own <code>DESIGN.md</code>: the &ldquo;checkpoint scanner&rdquo; palette, with amber for the tokens you pay for, teal for what cleared, and red only for corner brackets around something caught. The logo, a scanner arch, is redrawn in eight lines of canvas code. Then the agent renders a contact sheet of every scene in every language and reads the images back:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uv run --with playwright canvas-video/scripts/render.py docs/leanproxy-mcp --sheet</span></span></code></pre></div></div>
+<p>That pass caught an amber block covering the gate, a percentage overlapping a bar label, and code ligatures turning <code>--stdio</code> into &ldquo;—stdio&rdquo; in the terminal scene. None of them would have shown up in a code review.</p>
+<p><strong>8. Publish.</strong> The folder is static files: it lives in the skill repository&rsquo;s <code>docs/</code>, served by GitHub Pages, and this post embeds it with an <code>iframe</code> pointing at <code>?embed=1&amp;lang=en</code> (<code>lang=fr</code> and <code>lang=it</code> in the French and Italian versions of the post). <code>narrate.py --check</code> runs in the repository&rsquo;s CI, so a sentence changed without regenerating the voice fails the build.</p>
+
+<h2 class="relative group">7. And when you need an MP4
+    <div id="7-and-when-you-need-an-mp4" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-and-when-you-need-an-mp4" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>YouTube, LinkedIn or a release page can&rsquo;t run your JavaScript. For those:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uv run --with playwright canvas-video/scripts/render.py docs/leanproxy-mcp --lang en              <span class="c1"># 1080p MP4</span>
+</span></span><span class="line"><span class="cl">uv run --with playwright canvas-video/scripts/render.py docs/leanproxy-mcp --lang en --burn-subs  <span class="c1"># social media</span></span></span></code></pre></div></div>
+<p>On my MacBook it renders the 2,337 frames of the English version in <strong>24 seconds</strong> and produces a 3.6 MB file, the narration muxed in without re-encoding. Same pixels as the browser, by construction.</p>
+
+<h2 class="relative group">What&rsquo;s next
+    <div id="whats-next" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#whats-next" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>Get a single, licensed voice back across the 21 episodes of &ldquo;The Trail&rdquo; (Azure F0 is the obvious candidate).</li>
+<li>Try Pocket TTS and Chatterbox for French and Italian on the next video.</li>
+<li>Possibly a Node version of <code>narrate.py</code> with <code>kokoro-js</code>, for projects that want zero Python (English voices only, for now).</li>
+<li>New engines in the skill: each is a 15-line class, and pull requests are welcome.</li>
+</ul>
+<p>Links:</p>
+<ul>
+<li>🧩 <a href="https://github.com/mmornati/canvas-video-skill"  target="_blank" rel="noreferrer">canvas-video-skill</a>: the two skills, the engine, the scripts and the examples (<a href="https://mmornati.github.io/canvas-video-skill/"  target="_blank" rel="noreferrer">live demo</a>)</li>
+<li>🎬 <a href="https://mmornati.github.io/canvas-video-skill/leanproxy-mcp/?lang=en"  target="_blank" rel="noreferrer">The leanproxy-mcp video, full page</a></li>
+<li>🏃 <a href="https://mmornati.github.io/ai-running-coach/videos/"  target="_blank" rel="noreferrer">&ldquo;The Trail&rdquo;, the ai-running-coach series</a></li>
+<li>🛡️ <a href="https://github.com/mmornati/leanproxy-mcp"  target="_blank" rel="noreferrer">leanproxy-mcp on GitHub</a></li>
+</ul>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/canvas-videos-with-voice-over-in-javascript/cover.jpg"/></item><item><title>Your MCP Input Context: Which IDEs Lazy-Load and How LeanProxy Keeps It Flat</title><link>https://blog.mornati.net/your-mcp-input-context-which-ides-lazy-load-and-how-leanproxy-keeps-it-flat/</link><pubDate>Sun, 23 Aug 2026 09:00:00 +0000</pubDate><guid>https://blog.mornati.net/your-mcp-input-context-which-ides-lazy-load-and-how-leanproxy-keeps-it-flat/</guid><description/><content:encoded><![CDATA[<p>Whenever I read about MCP servers, the conversation is almost always about the features: <em>&ldquo;Connect this, connect that, the model can now do X, Y and Z.&rdquo;</em></p>
+<p>What nobody tells you is what actually happens to your <strong>input context</strong> the moment you enable a server.</p>
+<p>Every MCP tool you add carries a schema — name, description, a JSON parameter blueprint. In most IDEs those schemas travel with <strong>every single request</strong> to the model, whether the tool is used or not. They live in a part of your input you don&rsquo;t see, they consume tokens your pay-per-token bill charges for, and they eat the exact same budget your code, your conversation and your instructions share.</p>
+<p>The result? Enable three sport or dev servers, and a big chunk of your context window is busy doing nothing useful. The interesting bit, though, is that <strong>not all IDEs behave the same way</strong>. Let&rsquo;s look at what is actually happening right now.</p>
+
+<h2 class="relative group">If You Do Not Use It, It Still Pays Rent
+    <div id="if-you-do-not-use-it-it-still-pays-rent" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#if-you-do-not-use-it-it-still-pays-rent" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A tool schema is a small JSON document: tool name, human-readable description, and the JSON Schema of its parameters. An MCP server like the GitHub one exposes dozens of them, Garmin exposes a hundred.</p>
+<p>When an IDE works in <em>eager</em> mode — the default for most tools — every enabled server&rsquo;s entire tool list is injected into the system prompt or the request. The model cannot swap it out, because it is part of the input each and every turn.</p>
+<p>The size adds up quickly. I wrote about the same &ldquo;schema tax&rdquo; in a previous <a href="https://blog.mornati.net/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/" >post</a>: just to have Garmin, GitHub and Intervals.icu available costs about 16,000 to 17,000 tokens per request in my environment.</p>
+<p>But wait — I should make a distinction: not every IDE loads tool definitions eagerly. And this is where the story gets interesting.</p>
+<hr>
+
+<h2 class="relative group">The 2026 Check: Who Lazy-Loads MCP Tools?
+    <div id="the-2026-check-who-lazy-loads-mcp-tools" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-2026-check-who-lazy-loads-mcp-tools" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I went through the current docs and issue trackers of the major clients to see how each one loads MCP tools into the input context. The results are more varied than you&rsquo;d think:</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Client</th>
+					<th style="text-align: left">Loading strategy (Aug 2026)</th>
+					<th style="text-align: left">Lazy / on-demand</th>
+					<th style="text-align: left">Docs &amp; caps</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left"><strong>Claude Code</strong></td>
+					<td style="text-align: left"><strong>Lazy (default)</strong> — &ldquo;MCP Tool Search&rdquo;</td>
+					<td style="text-align: left">Yes; fetches up to a few tools on demand</td>
+					<td style="text-align: left">Requires Claude 4.5+ models; falls back to eager in some setups (<code>docs.claude.com</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>VS Code / Copilot</strong></td>
+					<td style="text-align: left">Hybrid — lazy for allow-listed models</td>
+					<td style="text-align: left">Partial (tool search for GPT-5.x, Claude 4.5+)</td>
+					<td style="text-align: left">128-tool hard cap; virtual grouping at 64 tools (<code>code.visualstudio.com/docs</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Cursor</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">All enabled tools loaded every request; no documented cap (<code>docs.cursor.com</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Windsurf / Devin Desktop (Cascade)</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Hard cap of 100 tools (<code>docs.devin.ai</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Cline</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">All tool defs injected into the system prompt at once (<code>docs.cline.bot</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Gemini CLI</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Startup registry, namespaced <code>mcp_&lt;server&gt;_&lt;tool&gt;</code> (<code>geminicli.com/docs</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>JetBrains AI Assistant</strong></td>
+					<td style="text-align: left">Eager (assumed)</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Tools &ldquo;become available&rdquo;, invoked automatically; no documented search</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>opencode</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Docs explicitly warn MCP servers &ldquo;add to the context&rdquo; (<code>opencode.ai/docs</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Roo Code (QuillBot)</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Removal explicitly linked to &ldquo;reducing token usage&rdquo;; archived May 2026</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Continue</strong></td>
+					<td style="text-align: left">Agent-only, not verified</td>
+					<td style="text-align: left">—</td>
+					<td style="text-align: left">Likely eager, no documented token effect</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Aider</strong></td>
+					<td style="text-align: left">N/A</td>
+					<td style="text-align: left">—</td>
+					<td style="text-align: left">No native MCP client support</td>
+			</tr>
+	</tbody>
+</table>
+<p>So the reality: <strong>only Claude Code lazy-loads by default</strong>, VS Code/Copilot does it partially depending on the model, and <strong>everyone else is eager</strong> — tool schemas hit the model on every turn.</p>
+
+<h2 class="relative group">Claude Code: The Lazy Default
+    <div id="claude-code-the-lazy-default" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#claude-code-the-lazy-default" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Claude Code is the outlier here. Since the launch of MCP Tool Search, tools are no longer all injected eagerly. Instead, the client sends a summary of the available tool, and a dedicated <code>ToolSearch</code> mechanism fetches the most relevant schemas on demand — historically it pulls up to a <strong>few tools per request</strong> based on what the task needs. Tools fetched in a turn stay available for later turns. In Claude&rsquo;s own docs, <code>ENABLE_TOOL_SEARCH</code> can be <code>true</code>, <code>auto:5</code> (fetch up to 5 tools), or <code>false</code>, and <strong><code>false</code> reverts to the old behavior: all tool definitions go into the context every turn</strong>.</p>
+<p>The catch: this &ldquo;by default lazy&rdquo; mode needs a recent Claude model (Sonnet 4.5+ / Haiku 4.5+ / Opus 4.5+). If you route through <code>ANTHROPIC_BASE_URL</code> to a gateway or any other non-first-party provider, Claude Code falls back to eager loading. Same if you use Microsoft Foundry on Azure or Google Cloud Agent Platform: everything goes in.</p>
+<p>The other one, lesser known: <strong>MCP discovery cache</strong> (<code>MCP_DISCOVERY_CACHE</code>) — Claude Code now caches remote HTTP/SSE servers. A server showing <code>cached 2h ago · connects on first use · 5 tools</code> isn&rsquo;t even booting if the cache is fresh; it doesn&rsquo;t connect to the server until you actually use the first tool. That&rsquo;s real lazy loading for the server, not just the schema.</p>
+
+<h2 class="relative group">Cursor, Windsurf, Cline, Copilot, JetBrains, opencode — the eager crowd
+    <div id="cursor-windsurf-cline-copilot-jetbrains-opencode--the-eager-crowd" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cursor-windsurf-cline-copilot-jetbrains-opencode--the-eager-crowd" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Every other client I checked still treats all your enabled MCP tools as being always-on. Let&rsquo;s be precise, because the exact behavior matters:</p>
+<ul>
+<li><strong>Cursor</strong> — reads &ldquo;Cursor automatically uses MCP tools listed under Available Tools when relevant&rdquo;. The &ldquo;Available Tools&rdquo; bucket is part of the context breakdown Cursor now shows, and it sits there in your budgets from the first message.</li>
+<li><strong>Windsurf (Devin Desktop)</strong> — Cascade gets all the enabled tools of the connected MCP servers, with no on-demand loading. There&rsquo;s a documented hard cap: &ldquo;Cascade has a limit of <strong>100 tools</strong> at its disposal&rdquo;. Once you exceed that, you have to choose which tools get excluded.</li>
+<li><strong>Cline</strong> — injects the definitions of all available tools into the system prompt at once. There&rsquo;s an open discussion asking for &ldquo;defer loading&rdquo;/tool search; it was not shipped.</li>
+<li><strong>VS Code / Copilot</strong> — the local agent and the Copilot agent-host load all selected tools into the request by default. For a small allowlist of models the client-side tool search kicks in; for everyone else it&rsquo;s full eager. And there&rsquo;s a hard <code>128 tools per message request</code>.</li>
+<li><strong>JetBrains AI Assistant</strong> — tools &ldquo;become available&rdquo; and are invoked automatically or via the tool picker; no documented lazy loading.</li>
+<li><strong>opencode</strong> — I found this candidly in opencode&rsquo;s own docs: <a href="https://opencode.ai/docs/mcp-servers/"  target="_blank" rel="noreferrer">&ldquo;When you use an MCP server, it adds to the context. This can quickly add up&hellip; MCP servers add to your context, so you want to be careful with which ones you enable.&rdquo;</a> — that&rsquo;s literally why they recommend toggling servers off.</li>
+</ul>
+<p>So in most IDEs, adding a server (even one you rarely use) directly <strong>enlarges your context size</strong> — you lose space for your code, your files, your instructions, and your conversation.</p>
+
+<h2 class="relative group">The Real Cost: Numbers Are Not Symbolic
+    <div id="the-real-cost-numbers-are-not-symbolic" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-real-cost-numbers-are-not-symbolic" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I measured the size of the &ldquo;tool namespace&rdquo; in my own environment using LeanProxy and the canonical <code>pkg/reporter.Estimator</code> (1 token ≈ 4 characters, JSON-RPC envelope included). Native MCP tool list, no cache discount, compared to the LeanProxy router: 3 tools, ~158 tokens.</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Configuration</th>
+					<th style="text-align: left">Native MCP (raw)</th>
+					<th style="text-align: left">LeanProxy (router)</th>
+					<th style="text-align: left">Savings</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">1 server — Intervals.icu (10 tools)</td>
+					<td style="text-align: left">1,129 tokens</td>
+					<td style="text-align: left">158 tokens</td>
+					<td style="text-align: left"><strong>86.0%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">1 server — GitHub (41 tools)</td>
+					<td style="text-align: left">4,570 tokens</td>
+					<td style="text-align: left">158 tokens</td>
+					<td style="text-align: left"><strong>96.5%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">1 server — Garmin (100 tools)</td>
+					<td style="text-align: left">11,130 tokens</td>
+					<td style="text-align: left">158 tokens</td>
+					<td style="text-align: left"><strong>98.6%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">3 servers — 151 tools</td>
+					<td style="text-align: left">16,830 tokens</td>
+					<td style="text-align: left">158 tokens</td>
+					<td style="text-align: left"><strong>99.1%</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Session-level replays at a conservative cache-read discount (cache hits are NOT free; actual discounts are ~0.1x today — see below):</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Live scenario</th>
+					<th style="text-align: left">Native MCP</th>
+					<th style="text-align: left">LeanProxy</th>
+					<th style="text-align: left">Savings</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Morning Sport (2 servers, 4 prompts)</td>
+					<td style="text-align: left">~12,260</td>
+					<td style="text-align: left">~740</td>
+					<td style="text-align: left"><strong>94.0%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Dev Workflow (2 servers, 5 prompts)</td>
+					<td style="text-align: left">~7,120</td>
+					<td style="text-align: left">~925</td>
+					<td style="text-align: left"><strong>87.0%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Full Day (3 servers, 7 prompts)</td>
+					<td style="text-align: left">~29,450</td>
+					<td style="text-align: left">~1,295</td>
+					<td style="text-align: left"><strong>95.6%</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Full methodology and tables are in the <a href="https://github.com/mmornati/leanproxy-mcp/blob/main/docs/benchmark-results.md"  target="_blank" rel="noreferrer">LeanProxy benchmark results</a> (in the <code>docs/</code> folder of the repo).</p>
+<hr>
+
+<h2 class="relative group">But Wait — Caching Makes It Cheaper, Right?
+    <div id="but-wait--caching-makes-it-cheaper-right" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#but-wait--caching-makes-it-cheaper-right" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s the argument I hear most often: <em>&ldquo;The context can be huge because of my MCP servers, but I only pay full price once — after that the provider serves the same prefix from its prompt cache on every turn.&rdquo;</em></p>
+<p>That&rsquo;s half true, and the half that&rsquo;s true is a trap. Let me check the current numbers.</p>
+<p>Every major provider now splits input pricing into three buckets:</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Provider</th>
+					<th style="text-align: left">Model</th>
+					<th style="text-align: left">Fresh input</th>
+					<th style="text-align: left">Cache <strong>write</strong></th>
+					<th style="text-align: left">Cache <strong>read</strong></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Anthropic</td>
+					<td style="text-align: left"><a href="https://claude.com/pricing"  target="_blank" rel="noreferrer">Sonnet 5</a></td>
+					<td style="text-align: left">$2.00</td>
+					<td style="text-align: left"><strong>$2.50 (1.25x)</strong></td>
+					<td style="text-align: left">$0.20 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Anthropic</td>
+					<td style="text-align: left"><a href="https://claude.com/pricing"  target="_blank" rel="noreferrer">Sonnet 4.6</a></td>
+					<td style="text-align: left">$3.00</td>
+					<td style="text-align: left"><strong>$3.75 (1.25x)</strong></td>
+					<td style="text-align: left">$0.30 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Anthropic</td>
+					<td style="text-align: left"><a href="https://claude.com/pricing"  target="_blank" rel="noreferrer">Opus 5</a></td>
+					<td style="text-align: left">$5.00</td>
+					<td style="text-align: left"><strong>$6.25 (1.25x)</strong></td>
+					<td style="text-align: left">$0.50 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">OpenAI</td>
+					<td style="text-align: left"><a href="https://platform.openai.com/docs/pricing"  target="_blank" rel="noreferrer">gpt-5.6-sol</a></td>
+					<td style="text-align: left">$4.00</td>
+					<td style="text-align: left"><strong>$5.00 (1.25x)</strong></td>
+					<td style="text-align: left">$0.40 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">OpenAI</td>
+					<td style="text-align: left"><a href="https://platform.openai.com/docs/pricing"  target="_blank" rel="noreferrer">gpt-5.5</a></td>
+					<td style="text-align: left">$5.00</td>
+					<td style="text-align: left">—(billed as input)</td>
+					<td style="text-align: left">$0.50 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">OpenAI</td>
+					<td style="text-align: left"><a href="https://platform.openai.com/docs/pricing"  target="_blank" rel="noreferrer">gpt-5-mini</a></td>
+					<td style="text-align: left">$0.25</td>
+					<td style="text-align: left">—(billed as input)</td>
+					<td style="text-align: left">$0.025 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Google</td>
+					<td style="text-align: left"><a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">Gemini 3.5 Flash</a></td>
+					<td style="text-align: left">$1.50</td>
+					<td style="text-align: left">—(no write surcharge)</td>
+					<td style="text-align: left">$0.15 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Google</td>
+					<td style="text-align: left"><a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">Gemini 3.1 Pro</a></td>
+					<td style="text-align: left">$2.00</td>
+					<td style="text-align: left">—(no write surcharge)</td>
+					<td style="text-align: left">$0.20 (0.10x)</td>
+			</tr>
+	</tbody>
+</table>
+<p><em>USD per 1M tokens, current list prices (August 2026). &ldquo;Cache write&rdquo; is what you pay when a prefix enters the cache; &ldquo;cache read&rdquo; is every subsequent time the same prefix is re-sent. Google and some OpenAI models bill the first write as regular input instead of charging a write surcharge.</em></p>
+<p>So the pricing reality is exactly what you described:</p>
+<ol>
+<li><strong>The write is not &ldquo;full price once&rdquo; — it&rsquo;s 1.25x.</strong> The first time your huge MCP-bearing system prompt enters the cache, you pay a <em>premium</em> over normal input.</li>
+<li><strong>The read is cheap but never zero.</strong> 0.10x of the full 16,830 tokens is still ~1,700 token-equivalents <em>per turn</em>, for tokens you&rsquo;ll never use.</li>
+<li><strong>The cache TTL resets the clock.</strong> Standard Anthropic caching is a 5-minute TTL. In a long coding session — or one where you step away — the cache expires, and the next request triggers a <em>fresh</em> 1.25x write of the whole thing again. Multi-turn sessions that drag on re-pay it repeatedly.</li>
+<li><strong>Caching never shrinks the context window.</strong> The 16,830 tokens still occupy the same slots in the model&rsquo;s context on every single turn, cached or not. The cache is a <em>billing</em> discount, not a <em>capacity</em> discount — it saves you money, but it does not give you back the space that could hold your code, your files, or your instructions.</li>
+</ol>
+<p>Let me put the numbers on that. A typical 20-turn development session, 3 MCP servers enabled (16,830 schema tokens) riding on top of ~20k tokens of actual payload (~36,830 input tokens), on Claude Sonnet 5 (<code>$2.00</code> input / <code>$2.50</code> write / <code>$0.20</code> read):</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left"></th>
+					<th style="text-align: right">Schema tax only (16,830 tokens)</th>
+					<th style="text-align: right">Full prompt (36,830 tokens)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Turn #1 — cache <strong>write</strong></td>
+					<td style="text-align: right">~$0.042 (at 1.25x)</td>
+					<td style="text-align: right">~$0.092</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Turns #2–20 — cache <strong>read</strong> (19 hits)</td>
+					<td style="text-align: right">19 x ~$0.0034</td>
+					<td style="text-align: right">19 x ~$0.0074</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Session total, schema only</strong></td>
+					<td style="text-align: right"><strong>~$0.106</strong></td>
+					<td style="text-align: right">~$0.232</td>
+			</tr>
+	</tbody>
+</table>
+<p>Now the same session through LeanProxy (3-router tools, ~158 tokens):</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left"></th>
+					<th style="text-align: right">Router-only (158 tokens)</th>
+					<th style="text-align: right">Full prompt (20,158 tokens)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Turn #1 — cache <strong>write</strong></td>
+					<td style="text-align: right">~$0.0004</td>
+					<td style="text-align: right">~$0.050</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Turns #2–20 — cache <strong>read</strong></td>
+					<td style="text-align: right">19 x ~$0.00003</td>
+					<td style="text-align: right">19 x ~$0.0040</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Session total</strong></td>
+					<td style="text-align: right"><strong>~$0.0014</strong></td>
+					<td style="text-align: right"><strong>~$0.126</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Even at the best of times — the whole prefix cached, nothing evicted — <strong>carrying the MCP schemas costs you well under a cent per turn, forever, session after session</strong>. The &ldquo;I only pay once&rdquo; statement is true only if a session lasts under the 5-minute TTL, never writes again, and you ignore the 0.10x reading you pay on every turn since.</p>
+<p>The interesting part: caching and LeanProxy are <em>additive</em>. Prompt caching lowers the <em>dollar</em> per token; LeanProxy lowers the <em>number of tokens</em>. They answer different questions — and LeanProxy helps whether the cache hits or misses:</p>
+<ul>
+<li>If the cache <strong>hits</strong>: you pay 0.10x of 158 tokens instead of 0.10x of 16,830.</li>
+<li>If the cache <strong>misses</strong> or expires (5-min TTL): you pay 1.25x of 158 tokens instead of 1.25x of 16,830 — the most expensive case is precisely the one LeanProxy protects.</li>
+</ul>
+<hr>
+
+<h2 class="relative group">How LeanProxy Keeps Your Context Size Flat
+    <div id="how-leanproxy-keeps-your-context-size-flat" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-leanproxy-keeps-your-context-size-flat" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The way LeanProxy solves this problem is conceptually ridiculous — but that&rsquo;s why it works.</p>
+<p><strong>LeanProxy presents itself to your IDE as a single MCP server.</strong> Not four, not twelve: <strong>one</strong>, with exactly <strong>three tools</strong> — <code>list_servers</code>, <code>list_tools</code>, <code>invoke_tool</code> — about <strong>158 tokens</strong> total.</p>
+<p>Those three tools are all the client sees, all the context consumes. The moment the model actually needs the GitHub API, it calls <code>invoke_tool(&quot;github&quot;, ...)</code>; LeanProxy then loads the server, the JIT schema, and routes the request. Tool stubs are resolved on first use (~26 tokens/stub) and then cached.</p>
+<p>So the context size is <strong>fixed</strong> — the same, regardless of how many MCP servers you keep configured behind LeanProxy. Add Garmin, Intervals.icu, HASS for Home Assistant, Stitch, GitHub, the context stays at three tools. Three. The IDE never sees the &ldquo;other&rdquo; 100 tools.</p>
+<p>Even for the IDEs that <em>do</em> lazy load (Claude Code with tool search), this matters: the client only ever has a handful of tools, so the discovery happens faster, the summary is tiny, every cache hit avoids schema churn, and — if you ever disable the tool search and go eager — you&rsquo;re still paying 158 tokens instead of 16,000.</p>
+
+<h2 class="relative group">The one you can keep, and the one that pays
+    <div id="the-one-you-can-keep-and-the-one-that-pays" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-one-you-can-keep-and-the-one-that-pays" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>That is the key: <strong>you can keep ALL your MCP servers configured and marked active</strong> — GitHub for the code, Garmin and Intervals.icu for the sport, the Home Assistant one for the home automation — and the input context stays exactly the same. The IDE just won&rsquo;t blow its token budget on schemas.</p>
+<p>No more juggling. No more <em>&ldquo;which of the 4 servers do I need for this session?&rdquo;</em> toggles that you forget about and then pay for all day. LeanProxy solves it in the background, and the tool explosion becomes invisible.</p>
+<p>If that resonates with you, the project is on GitHub: <a href="https://github.com/mmornati/leanproxy-mcp"  target="_blank" rel="noreferrer">mmornati/leanproxy-mcp</a>. And before wiring it in, you can preview the savings without touching your live requests:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl"># preview how many tokens LeanProxy would save you
+</span></span><span class="line"><span class="cl">leanproxy-mcp report --dry-run</span></span></code></pre></div></div>
+<hr>
+<p><strong>The uncomfortable truth</strong>: in most current IDEs, MCP integrations charge you for tools you never called on every single model turn — lazy loading is still the exception, not the rule. That&rsquo;s why keeping a proxy like LeanProxy in front of your MCP servers is the only way to keep ALL of them configured and active without watching your input context grow with every server you add.</p>
+<p>Keep the capability, lose the tax.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/your-mcp-input-context-which-ides-lazy-load-and-how-leanproxy-keeps-it-flat/cover.jpg"/></item><item><title>The Hidden Tax on Every AI Request: How MCP Servers Are Draining Your Token categories: - ai-coding-agents Budget</title><link>https://blog.mornati.net/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/</link><pubDate>Tue, 05 May 2026 21:24:42 +0000</pubDate><guid>https://blog.mornati.net/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/</guid><description/><content:encoded><![CDATA[<p>Last month, I published a comparison: <a href="https://blog.mornati.net/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison"  target="_blank" rel="noreferrer">MCP Servers vs. CLI</a>. Single server (GitHub), controlled test, clear conclusion: Native MCP wastes 99.7% on schema tax in typical sessions.</p>
+<p>But that&rsquo;s a lab test. In reality, I don&rsquo;t run one MCP server. I run four: GitHub, Garmin, Stitch, Intervals.icu. 2 for my develoment sections and 2 I&rsquo;m using to plan and follow my health and sport coaching. And sometimes I don&rsquo;t take care about the MCP servers and I&rsquo;m making my requests with all of them enabled. What about you? I guess you too have configured several MCP servers and then forgot about them.</p>
+<p><strong>This post takes the same question into the real world:</strong> Measure actual token burn across a multi-server setup where you actually work—not a proof of concept, but production data.</p>
+<p>Here&rsquo;s the problem: every MCP server you enable injects its <strong>entire tool schema</strong> into every single request—regardless of whether you actually use it. And in the pay-per-use AI era, that invisible tax is costing you real money.</p>
+
+<h2 class="relative group">The Shift No One Warned Us About
+    <div id="the-shift-no-one-warned-us-about" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-shift-no-one-warned-us-about" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Remember when AI APIs had monthly packages? Those days are gone. As of early 2026, the industry has fully transitioned to token-based <a href="https://www.stackspend.app/resources/blog/ai-api-pricing-guide-2026"  target="_blank" rel="noreferrer">pay-per-use pricing</a>.</p>
+<p>The big players have made this crystal clear:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Provider</th>
+					<th>Input ($/1M tokens)</th>
+					<th>Output ($/1M tokens)</th>
+					<th>Note</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>OpenAI GPT-5.4</td>
+					<td>$2.50</td>
+					<td>$15.00</td>
+					<td><a href="https://openai.com/api/pricing/"  target="_blank" rel="noreferrer">Cached: $0.25</a></td>
+			</tr>
+			<tr>
+					<td>Claude Sonnet 4.6</td>
+					<td>$3.00</td>
+					<td>$15.00</td>
+					<td>Long-context premium above 200K</td>
+			</tr>
+			<tr>
+					<td>Gemini 2.5 Pro</td>
+					<td>$2.00</td>
+					<td>$12.00</td>
+					<td>2x above 128K tokens</td>
+			</tr>
+	</tbody>
+</table>
+<p>Every token counts now. And here&rsquo;s what nobody talks about: every MCP server you connect is silently burning tokens on every prompt.</p>
+
+<h2 class="relative group">I Measured It Live on my Own AI Setup
+    <div id="i-measured-it-live-on-my-own-ai-setup" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#i-measured-it-live-on-my-own-ai-setup" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I queried my own working (personal) environment through LeanProxy (my new tool) to get real numbers. Here&rsquo;s what I found:</p>
+<table>
+	<thead>
+			<tr>
+					<th>MCP Server</th>
+					<th>Tools Available</th>
+					<th>Tokens per Request</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Garmin</td>
+					<td>100</td>
+					<td>~10,000</td>
+			</tr>
+			<tr>
+					<td>GitHub</td>
+					<td>41</td>
+					<td>~4,100</td>
+			</tr>
+			<tr>
+					<td>Stitch (Google)</td>
+					<td>12</td>
+					<td>~1,200</td>
+			</tr>
+			<tr>
+					<td>Intervals.icu</td>
+					<td>10</td>
+					<td>~1,000</td>
+			</tr>
+			<tr>
+					<td><strong>Total</strong></td>
+					<td><strong>163</strong></td>
+					<td><strong>~16,300 tokens</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>That&rsquo;s approximately <strong>$0.04-$0.08 per request</strong> just to have the tools available. Even if you only use GitHub twice in a session.</p>
+
+<h3 class="relative group">The Real Cost: 3 Working Sessions
+    <div id="the-real-cost-3-working-sessions" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-real-cost-3-working-sessions" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>We simulated three realistic workflows:</p>
+
+<h4 class="relative group">Morning Sport Check (4 prompts)
+    <div id="morning-sport-check-4-prompts" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#morning-sport-check-4-prompts" aria-label="Anchor">#</a>
+    </span>
+    
+</h4>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">garmin_get_stats → intervals_get_events → 
+</span></span><span class="line"><span class="cl">intervals_get_activity_intervals → intervals_add_or_update_event</span></span></code></pre></div></div>
+<p>That&rsquo;s 4 tool operations—but a real morning check isn&rsquo;t just 4 prompts. You check stats, then ask: &ldquo;Am I recovered?&rdquo;, &ldquo;What&rsquo;s my training readiness?&rdquo;, &ldquo;Compare to last week?&rdquo;, &ldquo;Any warnings?&rdquo;, &ldquo;What intensity for today?&rdquo;, &ldquo;Check weather impact&hellip;&rdquo;, &ldquo;Adjust tomorrow&rsquo;s plan based on this&hellip;&rdquo;.</p>
+<p>More realistically: 15 prompts × 16,300 tokens = <strong>~244,500 tokens</strong></p>
+<ul>
+<li>
+<p>Native MCP: ~244,500 tokens</p>
+</li>
+<li>
+<p>With LeanProxy: ~2,000 tokens</p>
+</li>
+<li>
+<p><strong>You save: ~99%</strong></p>
+</li>
+</ul>
+
+<h4 class="relative group">Development Session (5 prompts)
+    <div id="development-session-5-prompts" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#development-session-5-prompts" aria-label="Anchor">#</a>
+    </span>
+    
+</h4>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">github_search_repositories → github_get_file_contents → 
+</span></span><span class="line"><span class="cl">stitch_list_projects → stitch_generate_screen_from_text → 
+</span></span><span class="line"><span class="cl">github_create_pull_request</span></span></code></pre></div></div>
+<p>But wait—there&rsquo;s no 5 prompts in a real development session. You open your IDE, ask for an issue, get the code. Then 10 more prompts: &ldquo;fix this bug&rdquo;, &ldquo;add tests&rdquo;, &ldquo;refactor this&rdquo;, &ldquo;why is it failing?&rdquo; Each one includes the full MCP schema. The GitHub/Stitch tools are only used twice, but you&rsquo;re paying for all 163 tools on every single prompt.</p>
+<p>A more realistic breakdown for a 15-prompt session:</p>
+<ul>
+<li>
+<p>Prompts 1-2: GitHub/Stitch operations (2 tool invocations)</p>
+</li>
+<li>
+<p>Prompts 3-15: Coding, debugging, refactoring (0 tool invocations)</p>
+</li>
+</ul>
+<p>That&rsquo;s 15 prompts × 16,300 tokens (full schema) = <strong>244,500 tokens</strong> just to have tools available.</p>
+<ul>
+<li>
+<p>Native MCP: ~244,500 tokens</p>
+</li>
+<li>
+<p>With LeanProxy: ~2,500 tokens</p>
+</li>
+<li>
+<p><strong>You save: ~99%</strong></p>
+</li>
+</ul>
+
+<h4 class="relative group">Full Day (7 prompts)
+    <div id="full-day-7-prompts" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#full-day-7-prompts" aria-label="Anchor">#</a>
+    </span>
+    
+</h4>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">garmin_get_training_readiness → intervals_get_events → 
+</span></span><span class="line"><span class="cl">stitch_list_projects → github_get_file_contents → 
+</span></span><span class="line"><span class="cl">stitch_generate_screen_from_text → garmin_log_food → github_push_files</span></span></code></pre></div></div>
+<p>But that&rsquo;s 7 tool operations across the day—not 7 prompts. A real day looks more like:</p>
+<ul>
+<li>
+<p><strong>Morning</strong> (prompts 1-3): Check Garmin, plan session in Intervals, review last week</p>
+</li>
+<li>
+<p><strong>Mid-day</strong> (prompts 4-12): &ldquo;Why did my HR spike?&rdquo;, &ldquo;What was my zone distribution?&rdquo;, &ldquo;Am I recovered enough?&rdquo;, &ldquo;Plan tomorrow&rsquo;s session&rdquo;, &ldquo;Adjust intensity based on sleep&rdquo;&hellip;</p>
+</li>
+<li>
+<p><strong>Evening</strong> (prompts 13-15): Log food, review training effect, check Intervals for next week</p>
+</li>
+<li>
+<p><strong>Dev work</strong> (prompts 16-25): Code, bugfix, refactor&hellip;</p>
+</li>
+</ul>
+<p>That&rsquo;s 25 prompts × 16,300 tokens = <strong>~407,500 tokens</strong> just to have your MCP tools loaded.</p>
+<ul>
+<li>
+<p>Native MCP: ~407,500 tokens</p>
+</li>
+<li>
+<p>With LeanProxy: ~4,000 tokens</p>
+</li>
+<li>
+<p><strong>You save: ~99%</strong></p>
+</li>
+</ul>
+
+<h2 class="relative group">The Cache Read Illusion
+    <div id="the-cache-read-illusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-cache-read-illusion" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>You might think: &ldquo;But prompt caching! 90% discount!&rdquo;</p>
+<p><a href="https://www.aicosts.ai/learn/what-is-token-based-pricing"  target="_blank" rel="noreferrer">It doesn&rsquo;t work that way</a>. Cache hits still cost money—they&rsquo;re not free:</p>
+<p><strong>Anthropic (Claude Sonnet 4.6)</strong>:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Category</th>
+					<th>Price per 1M tokens</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Fresh input</td>
+					<td>$3.00</td>
+			</tr>
+			<tr>
+					<td>Cache write (5 min)</td>
+					<td>$3.75 (1.25x)</td>
+			</tr>
+			<tr>
+					<td><strong>Cache hit (read)</strong></td>
+					<td><strong>$0.30</strong> (0.1x)</td>
+			</tr>
+			<tr>
+					<td>Output</td>
+					<td>$15.00</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>OpenAI (GPT-4o)</strong>:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Category</th>
+					<th>Price per 1M tokens</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Fresh input</td>
+					<td>$2.50</td>
+			</tr>
+			<tr>
+					<td><strong>Cache hit</strong></td>
+					<td><strong>$1.25</strong> (0.5x)</td>
+			</tr>
+			<tr>
+					<td>Output</td>
+					<td>$10.00</td>
+			</tr>
+	</tbody>
+</table>
+<p>Cache hits are NOT free—they&rsquo;re just discounted. And MCP tool schemas are identical every request, so 100% cache hit means:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">16,300 tokens × cache cost = &#34;effective&#34; tokens still costing you
+</span></span><span class="line"><span class="cl">With Claude Sonnet: 16,300 × $0.30/M = ~$0.005/request
+</span></span><span class="line"><span class="cl">With GPT-4o: 16,300 × $1.25/M = ~$0.02/request</span></span></code></pre></div></div>
+<p>Not huge—but multiplied across sessions, it&rsquo;s real money. And this assumes your cache stays valid (5 min TTL on most providers).</p>
+
+<h2 class="relative group">How This Changes Our Workflow
+    <div id="how-this-changes-our-workflow" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-this-changes-our-workflow" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s the shift in thinking:</p>
+<p><strong>Before</strong>: &ldquo;Enable all MCP servers, AI will use what it needs.&rdquo;</p>
+<p><strong>After</strong>: &ldquo;Enable MCP servers on-demand. AI will ask for what it needs.&rdquo;</p>
+<p>Having MCP ready isn&rsquo;t about loading everything upfront. It&rsquo;s about making the capability available through a smart gateway that only loads tool schemas when actually invoked. Or&hellip; remember to enable and disable them when not needed.</p>
+
+<h2 class="relative group">Other Proxies Exist—Why Build Another?
+    <div id="other-proxies-existwhy-build-another" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#other-proxies-existwhy-build-another" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>There are other MCP proxy solutions, but each has trade-offs:</p>
+<ul>
+<li>
+<p><a href="https://github.com/asyrjasalo/dynamic-mcp"  target="_blank" rel="noreferrer"><strong>dynamic-mcp</strong></a>: Similar token optimization approach—it exposes only 2 tools initially (<code>get_dynamic_tools</code>, <code>call_dynamic_tool</code>) and loads the rest on-demand. It&rsquo;s a Rust implementation, supports OAuth, and focuses on the same goal. Not that much different from LeanProxy, but when I tested I wasn&rsquo;t able to get it working properly with the MCP I had. (I might have to try again)</p>
+</li>
+<li>
+<p><a href="https://github.com/punkpeye/mcp-proxy"  target="_blank" rel="noreferrer"><strong>mcp-proxy</strong></a>: TypeScript proxy for converting stdio to HTTP/SSE. Useful for transport bridging but has no token optimization—it passes all tool schemas through.</p>
+</li>
+<li>
+<p><a href="https://github.com/BerriAI/litellm"  target="_blank" rel="noreferrer"><strong>LiteLLM&rsquo;s dynamic-mcp_route</strong></a>: Part of the LiteLLM proxy. Known to have <a href="https://github.com/BerriAI/litellm/issues/22073"  target="_blank" rel="noreferrer">SSE buffering issues</a>, not ideal for streaming tool responses. And is quite big for only a simple MCP proxy to use locally (not intended for this local use case)</p>
+</li>
+</ul>
+<p>LeanProxy is purpose-built for the specific problem: minimize token overhead while supporting stdio, HTTP, and SSE transports—with a focus on CLI-first workflows.</p>
+
+<h2 class="relative group">LeanProxy: Performance Focus
+    <div id="leanproxy-performance-focus" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#leanproxy-performance-focus" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Built in Go for performance, not just Python/Node convenience:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Startup is instant</span>
+</span></span><span class="line"><span class="cl"><span class="nb">time</span> leanproxy-mcp server run --stdio <span class="s2">&#34;npx -y @modelcontextprotocol/server-filesystem ./my-project&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># Real-world: &lt;50ms cold start</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Dry-run for token savings reports</span>
+</span></span><span class="line"><span class="cl">leanproxy-mcp compactor --manifest ./mcp.json
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Centralized server management</span>
+</span></span><span class="line"><span class="cl">leanproxy-mcp server list</span></span></code></pre></div></div>
+<p>No heavy runtime dependencies. No npm install. Just a single binary.</p>
+
+<h2 class="relative group">Real Examples
+    <div id="real-examples" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#real-examples" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Before: Native MCP
+    <div id="before-native-mcp" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#before-native-mcp" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">$ leanproxy-mcp server list
+</span></span><span class="line"><span class="cl"># Shows all 4 servers configured, but with full tool schemas
+</span></span><span class="line"><span class="cl"># in every prompt
+</span></span><span class="line"><span class="cl">NAME                 STATUS     TRANSPORT       COMMAND
+</span></span><span class="line"><span class="cl">--------------------------------------------------------------
+</span></span><span class="line"><span class="cl">garmin               enabled    stdio           uvx --python 3.12 --from git+https://github.com/Taxuspt/garmin_mcp garmin-mcp
+</span></span><span class="line"><span class="cl">Intervals.icu        enabled    stdio           /opt/homebrew/bin/uv run --with mcp[cli] --with-editable /opt/intervals-mcp-server mcp run /opt/intervals-mcp-server/src/intervals_mcp_server/server.py
+</span></span><span class="line"><span class="cl">stitch               enabled    http            https://stitch.googleapis.com/mcp
+</span></span><span class="line"><span class="cl">github               enabled    stdio           docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-server
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">4 server(s)</span></span></code></pre></div></div>
+
+<h3 class="relative group">After: With LeanProxy
+    <div id="after-with-leanproxy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#after-with-leanproxy" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">$ leanproxy-mcp server run --stdio &#34;npx -y @modelcontextprotocol/server-filesystem ./my-project&#34;
+</span></span><span class="line"><span class="cl"># Router schema only: ~110 tokens
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"># First tool invocation (e.g., garmin_get_stats):
+</span></span><span class="line"><span class="cl"># → Schema loads JIT: ~500 tokens
+</span></span><span class="line"><span class="cl"># → Subsequent prompts: cached</span></span></code></pre></div></div>
+
+<h3 class="relative group">See Token Savings
+    <div id="see-token-savings" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#see-token-savings" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">$ leanproxy-mcp compactor --manifest ~/.config/opencode/opencode.json
+</span></span><span class="line"><span class="cl">Token Report:
+</span></span><span class="line"><span class="cl">- Native MCP: 16,300 tokens/request
+</span></span><span class="line"><span class="cl">- LeanProxy: ~2,000 tokens/request
+</span></span><span class="line"><span class="cl">- Savings: 87%</span></span></code></pre></div></div>
+
+<h2 class="relative group">Why This Matters Now
+    <div id="why-this-matters-now" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-this-matters-now" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The AI API market in 2026 is pay-per-use. A typical developer doing 20-30 sessions/day with 4 MCP servers enabled is burning:</p>
+<ul>
+<li>
+<p>At 16,300 tokens/session × 30 sessions × $0.04/1K = <strong>~$19.56/day</strong></p>
+</li>
+<li>
+<p>At 2,000 tokens/session × 30 sessions × $0.04/1K = <strong>~$2.40/day</strong></p>
+</li>
+</ul>
+<p>Monthly difference: <strong>~$515/month</strong> just on MCP overhead.</p>
+
+<h2 class="relative group">Get LeanProxy
+    <div id="get-leanproxy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#get-leanproxy" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Available on GitHub: <a href="https://github.com/mmornati/leanproxy-mcp"  target="_blank" rel="noreferrer">https://github.com/mmornati/leanproxy-mcp</a></p>
+<blockquote><p><strong>Related research</strong>: Read the earlier <a href="https://blog.mornati.net/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison"  target="_blank" rel="noreferrer">MCP vs CLI comparison</a> for single-server lab data. This post extends it with real production measurements.</p>
+</blockquote><p>Install:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">brew tap mmornati/leanproxy-mcp
+</span></span><span class="line"><span class="cl">brew install leanproxy-mcp
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Or download from releases</span>
+</span></span><span class="line"><span class="cl">curl -fsSL https://github.com/mmornati/leanproxy-mcp/releases/latest/download/...</span></span></code></pre></div></div>
+<hr>
+
+<h2 class="relative group">What&rsquo;s Next?
+    <div id="whats-next" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#whats-next" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Enable your MCP servers smartly. Keep the capability, lose the tax.</p>
+<p>The future isn&rsquo;t about having less. It&rsquo;s about using what you need, when you need it.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/cover.png"/></item></channel></rss>

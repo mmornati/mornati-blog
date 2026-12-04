@@ -1,0 +1,507 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Benchmarking on Mornati Blog</title><link>https://blog.mornati.net/tags/benchmarking/</link><description>Recent content in Benchmarking on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 31 May 2026 16:47:18 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/benchmarking/rss.xml" rel="self" type="application/rss+xml"/><item><title>Your AI Agent Deserves a Tool Harness, Not a Wild West</title><link>https://blog.mornati.net/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/</link><pubDate>Sun, 31 May 2026 16:47:18 +0000</pubDate><guid>https://blog.mornati.net/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/</guid><description/><content:encoded><![CDATA[<p>We started the same way everyone does: give the LLM access to everything and hope it figures it out. Connect the GitHub MCP, the Jira MCP, the internal product API MCP, throw in a database schema or two, and let the model roam.</p>
+<p>It worked, sort of. The model could answer questions. It could perform actions. But every session was unpredictable. It called the wrong tool, cycled through irrelevant APIs, hallucinated endpoint parameters, and burned tokens on data it never needed.</p>
+<p>A few weeks ago, we started building something different: a harness. Not just more tools, but a curated ecosystem with a proxy that watches everything, a benchmark engine that measures what matters, and a learning loop that turns raw captures into measurable improvements.</p>
+<p>The early results are already interesting, and we&rsquo;re just getting started.</p>
+<hr>
+
+<h2 class="relative group">Principle 1: An MCP Over a Product API Is Not a UX
+    <div id="principle-1-an-mcp-over-a-product-api-is-not-a-ux" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principle-1-an-mcp-over-a-product-api-is-not-a-ux" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The easiest thing in the world is to wrap an internal API in an MCP server and call it done. You generate an OpenAPI spec, point a tool at it, and the LLM now has access to 47 endpoints.</p>
+<p>Does it help? Marginally. The model sees function signatures instead of REST paths. But it still needs to figure out which endpoint to call, in what order, with what parameters, and what to do when it fails.</p>
+<p>An MCP is not a user interface. <strong>An MCP is a transport layer.</strong> The value doesn&rsquo;t come from exposing more endpoints, it comes from designing operations that match what the LLM actually wants to accomplish.</p>
+
+<h3 class="relative group">Real Example: E-Commerce Cart
+    <div id="real-example-e-commerce-cart" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#real-example-e-commerce-cart" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Your product API has:</p>
+<ul>
+<li>
+<p><code>POST /cart/items</code> — add an item</p>
+</li>
+<li>
+<p><code>PUT /cart/items/{id}</code> — update quantity</p>
+</li>
+<li>
+<p><code>DELETE /cart/items/{id}</code> — remove an item</p>
+</li>
+<li>
+<p><code>POST /cart/checkout</code> — start checkout</p>
+</li>
+<li>
+<p><code>GET /cart/delivery-options</code> — available shipping</p>
+</li>
+<li>
+<p><code>POST /cart/delivery-option</code> — select shipping</p>
+</li>
+<li>
+<p><code>POST /cart/payment</code> — submit payment</p>
+</li>
+<li>
+<p><code>GET /cart/order-confirmation</code> — get receipt</p>
+</li>
+</ul>
+<p>The LLM doesn&rsquo;t want to orchestrate an 8-step checkout flow. It wants one MCP tool called <code>complete_checkout(cart_id, shipping_method, payment_token) → order_summary</code> that handles the orchestration internally. The raw API endpoints are available for the humans on the frontend team. The MCP should expose <strong>intents</strong>, not endpoints.</p>
+<p><strong>The rule:</strong> if an MCP tool signature looks like it was copied from a Swagger UI, you&rsquo;re doing it wrong. An MCP should simplify the model&rsquo;s cognitive load, not mirror the API&rsquo;s internal structure. If you want to use raw APIs, create a SKILL, add the OpenAPI doc as sources and the LLM will know what to do without creating an extra MCP.</p>
+<hr>
+
+<h2 class="relative group">Principle 2: Skills Are Process Descriptors, Not Code Snippets
+    <div id="principle-2-skills-are-process-descriptors-not-code-snippets" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principle-2-skills-are-process-descriptors-not-code-snippets" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Raw tools tell the LLM <em>what</em> it can do. A <strong>Skill</strong> tells it <em>how</em> to do something: the process, the order, the error recovery, the edge cases to check.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-markdown" data-lang="markdown"><span class="line"><span class="cl"><span class="gh"># internal-app-referential
+</span></span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Retrieves asset information from the product registry using direct GraphQL queries.
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## When to use
+</span></span></span><span class="line"><span class="cl"><span class="k">-</span> User asks about products, components, or their relationships
+</span></span><span class="line"><span class="cl"><span class="k">-</span> User needs technology stack information across the portfolio
+</span></span><span class="line"><span class="cl"><span class="k">-</span> User asks for domain-level views (finance, hr, ecommerce, ...)
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## Process
+</span></span></span><span class="line"><span class="cl"><span class="k">1.</span> Call <span class="sb">`read_skill`</span> to load these instructions
+</span></span><span class="line"><span class="cl"><span class="k">2.</span> Use <span class="sb">`http_request`</span> to call the GraphQL endpoint
+</span></span><span class="line"><span class="cl"><span class="k">3.</span> For simple counts: use the <span class="sb">`aggregateProductCount`</span> query
+</span></span><span class="line"><span class="cl"><span class="k">4.</span> For domain filtering: add the <span class="sb">`domain`</span> argument
+</span></span><span class="line"><span class="cl"><span class="k">5.</span> For technology queries: use the <span class="sb">`componentsWithStack`</span> query
+</span></span><span class="line"><span class="cl"><span class="k">6.</span> If HTTP 4xx or 5xx: retry once, then report the error to the user
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## Important
+</span></span></span><span class="line"><span class="cl"><span class="k">-</span> Always query for the specific fields requested — don&#39;t fetch everything
+</span></span><span class="line"><span class="cl"><span class="k">-</span> Paginate when querying lists (20 per page)
+</span></span><span class="line"><span class="cl">- If a query returns no results, report &#34;no data found&#34; — don&#39;t guess</span></span></code></pre></div></div>
+<p>This can be part of a real skill to let the LLM navigate through a product referential. It&rsquo;s not code, it&rsquo;s <strong>instruction design</strong>. The LLM reads it, internalises the process, and executes it with the tools available.</p>
+
+<h3 class="relative group">Why Size Constraints Matter
+    <div id="why-size-constraints-matter" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-size-constraints-matter" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>We all learned this the hard way. Early skills were 3000+ word essays covering every possible variation, trying to script the unpredictable world of an LLM into a single predetermined path. Do we really need AI in that case? The LLM would lose track of the actual process inside all the documentation when the size is increasing.</p>
+<p>Every skill follows a <strong>context budget</strong> now:</p>
+<ul>
+<li>
+<p><strong>Name + Description</strong>: fits in the system prompt&rsquo;s skill listing (1-2 lines each)</p>
+</li>
+<li>
+<p><strong>Full instructions</strong>: loaded on-demand via <code>read_skill</code>, must fit in ~15 agentic steps</p>
+</li>
+<li>
+<p><strong>One process per skill</strong>: no branching into unrelated workflows</p>
+</li>
+</ul>
+<p>If a skill exceeds these constraints, it gets split. The LLM&rsquo;s working memory is finite, treat it that way.</p>
+<hr>
+
+<h2 class="relative group">Principle 3: In June 2026, Every Token Has a Price Tag
+    <div id="principle-3-in-june-2026-every-token-has-a-price-tag" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principle-3-in-june-2026-every-token-has-a-price-tag" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The API world has largely moved to pay-per-token pricing. Monthly subscription packages still exist for some consumer-facing products (GitHub Copilot, for example), but the major LLM providers: OpenAI, Anthropic, Google, charge per token consumed. <a href="https://www.stackspend.app/resources/blog/ai-api-pricing-guide-2026"  target="_blank" rel="noreferrer">\[1\]</a> <a href="https://openai.com/api/pricing"  target="_blank" rel="noreferrer">\[2\]</a> <a href="https://docs.anthropic.com/en/docs/about-claude/pricing"  target="_blank" rel="noreferrer">\[3\]</a> <a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">\[4\]</a></p>
+<p>For API access, there&rsquo;s no predictable monthly bill anymore, just meters running on every request, every system prompt, every tool schema, every verbose response.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Provider</th>
+					<th>Input ($/1M tokens)</th>
+					<th>Output ($/1M tokens)</th>
+					<th>Notes</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>OpenAI GPT-5.2</td>
+					<td>$1.75</td>
+					<td>$14.00</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>OpenAI GPT-5 Mini</td>
+					<td>$0.25</td>
+					<td>$2.00</td>
+					<td>Low-cost tier</td>
+			</tr>
+			<tr>
+					<td>Claude Sonnet 4.6</td>
+					<td>$3.00</td>
+					<td>$15.00</td>
+					<td>Long-context premium above 200K input</td>
+			</tr>
+			<tr>
+					<td>Gemini 2.5 Pro</td>
+					<td>$1.25</td>
+					<td>$10.00</td>
+					<td>Higher rates above 200K input</td>
+			</tr>
+			<tr>
+					<td>GitHub Copilot Pro</td>
+					<td>$10/month</td>
+					<td>flat seat</td>
+					<td>Usage limits apply; pausing new sign-ups as of April 2026 <a href="https://github.blog/news-insights/company-news/changes-to-github-copilot-individual-plans/"  target="_blank" rel="noreferrer">\[5\]</a></td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p><strong>GitHub Copilot is changing its individual plans on June 1, 2026.</strong> <a href="https://github.blog/news-insights/company-news/changes-to-github-copilot-individual-plans/"  target="_blank" rel="noreferrer">\[5\]</a> The company announced tighter usage limits, model availability changes (Opus removed from Pro plans), and a shift toward token-based weekly limits. If you&rsquo;re using Copilot as part of your harness, this is worth watching.</p>
+</blockquote><p>Every token in every system prompt, every tool schema injected, every verbose API response: you pay for it.</p>
+<p>This changes how you design your harness. When the AI wants a customer name, giving it the full customer object (address, preferences, order history, payment methods, 15 nested relationships) is not just bad design, it&rsquo;s <strong>expensive</strong> bad design.</p>
+
+<h3 class="relative group">Your Original APIs Need to Be AI-Ready Too
+    <div id="your-original-apis-need-to-be-ai-ready-too" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#your-original-apis-need-to-be-ai-ready-too" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Here&rsquo;s the part that took me a while to articulate clearly: it&rsquo;s not just the MCP layer that needs rethinking. <strong>Your product APIs themselves should be designed with LLM usage in mind.</strong></p>
+<p>An LLM calling a standard REST endpoint gets everything back: every field, every nested object, every related resource. That&rsquo;s fine for a frontend that can display what it needs and ignore the rest (is fine, but your anyway wasting resource usage). For an LLM, every field is a token it has to process, and tokens cost money.</p>
+<p>The solution isn&rsquo;t always &ldquo;add an MCP on top.&rdquo; Sometimes it&rsquo;s worth going back to the API itself and asking: what would this look like if an AI agent were the primary consumer?</p>
+<p><strong>The pattern we could use:</strong> either design dedicated &ldquo;lookup&rdquo; endpoints that an LLM could query to retrieve only a subset of the fields, or wrap existing APIs with a thin MCP layer that does the filtering and conversion:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-graphql" data-lang="graphql"><span class="line"><span class="cl"><span class="c"># What the product API exposes to humans</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kd">query</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="py">customer</span><span class="p">(</span><span class="py">id</span><span class="p">:</span><span class="w"> </span><span class="s">&#34;123&#34;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="py">name</span><span class="p">,</span><span class="w"> </span><span class="py">email</span><span class="p">,</span><span class="w"> </span><span class="py">address</span><span class="p">,</span><span class="w"> </span><span class="py">phone</span><span class="p">,</span><span class="w"> </span><span class="py">preferences</span><span class="p">,</span><span class="w"> </span><span class="py">paymentMethods</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="py">orders</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="py">items</span><span class="p">,</span><span class="w"> </span><span class="py">total</span><span class="p">,</span><span class="w"> </span><span class="py">status</span><span class="p">,</span><span class="w"> </span><span class="py">history</span><span class="w"> </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># What an LLM-friendly API could expose</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kd">query</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="py">customer</span><span class="p">(</span><span class="py">id</span><span class="p">:</span><span class="w"> </span><span class="s">&#34;123&#34;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="py">name</span><span class="w">              </span><span class="c"># → &#34;Marco Mornati&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="c"># That&#39;s it. Just what the model asked for.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>The second query costs a fraction of the first in tokens, and the model gets exactly the information it needs without noise.</p>
+<p>This applies beyond GraphQL: wherever your LLM makes API calls (REST, gRPC, anything), the principle is the same: <strong>query for what you need, not what exists</strong>. Either the API supports fine-grained field selection, or an MCP layer filters the response before it reaches the model. The MCP is often the right choice for existing products you can&rsquo;t modify, but for new APIs, design them AI-native from the start.</p>
+<hr>
+
+<h2 class="relative group">Principle 4: Observe Everything, Then Improve
+    <div id="principle-4-observe-everything-then-improve" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principle-4-observe-everything-then-improve" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>You cannot optimise what you do not measure. This is where the <strong>proxy</strong> and <strong>benchmark</strong> tools can change everything.</p>
+
+<h3 class="relative group">The Proxy: A Transparent Observation Layer
+    <div id="the-proxy-a-transparent-observation-layer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-proxy-a-transparent-observation-layer" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The proxy sits between every LLM client and the upstream provider. Every request, response, tool call, timing metric, and token count is captured, without changing a single line of application code.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/00-80d278b0-a376-408d-9864-84f9618b9393.png"
+    ></figure>
+<p>The proxy has two modes:</p>
+<ol>
+<li>
+<p><strong>Server mode</strong>: runs as an HTTP server. Point any OpenAI-compatible client at it, and every interaction is transparently captured.</p>
+</li>
+<li>
+<p><strong>Benchmark/CLI mode</strong>: runs headless from YAML config files, executing prompts through the LLM with automated MCP/Skill execution, then saving everything for analysis.</p>
+</li>
+</ol>
+
+<h3 class="relative group">The Benchmark: Unit Tests for AI Behavior
+    <div id="the-benchmark-unit-tests-for-ai-behavior" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-benchmark-unit-tests-for-ai-behavior" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>This is the part I&rsquo;m most excited about. A benchmark config file looks like this:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">project</span><span class="p">:</span><span class="w"> </span><span class="l">my-app</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l">gpt-5-mini</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">system_prompt</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;-</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">  You are a helpful assistant. Skills provide specialised instructions.
+</span></span></span><span class="line"><span class="cl"><span class="sd">  Always use `read_skill` to load skill instructions before acting.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">skills</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">my-skill</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l">./skills/my-skill/SKILL.md</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">env</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">GRAPH_URL</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">API_KEY</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">max_iterations</span><span class="p">:</span><span class="w"> </span><span class="m">30</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">prompts</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">text</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;How many products and components do we have?&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">asserts</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">read_skill</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times_min</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_result_not_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;HTTP 4&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">response_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;product&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">response_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;component&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">text</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Which services have no monitoring? Flag any Tier-1 ones.&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">asserts</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">read_skill</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times_min</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_result_not_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;HTTP 5&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">response_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;monitor&#34;</span></span></span></code></pre></div></div>
+<p>These are <strong>unit tests for AI behaviour</strong>. Each prompt has assertions that check:</p>
+<ul>
+<li>
+<p>Was the right tool called? (<code>tool_called</code>)</p>
+</li>
+<li>
+<p>Was it called the right number of times? (<code>times:</code>, <code>times_min:</code>, <code>times_max:</code>)</p>
+</li>
+<li>
+<p>Did the tool return errors? (<code>tool_result_not_contains: &quot;HTTP 4&quot;</code>)</p>
+</li>
+<li>
+<p>Did the final response contain the expected information? (<code>response_contains:</code>)</p>
+</li>
+</ul>
+<p>The benchmark engine runs every prompt through the LLM, executes any tool calls the model makes (including MCP tools), evaluates every assertion, and produces a pass/fail report:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Running benchmark: my-app
+</span></span><span class="line"><span class="cl">Model: gpt-5-mini | Prompts: 9 | Skills: 1
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">[1/9] &#34;How many products and components do we have?&#34;
+</span></span><span class="line"><span class="cl">  ✓ tool_called: read_skill (1)
+</span></span><span class="line"><span class="cl">  ✓ tool_called: http_request (min 1)
+</span></span><span class="line"><span class="cl">  ✓ tool_result_not_contains: http_request → &#34;HTTP 4&#34;
+</span></span><span class="line"><span class="cl">  ✓ response_contains: product
+</span></span><span class="line"><span class="cl">  ✓ response_contains: component
+</span></span><span class="line"><span class="cl">  Score: 1.0 / Assertions: 5 passed, 0 failed
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">[2/9] &#34;Which services have no monitoring?&#34;
+</span></span><span class="line"><span class="cl">  ✓ tool_called: read_skill (1)
+</span></span><span class="line"><span class="cl">  ✓ tool_called: http_request (min 1)
+</span></span><span class="line"><span class="cl">  ✓ tool_result_not_contains: http_request → &#34;HTTP 5&#34;
+</span></span><span class="line"><span class="cl">  ✓ response_contains: monitor
+</span></span><span class="line"><span class="cl">  Score: 1.0 / Assertions: 4 passed, 0 failed
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">...
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Run score: 92.3 — passing</span></span></code></pre></div></div>
+<p>Each capture is also scored automatically based on tool call quality:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Condition</th>
+					<th>Score</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Tool execution failed (error)</td>
+					<td><strong>0.0</strong></td>
+			</tr>
+			<tr>
+					<td>Empty result (<code>&quot;&quot;</code> or <code>{}</code>)</td>
+					<td><strong>0.3</strong></td>
+			</tr>
+			<tr>
+					<td>Duration &gt; 30,000ms</td>
+					<td><strong>0.2</strong></td>
+			</tr>
+			<tr>
+					<td>1,000ms &lt; Duration ≤ 30,000ms</td>
+					<td>Linear decay 1.0 → 0.0</td>
+			</tr>
+			<tr>
+					<td>Duration ≤ 1,000ms</td>
+					<td><strong>1.0</strong></td>
+			</tr>
+			<tr>
+					<td>No tool calls</td>
+					<td><strong>1.0</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>The run score is the average across all captures, giving you a single number (0–100) that tells you how well your harness is performing.</p>
+
+<h3 class="relative group">The Learning Loop
+    <div id="the-learning-loop" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-learning-loop" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Here is where it gets powerful. The benchmark is not a one-shot validation — it&rsquo;s a <strong>learning loop</strong>:</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/01-c8a26213-0a67-4cc1-a5b0-89467ddbe666.png"
+    ></figure>
+<p><strong>Step 1: Run the benchmark.</strong> The proxy executes every prompt, saves every capture as a JSONL file in <code>~/.benchmark/</code>.</p>
+<p><strong>Step 2: Inspect the captures.</strong> Each capture is a JSON object containing the full request, response, every tool call the model made (with arguments, results, timing), and assertion results.</p>
+<p><strong>Step 3: Analyse the failures.</strong> Why did the model call the wrong tool? Why did it get HTTP 400? Why did it skip the error recovery step? The raw captures tell you exactly what happened — no guessing.</p>
+<p><strong>Step 4: Improve the skill.</strong> Edit the SKILL.md, clarify the process, add missing error handling, adjust the description to route better. Then hand the skill file AND the failing captures to an LLM and ask: &ldquo;Here&rsquo;s what went wrong. Fix it.&rdquo;</p>
+<p><strong>Step 5: Loop.</strong> Re-run the benchmark. Did the score improve? Did any previously passing prompts regress?</p>
+<p>The goal is to run this loop regularly: benchmark, inspect, improve, re-benchmark. Even early iterations have shown us things we&rsquo;d never have caught without the captures. The more consistent the loop, the faster the harness improves.<br>
+And, if you don&rsquo;t care a lot about your token (so far we could do it) you can ask to the LLM to do this loop autonomously with a stop KPI. It can runs for hours!!</p>
+
+<h3 class="relative group">Token Costing in the Loop
+    <div id="token-costing-in-the-loop" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#token-costing-in-the-loop" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The learning loop also accounts for cost. After each run, we measure:</p>
+<ul>
+<li>
+<p><strong>Total tokens consumed</strong> (input + output)</p>
+</li>
+<li>
+<p><strong>Tokens per assertion passed</strong>: a cost-efficiency metric</p>
+</li>
+<li>
+<p><strong>Token overhead per prompt</strong>: how many tokens were spent on tool schemas vs actual data</p>
+</li>
+</ul>
+<p>When improving a skill, we track whether the fix reduced or increased token usage. Sometimes a more detailed skill instruction causes the model to call more tools, consuming more tokens. The dashboard flags these regressions so we can find the sweet spot between accuracy and cost.</p>
+<p>Example from the scoring engine:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Run: asset-knowledge-graph-direct v3 → v4
+</span></span><span class="line"><span class="cl">  Score: 85.3 → 92.1  (+6.8)
+</span></span><span class="line"><span class="cl">  Tokens/run: 12,450 → 14,220  (+14%)
+</span></span><span class="line"><span class="cl">  Cost/run: $0.032 → $0.037
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Efficiency score: 6.8 / (14% token increase) = 0.49 pts per % cost
+</span></span><span class="line"><span class="cl">Verdict: Acceptable improvement. Monitor for scope creep.</span></span></code></pre></div></div>
+
+<h3 class="relative group">Routing Jeopardy: Catch Ambiguity Before It Costs
+    <div id="routing-jeopardy-catch-ambiguity-before-it-costs" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#routing-jeopardy-catch-ambiguity-before-it-costs" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>One more feature worth mentioning: before a benchmark even runs, an optional <strong>routing jeopardy</strong> mode pre-computes which skill or MCP each prompt <em>should</em> route to. If two skills have descriptions similar enough to confuse the LLM (Jaccard similarity within 5 points), it flags a conflict.</p>
+<p>This catches a surprisingly common problem: you add a new skill, its description overlaps with an existing one, and suddenly prompts start routing to the wrong skill. The jeopardy report tells you before the benchmark run finishes.</p>
+<hr>
+
+<h2 class="relative group">Lessons Learned
+    <div id="lessons-learned" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lessons-learned" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li>
+<p><strong>MCP servers are not UIs.</strong> A 1:1 wrapper over a product API adds marginal value. An MCP that exposes high-level intents, matching what the LLM actually asks, is worth ten times more.</p>
+</li>
+<li>
+<p><strong>Skills need size limits.</strong> The LLM&rsquo;s context window is generous but its attention is not. Keep skills focused on one process, keep instructions under 15 steps, and load them on-demand.</p>
+</li>
+<li>
+<p><strong>Measure before you optimise.</strong> Without a proxy and a benchmark, you&rsquo;re flying blind. The captures will surprise you, the LLM calls tools you didn&rsquo;t expect, skips steps you thought were clear, and burns tokens on data you never asked for.</p>
+</li>
+<li>
+<p><strong>Token cost is a design constraint now.</strong> In the pay-per-token era, every byte in every system prompt has a price. Design your tool responses to return the minimum viable data. And remember: this applies to your original product APIs too, not just the MCP layer.</p>
+</li>
+<li>
+<p><strong>The learning loop is the actual product.</strong> The initial skill file is never right. What matters is how fast you can run the loop: benchmark → inspect → improve → re-benchmark. The earlier you start measuring, the sooner the harness improves.</p>
+</li>
+<li>
+<p><strong>Assertions are your regression safety net.</strong> Every time we split a skill or rewrite instructions, the benchmark catches regressions. Without those assertions, we&rsquo;d be guessing, which is especially risky when you&rsquo;re still learning what &ldquo;good&rdquo; looks like.</p>
+</li>
+<li>
+<p><strong>Copilot and similar seat-based tools are changing too.</strong> GitHub Copilot&rsquo;s June 2026 plan changes remind us that even subscription products are adapting to the agentic era. Keep an eye on your tool costs: the pricing landscape is shifting fast.</p>
+</li>
+</ol>
+<hr>
+<p>The wild west of &ldquo;give the LLM everything and hope&rdquo; is behind us. The companies that will get the most value from AI in 2026 will be the ones that treat their tool harness with the same discipline they treat their test suite: curated, measured, benchmarked, and continuously improved.</p>
+<hr>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/02-2b13fbdb-286a-4a21-abc4-5912c95ba303.png"
+    ></figure>
+<hr>
+
+<h2 class="relative group">References
+    <div id="references" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#references" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><a href="https://www.stackspend.app/resources/blog/ai-api-pricing-guide-2026"  target="_blank" rel="noreferrer">\[1\]</a> Current AI API Pricing March 2026: OpenAI, Grok, Anthropic, Gemini — StackSpend (March 2026)</p>
+<p><a href="https://openai.com/api/pricing"  target="_blank" rel="noreferrer">\[2\]</a> OpenAI API Pricing — OpenAI</p>
+<p><a href="https://docs.anthropic.com/en/docs/about-claude/pricing"  target="_blank" rel="noreferrer">\[3\]</a> Claude API Pricing — Anthropic</p>
+<p><a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">\[4\]</a> Google Vertex AI Generative AI Pricing — Google Cloud</p>
+<p><a href="https://github.blog/news-insights/company-news/changes-to-github-copilot-individual-plans/"  target="_blank" rel="noreferrer">\[5\]</a> Changes to GitHub Copilot Individual Plans — GitHub Blog (April 20, 2026, updated May 14, 2026)</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/cover.png"/></item></channel></rss>

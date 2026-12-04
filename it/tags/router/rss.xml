@@ -1,0 +1,2350 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Router on Mornati Blog</title><link>https://blog.mornati.net/it/tags/router/</link><description>Recent content in Router on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>it-IT</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Thu, 20 Aug 2026 10:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/it/tags/router/rss.xml" rel="self" type="application/rss+xml"/><item><title>Analisi approfondita della stazione base Arlo: consumo batteria, pacchetti sniffati e configurazione del router</title><link>https://blog.mornati.net/it/analisi-approfondita-della-stazione-base-arlo/</link><pubDate>Thu, 20 Aug 2026 10:00:00 +0000</pubDate><guid>https://blog.mornati.net/it/analisi-approfondita-della-stazione-base-arlo/</guid><description/><content:encoded><![CDATA[<p>Questo è un quinto articolo non previsto nella serie Arlo — un&rsquo;analisi bonus e approfondita dei dati che ho raccolto prima e durante i quattro post della serie. Se mi avete seguito fin qui, sapete che lo stack a livello di rete funziona per la registrazione e lo streaming. Quello che la serie non aveva previsto è <em>quanto</em> il comportamento WiFi della stazione base influenzi l&rsquo;autonomia della batteria, e cosa ho scoperto quando ho messo un packet sniffer tra le telecamere e la vera stazione base Arlo.</p>
+<blockquote><p>Tutti i valori in questo post derivano da misurazioni reali effettuate su due telecamere VMC4040P (JARDIN1, PORTAIL), una VMC4040P che è rimasta offline per più di 24 ore (ENTREE), e un RBR760 in produzione con firmware V6.3.8.5. I numeri di serie delle telecamere sono mascherati con <code>XXXXXXXXXXXX</code>. Il gateway <code>172.14.1.1</code> è la costante del protocollo wire Arlo ed è lasciato in chiaro.</p>
+</blockquote>
+<h2 class="relative group">Parte 1 — Test sul Consumo della Batteria
+    <div id="parte-1--test-sul-consumo-della-batteria" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#parte-1--test-sul-consumo-della-batteria" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>La serie di quattro articoli si è conclusa con le correzioni a livello WiFi — timeout di inattività e lease DHCP — ma le misurazioni del consumo della batteria che hanno motivato l&rsquo;intera indagine meritano un post dedicato. Ecco esattamente cosa ho misurato, telecamera per telecamera.</p>
+
+<h3 class="relative group">Metodologia
+    <div id="metodologia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#metodologia" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Quattro telecamere sullo stesso WiFi guest del RBR760, tutte con il firmware Arlo originale. Configurazione del test:</p>
+<ul>
+<li><strong>Periodo di baseline</strong> (24 ore): tutte le telecamere disarmate, nessun evento di movimento, nessuno streaming RTSP.</li>
+<li><strong>Periodo armed</strong> (variabile): telecamere armate in una scena con rilevamento del movimento attivo ma senza eventi di movimento registrati.</li>
+<li><strong>Test sull&rsquo;intervallo beacon</strong> (per telecamera): intervallo beacon di <code>arlo-cam-api</code> impostato a 100 secondi (il valore predefinito nel codice originale) contro 3600 secondi (il valore che ho introdotto nelle PR del Post 2).</li>
+</ul>
+<p>Lo strumento di misura era uno script di polling che interrogava l&rsquo;endpoint <code>/device/&lt;serial&gt;</code> di <code>arlo-cam-api</code> ogni 60 secondi e registrava il campo <code>BatPercent</code> — lo stesso campo mostrato dalla dashboard di Home Assistant.</p>
+<blockquote><p><strong>Una nota sul &ldquo;beacon interval&rdquo; in questa parte.</strong> In questo contesto, il termine indica il probe <em>a livello applicativo</em> che <code>arlo-cam-api</code> invia a ciascuna telecamera, misurato in <strong>secondi</strong>. È una cosa diversa dall&rsquo;intervallo del <em>frame</em> beacon 802.11 discusso nelle Parti 2 e 3, che è misurato in <strong>TU</strong> (1 TU = 1.024 ms, quindi 31 TU ≈ 31 ms e 100 TU ≈ 102 ms). Sono due parametri indipendenti: il primo è la cadenza di keepalive della stazione base emulata, il secondo è la cadenza di broadcast della radio.</p>
+</blockquote>
+<h3 class="relative group">Baseline — Tutte le Telecamere Disarmate
+    <div id="baseline--tutte-le-telecamere-disarmate" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#baseline--tutte-le-telecamere-disarmate" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Con tutte e quattro le telecamere disarmate, nessun probe beacon, nessun RTSP, nessun evento di movimento:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Telecamera</th>
+					<th>SOC iniziale</th>
+					<th>SOC finale (24h)</th>
+					<th>Tasso di consumo</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>J1 (JARDIN1)</td>
+					<td>77%</td>
+					<td>76%</td>
+					<td>~0.04%/h</td>
+			</tr>
+			<tr>
+					<td>J2 (JARDIN2)</td>
+					<td>65%</td>
+					<td>64%</td>
+					<td>~0.04%/h</td>
+			</tr>
+			<tr>
+					<td>PORTAIL</td>
+					<td>42%</td>
+					<td>41%</td>
+					<td>~0.04%/h</td>
+			</tr>
+			<tr>
+					<td>ENTREE</td>
+					<td>31%</td>
+					<td>31%</td>
+					<td>~0.00%/h</td>
+			</tr>
+	</tbody>
+</table>
+<p>Tutte le telecamere hanno perso praticamente zero carica. Il calo dell'1% sulle tre telecamere attive rientra nel rumore di misura dell&rsquo;ADC del sensore della batteria. ENTREE, che ha trascorso l&rsquo;intero periodo di 24 ore offline (non associata a nessun AP), ha mostrato una linea piatta — a dimostrazione che il controller della batteria ha di per sé un&rsquo;autoscarica trascurabile quando la telecamera è davvero in sleep.</p>
+<p><strong>Conclusione:</strong> quando una telecamera è in deep sleep (nessuna associazione WiFi, nessun risveglio PIR, nessun beacon), il consumo della batteria è di fatto zero. Ogni punto percentuale di consumo osservato è causato da qualcosa che impedisce il deep sleep.</p>
+
+<h3 class="relative group">Armed — Il Problema del Beacon a 100 Secondi
+    <div id="armed--il-problema-del-beacon-a-100-secondi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#armed--il-problema-del-beacon-a-100-secondi" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Le stesse telecamere, ora armate in una scena con rilevamento del movimento attivo. Nessun evento di movimento è stato registrato durante il test — le telecamere erano puntate su scene statiche.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Telecamera</th>
+					<th>Intervallo</th>
+					<th>SOC iniziale</th>
+					<th>Durata</th>
+					<th>SOC finale</th>
+					<th>Tasso di consumo</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>J1</td>
+					<td>Beacon 100s</td>
+					<td>77%</td>
+					<td>~8h (notte)</td>
+					<td>2%</td>
+					<td>~9.4%/h</td>
+			</tr>
+			<tr>
+					<td>PORTAIL</td>
+					<td>Beacon 100s</td>
+					<td>42%</td>
+					<td>10h</td>
+					<td>~3%</td>
+					<td>~3.9%/h</td>
+			</tr>
+			<tr>
+					<td>PORTAIL</td>
+					<td>Beacon 3600s</td>
+					<td>41%</td>
+					<td>30h</td>
+					<td>~21%</td>
+					<td>~0.67%/h</td>
+			</tr>
+			<tr>
+					<td>ENTREE</td>
+					<td>offline</td>
+					<td>31%</td>
+					<td>24h+</td>
+					<td>31%</td>
+					<td>~0.00%/h</td>
+			</tr>
+	</tbody>
+</table>
+<p>J1 è stato il caso peggiore perché si trovava su una VAP satellite con segnale debole — è entrato in un boot loop al 2% e ci è rimasto finché non l&rsquo;ho resettato fisicamente. PORTAIL a 100 secondi ha perso il 3.9%/h — cioè 25.5 ore per scaricarsi del tutto. A 3600 secondi (un&rsquo;ora), il consumo è sceso allo 0.67%/h — un miglioramento di 5.8x, che garantisce oltre 6 giorni di autonomia anche <em>armata</em>.</p>
+<p>Il meccanismo è semplice:</p>
+<blockquote><p>Ogni volta che il beacon interroga la telecamera, questa si risveglia dal deep sleep, elabora la risposta al probe, stabilisce che non c&rsquo;è movimento da segnalare e torna in sleep. L&rsquo;intervallo di 100 secondi teneva la telecamera in un ciclo di light sleep e wake che consumava circa 3.5 mA in media. L&rsquo;intervallo di 3600 secondi permetteva alla telecamera di restare nello stato di deep sleep a circa 0.2 mA per la maggior parte dell&rsquo;ora.</p>
+</blockquote>
+<h3 class="relative group">La Soglia del Deep Sleep
+    <div id="la-soglia-del-deep-sleep" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-soglia-del-deep-sleep" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La scoperta cruciale è stata una soglia rigida nel firmware della telecamera. Quando l&rsquo;intervallo del beacon superava circa 200 secondi, la telecamera entrava in una modalità di sleep qualitativamente diversa:</p>
+<ul>
+<li><strong>Intervallo &lt; 200s:</strong> la telecamera si sveglia a ogni probe, la radio WiFi resta in uno stato di power-save attivo (modalità PM2 nei log del firmware), il sensore PIR resta acceso e la CPU resta in uno stato di light idle. Consumo: 3–10%/h a seconda dell&rsquo;intensità del segnale.</li>
+<li><strong>Intervallo &gt; 200s:</strong> la telecamera entra in deep sleep pieno. La radio WiFi passa a uno stato di solo ascolto con risveglio basato sul DTIM, il sensore PIR viene campionato solo a ogni intervallo DTIM e la CPU entra in uno stato power-gated. Consumo: 0.5–1%/h o meno.</li>
+</ul>
+<p>La soglia di 200 secondi non è documentata da nessuna parte nella knowledge base Arlo né nei repo della community. È stata scoperta in modo empirico, aumentando l&rsquo;intervallo del beacon a passi di 50 secondi e osservando il delta di <code>BatPercent</code> per ora su PORTAIL.</p>
+<p>L&rsquo;analisi successiva dei log del firmware della telecamera ha confermato i due stati di sleep:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">no dtimskip setting
+</span></span><span class="line"><span class="cl">set PM2 mode, ret 0        # &lt;--- light sleep, radio semi-attiva
+</span></span><span class="line"><span class="cl">glacial_timer 3600, ret 0  # &lt;--- timer deep sleep impostato a 3600s
+</span></span><span class="line"><span class="cl">clear event, ret 0
+</span></span><span class="line"><span class="cl">enter sleep mode success</span></span></code></pre></div></div>
+<p>La modalità <code>PM2</code> è la modalità power-save 2 di Qualcomm Atheros (risveglio periodico basato sul DTIM). Il <code>glacial_timer</code> impostato a 3600 secondi è il timer interno della telecamera che determina per quanto tempo può restare in deep sleep prima di doversi risvegliare per un controllo completo dello stato — anche in assenza di un probe beacon. Quel valore di 3600 secondi combacia esattamente con l&rsquo;intervallo beacon di 3600 secondi come impostazione ottimale: il controllo interno della telecamera si attiva con la stessa frequenza con cui la stazione base la interroga.</p>
+
+<h3 class="relative group">Il Punto Chiave
+    <div id="il-punto-chiave" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-punto-chiave" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;ottimizzazione della batteria con il maggiore impatto per le telecamere Arlo su uno stack self-hosted è: <strong>impostare l&rsquo;intervallo del beacon a 3600 secondi e mantenerlo lì.</strong> Il valore predefinito di 100 secondi nel codice originale di <code>arlo-cam-api</code> era stato ricavato per reverse engineering dal probe di <em>rilevamento del movimento</em> della vera stazione base, non dal probe di <em>gestione della batteria</em>. La vera stazione base usa due intervalli di probe diversi a seconda dello stato della telecamera, e quello dedicato al risparmio energetico è molto più lungo di 100 secondi.</p>
+
+<h2 class="relative group">Parte 2 — Dati Sniffati dalla Vera Stazione Base
+    <div id="parte-2--dati-sniffati-dalla-vera-stazione-base" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#parte-2--dati-sniffati-dalla-vera-stazione-base" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Prima di sostituire la stazione base, ho eseguito una packet capture sulla vera stazione base Arlo VMB4000 per capire cosa si dicono effettivamente le telecamere e la stazione base. Il riassunto: molto poco. Il protocollo wire Arlo è quasi silenzioso tra un evento di registrazione e l&rsquo;altro.</p>
+
+<h3 class="relative group">La Sequenza di Boot
+    <div id="la-sequenza-di-boot" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-sequenza-di-boot" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Quando una telecamera VMC4040P si accende e si connette al WiFi della stazione base, la sequenza completa dal boot al sleep è la seguente:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">WLAN autenticata
+</span></span><span class="line"><span class="cl">Lease DHCP acquisito (IP: 192.168.2.103, GW: 172.14.1.1)
+</span></span><span class="line"><span class="cl">TCP SYN → 172.14.1.1:4000  (telecamera → stazione base, canale di controllo registerSet)
+</span></span><span class="line"><span class="cl">Payload JSON di registrazione (comando registerSet)
+</span></span><span class="line"><span class="cl">Ack dalla stazione base
+</span></span><span class="line"><span class="cl">sm_enter_idle_state          → la telecamera entra in command-parse, poi idle
+</span></span><span class="line"><span class="cl">Shutdown JSON server         → la telecamera spegne il suo command listener
+</span></span><span class="line"><span class="cl">dtimskip disable
+</span></span><span class="line"><span class="cl">set PM2 mode                 → power-save WiFi
+</span></span><span class="line"><span class="cl">glacial_timer 3600           → timer deep sleep
+</span></span><span class="line"><span class="cl">enter sleep mode success     → la telecamera è ora in sleep</span></span></code></pre></div></div>
+<p>L&rsquo;intero ciclo, dal boot al deep sleep, dura circa 3–5 secondi. Il payload JSON di registrazione è un messaggio <code>registerSet</code> che include il numero di serie della telecamera, la versione del firmware e il SOC corrente della batteria.</p>
+<p>Ecco il pacchetto TCP SYN grezzo tratto dalla cattura, annotato:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">0000: a4 11 62 85 c8 1e  |  dst MAC (WiFi telecamera)
+</span></span><span class="line"><span class="cl">      94 18 65 69 c9 81  |  src MAC (stazione base, lato telecamera)
+</span></span><span class="line"><span class="cl">      08 00               |  EtherType IPv4
+</span></span><span class="line"><span class="cl">0010: 45 00 00 3c         |  header IPv4
+</span></span><span class="line"><span class="cl">      50 c5 40 00         |
+</span></span><span class="line"><span class="cl">      3e 06 7b d8         |
+</span></span><span class="line"><span class="cl">      ac 0e 01 01         |  IP sorgente: 172.14.1.1 (stazione base)
+</span></span><span class="line"><span class="cl">      c0 a8 02 67         |  IP destinazione: 192.168.2.103 (telecamera)
+</span></span><span class="line"><span class="cl">0020: c3 ea               |  porta sorgente: 50154 (stazione base)
+</span></span><span class="line"><span class="cl">      02 2a               |  porta destinazione: 554 (RTSP)
+</span></span><span class="line"><span class="cl">      fa b8 1a da         |  seq num
+</span></span><span class="line"><span class="cl">      00 00 00 00         |  ack num (SYN)
+</span></span><span class="line"><span class="cl">      a0 02               |  flags: SYN
+</span></span><span class="line"><span class="cl">      fa f0               |  window
+</span></span><span class="line"><span class="cl">      35 ec 00 00         |  checksum
+</span></span><span class="line"><span class="cl">      02 04 05 b4         |  MSS: 1460
+</span></span><span class="line"><span class="cl">      04 02 08 0a 6a 06  |  Timestamps
+</span></span><span class="line"><span class="cl">      61 56 00 00 00 00  |
+</span></span><span class="line"><span class="cl">      01 03 03 07         |  opzioni TCP</span></span></code></pre></div></div>
+<p>Nota bene la direzione: è la stazione base ad aprire la sessione RTSP verso la telecamera. La telecamera espone il proprio live stream sulla porta 554 (<code>/live</code>) e una seconda terminazione RTSP sulla porta 555 (<code>/live_sec</code>). La telecamera stessa apre solo il canale di controllo sulla porta 4000 (<code>registerSet</code>), quello mostrato nella sequenza di boot qui sopra.</p>
+
+<h3 class="relative group">Cosa Trasmette la Stazione Base (Quando Trasmette Qualcosa)
+    <div id="cosa-trasmette-la-stazione-base-quando-trasmette-qualcosa" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-trasmette-la-stazione-base-quando-trasmette-qualcosa" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Tra un evento di registrazione e l&rsquo;altro, la stazione base è di fatto silenziosa. L&rsquo;unica trasmissione periodica è il frame beacon 802.11. Un beacon standard della Arlo VMB4000:</p>
+<ul>
+<li><strong>Intervallo beacon:</strong> 31 TU (31 ms) — l&rsquo;intervallo serrato che il firmware della telecamera richiede per mantenere la sincronizzazione del deep sleep. Non è configurabile sull&rsquo;hardware Arlo.</li>
+<li><strong>Vendor IE (Information Element specifico del vendor):</strong> il beacon include un Information Element proprietario che elenca i numeri di serie delle telecamere associate. È il meccanismo con cui la stazione base comunica alle telecamere in sleep &ldquo;sono ancora qui e la vostra associazione è valida&rdquo; senza richiedere che le telecamere inviino acknowledgement.</li>
+<li><strong>Periodo DTIM:</strong> annunciato come DTIM 1 (ogni beacon porta un DTIM), che indica alle telecamere in sleep quando risvegliarsi per il traffico broadcast bufferizzato.</li>
+</ul>
+<p>Il vendor IE è documentato nei brevetti USA 11722963, 20240147057 e 12413852 — tutti assegnati a Netgear / Arlo Technologies. Il formato dell&rsquo;IE è:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">Element ID: 221 (Vendor Specific)
+</span></span><span class="line"><span class="cl">Length: variabile
+</span></span><span class="line"><span class="cl">  OUI: 00:0a:52 (Netgear)
+</span></span><span class="line"><span class="cl">  Type: 0x01 (informazioni stazione base Arlo)
+</span></span><span class="line"><span class="cl">  Data: [elenco_numeri_serie_telecamere]</span></span></code></pre></div></div>
+<p>I brevetti descrivono questo meccanismo come un &ldquo;indicatore di presenza della stazione&rdquo; che permette all&rsquo;AP di mantenere l&rsquo;associazione con le stazioni in sleep senza che queste debbano risvegliarsi e inviare un keepalive. È la caratteristica brevettata che rende le telecamere Arlo efficienti dal punto di vista energetico sulla vera stazione base — ed è completamente assente negli AP WiFi consumer.</p>
+
+<h3 class="relative group">Perché gli AP Consumer Uccidono le Batterie
+    <div id="perché-gli-ap-consumer-uccidono-le-batterie" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#perch%c3%a9-gli-ap-consumer-uccidono-le-batterie" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Un AP WiFi consumer (o l&rsquo;RBR760 <em>senza</em> la configurazione della Parte 3) gestisce le stazioni in sleep in modo molto diverso:</p>
+<ol>
+<li><strong>L&rsquo;AP invia un Null-Function Poll</strong> alla telecamera dopo il timeout di inattività (300s di default sull&rsquo;RBR760).</li>
+<li><strong>La telecamera è in deep sleep e non risponde.</strong></li>
+<li><strong>L&rsquo;AP la disassocia e deautentica.</strong></li>
+<li><strong>La telecamera si sveglia, non trova alcuna associazione ed esegue l&rsquo;intero ciclo dal boot al deep sleep</strong> — consumando circa 10 secondi di radio e CPU attive a ~350 mA invece dei ~3 µA che consumerebbe dormendo.</li>
+<li><strong>La telecamera ottiene un nuovo lease DHCP</strong> (ogni 30 minuti con il lease originale).</li>
+<li><strong>La telecamera si ri-registra</strong> presso <code>arlo-cam-api</code>.</li>
+</ol>
+<p>La vera stazione base non fa nulla di tutto ciò. Non disassocia mai una telecamera in sleep. Il vendor IE nel beacon dice alla telecamera &ldquo;la tua associazione è ancora valida, resta in sleep&rdquo;. La telecamera non deve mai svegliarsi per un probe di keepalive. L&rsquo;AP non deve mai interrogare la telecamera per verificare che sia viva.</p>
+<p>Il vendor IE brevettato non è replicabile con i tool standard <code>hostapd</code> o <code>cfg80211tool</code> sull&rsquo;RBR760 — non supportano l&rsquo;inserimento di IE vendor-specific arbitrari nei frame beacon. Possiamo però avvicinarci al comportamento con la giusta combinazione di parametri 802.11 standard, che è esattamente l&rsquo;argomento della Parte 3.</p>
+
+<h2 class="relative group">Parte 3 — Nuova Configurazione del Router Netgear per Replicare il Comportamento della Stazione Base
+    <div id="parte-3--nuova-configurazione-del-router-netgear-per-replicare-il-comportamento-della-stazione-base" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#parte-3--nuova-configurazione-del-router-netgear-per-replicare-il-comportamento-della-stazione-base" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>La stazione base Arlo standard fa alcune cose che mantengono le telecamere in sleep:</p>
+<ol>
+<li><strong>Intervallo beacon:</strong> 31 TU (31 ms) — beacon molto rapidi per tenere le telecamere strettamente sincronizzate.</li>
+<li><strong>Timeout di inattività:</strong> di fatto infinito — le telecamere non vengono mai disassociate. Lo replichiamo con <code>inact=65535</code> (dal Post 4).</li>
+<li><strong>Lease DHCP:</strong> sufficientemente lungo da evitare che la telecamera debba rinnovarlo durante il deep sleep. Usiamo 86400 secondi (24 ore).</li>
+<li><strong>Vendor IE:</strong> non replicabile con i tool standard.</li>
+</ol>
+<p>Ma replicare i parametri <em>esatti</em> del beacon della stazione base sull&rsquo;RBR760 non è affatto banale. L&rsquo;architettura Qualcomm QCA full-offload di questo router genera i frame beacon nel firmware, non in <code>hostapd</code>. Alcuni parametri che <code>hostapd_cli</code> dichiara di accettare vengono silenziosamente ignorati dall&rsquo;hardware. Ecco cosa ho scoperto mettendo uno sniffer WiFi sulle VAP guest reali.</p>
+
+<h3 class="relative group">La Scoperta sull&rsquo;Intervallo Beacon
+    <div id="la-scoperta-sullintervallo-beacon" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-scoperta-sullintervallo-beacon" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La vera stazione base Arlo VMB4000 usa un intervallo beacon di <strong>31 TU</strong> (31 ms). L&rsquo;ho catturato durante una sessione live di packet sniffing prima che la stazione base venisse dismessa. Quando ho provato a replicarlo sulle VAP guest dell&rsquo;RBR760, ogni tentativo è fallito:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Metodo</th>
+					<th>Comando</th>
+					<th>Risultato</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>hostapd_cli SET beacon_int 31</code></td>
+					<td>Restituisce OK</td>
+					<td>Beacon ancora a ~100 TU — ignorato dal firmware</td>
+			</tr>
+			<tr>
+					<td><code>cfg80211tool ath02 beacon_int</code></td>
+					<td>Comando non trovato</td>
+					<td>Non supportato su QCA full-offload</td>
+			</tr>
+			<tr>
+					<td><code>iwpriv ath02 set_beacon</code></td>
+					<td>Comando non trovato</td>
+					<td>Non supportato</td>
+			</tr>
+	</tbody>
+</table>
+<p>Il firmware Qualcomm QCA full-offload sull&rsquo;RBR760 genera i beacon in autonomia. <code>hostapd</code> invia la configurazione all&rsquo;avvio, ma poi è il firmware a gestire la generazione dei beacon in hardware. Cambiare l&rsquo;intervallo beacon a runtime tramite <code>hostapd_cli</code> restituisce un codice OK — il layer software lo accetta — ma il firmware non riceve mai l&rsquo;aggiornamento. La cattura live con Nexmon ha confermato gli intervalli beacon effettivamente trasmessi:</p>
+<table>
+	<thead>
+			<tr>
+					<th>VAP</th>
+					<th>BSSID</th>
+					<th>Intervallo beacon catturato</th>
+					<th>Impostato via hostapd_cli</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Guest 2.4 GHz (ath02)</td>
+					<td>RBR760</td>
+					<td>~102–104 TU</td>
+					<td>31 (ignorato)</td>
+			</tr>
+			<tr>
+					<td>Guest 2.4 GHz (satellite)</td>
+					<td>9e:18:65:69:c9:81</td>
+					<td>~100 TU</td>
+					<td>N/A</td>
+			</tr>
+			<tr>
+					<td>Main 2.4 GHz (ath01)</td>
+					<td>9e:18:65:6c:f6:38</td>
+					<td>~104 TU</td>
+					<td>Non modificato</td>
+			</tr>
+	</tbody>
+</table>
+<p>L&rsquo;intervallo beacon guest predefinito di ~100 TU è integrato nel firmware e non può essere abbassato fino ai 31 TU della stazione base Arlo. È una <strong>limitazione hardware</strong> del chipset Qualcomm QCA full-offload.</p>
+
+<h3 class="relative group">L&rsquo;Anomalia del Periodo DTIM
+    <div id="lanomalia-del-periodo-dtim" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lanomalia-del-periodo-dtim" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Il periodo DTIM (Delivery Traffic Indication Map) indica alle stazioni in sleep ogni quanto risvegliarsi per il traffico broadcast bufferizzato. DTIM=1 significa che ogni beacon porta un DTIM — le stazioni si risvegliano ogni ~100 ms. DTIM=3 significa un beacon ogni tre — le stazioni si risvegliano ogni ~300 ms.</p>
+<p>Ho provato <code>cfg80211tool ath02 dtim_period 33</code> — un valore alto che avrebbe permesso alle telecamere di dormire per 33 intervalli beacon (~3.3 secondi) tra un risveglio DTIM e l&rsquo;altro. I risultati sono stati contrastanti:</p>
+<table>
+	<thead>
+			<tr>
+					<th>VAP</th>
+					<th>BSSID</th>
+					<th>Risultato DTIM</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Guest 2.4 GHz (satellite)</td>
+					<td>9e:18:65:69:c9:81</td>
+					<td><strong>DTIM=33 confermato</strong></td>
+			</tr>
+			<tr>
+					<td>Guest 2.4 GHz (RBR760)</td>
+					<td>9e:18:65:6c:f6:38</td>
+					<td>DTIM=3 (non aggiornato)</td>
+			</tr>
+			<tr>
+					<td>Main 2.4 GHz (RBR760)</td>
+					<td>9e:18:65:6c:f5:1c</td>
+					<td>DTIM=3 (non aggiornato)</td>
+			</tr>
+	</tbody>
+</table>
+<p>La modifica del DTIM è stata accettata sulla VAP guest del satellite ma non sulle VAP del router stesso. Un&rsquo;altra manifestazione dell&rsquo;anomalia del QCA full-offload.</p>
+
+<h3 class="relative group">Cosa Funziona Davvero: <code>inact=65535</code> e Lease DHCP
+    <div id="cosa-funziona-davvero-inact65535-e-lease-dhcp" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-funziona-davvero-inact65535-e-lease-dhcp" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Dopo tutti gli esperimenti con intervallo beacon e DTIM, i parametri che funzionano restano quelli del Post 4:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">cfg80211tool ath02 inact <span class="m">65535</span>
+</span></span><span class="line"><span class="cl">cfg80211tool ath21 inact <span class="m">65535</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">cfg80211tool ath02 get_inact
+</span></span><span class="line"><span class="cl"><span class="c1"># inact = 65535</span>
+</span></span><span class="line"><span class="cl">cfg80211tool ath21 get_inact
+</span></span><span class="line"><span class="cl"><span class="c1"># inact = 65535</span></span></span></code></pre></div></div>
+<p>Questi parametri agiscono a livello firmware — la radio Qualcomm li accetta perché sono parametri cfg80211 standard (a differenza di <code>beacon_int</code>, che è gestito nello spazio di <code>hostapd</code>).</p>
+<p>Anche la correzione del lease DHCP guest del Post 4 (<code>option lease 86400</code>) è essenziale — senza di essa, le telecamere rinnovano il DHCP ogni 30 minuti.</p>
+
+<h3 class="relative group">La Verifica Notturna: Le Telecamere si Disconnettono a 100 TU
+    <div id="la-verifica-notturna-le-telecamere-si-disconnettono-a-100-tu" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-verifica-notturna-le-telecamere-si-disconnettono-a-100-tu" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La configurazione appena descritta è necessaria ma non sufficiente. Nella notte tra il 19 e il 20 agosto 2026, ho eseguito un test completo con l&rsquo;RBR760 come unico AP per le telecamere (la stazione base originale era spenta). Il risultato è stato una disconnessione completa:</p>
+<ul>
+<li><strong>Conteggio stazioni sulle VAP guest:</strong> <code>num_sta[0]=0</code> su entrambe le VAP guest — zero telecamere associate.</li>
+<li><strong>Lease DHCP guest:</strong> zero lease attivi sulla rete guest.</li>
+<li><strong>Registrazioni delle telecamere:</strong> zero eventi di registrazione nei log di <code>arlo-cam-api</code> durante la notte.</li>
+<li><strong>Dati batteria:</strong> statici o in cache dalle 22:22 — le telecamere hanno smesso di inviarli.</li>
+<li><strong>Ultimo BSSID noto:</strong> l&rsquo;API delle telecamere riportava <code>9E:18:65:6C:F6:38</code> (una VAP guest satellite) — le telecamere si sono connesse brevemente, poi si sono disconnesse senza più riassociarsi.</li>
+</ul>
+<p>La cattura live con Nexmon ha confermato la causa: l&rsquo;RBR760 trasmette beacon a ~100 TU nonostante <code>hostapd_cli SET beacon_int 31</code> restituisca OK. Le telecamere richiedono un intervallo beacon di 31 TU per mantenere la sincronizzazione del deep sleep con l&rsquo;AP. A 100 TU, la differenza di intervallo beacon fa perdere la sincronizzazione alle telecamere, che lasciano cadere l&rsquo;associazione. Il valore di 31 TU non è una semplice preferenza prestazionale — è un <strong>requisito hardware del firmware della telecamera</strong>.</p>
+<p>I dati di consumo della batteria della Parte 1 sono stati raccolti mentre le telecamere erano collegate a una vera stazione base Arlo VMB4000. La misurazione di circa 8 giorni / 0.52%/h deriva da quella configurazione. Sull&rsquo;RBR760, con i beacon di default a 100 TU, le telecamere non restano collegate abbastanza a lungo da consentire di misurare un consumo a regime.</p>
+
+<h3 class="relative group">Stato Verificato Dopo la Configurazione
+    <div id="stato-verificato-dopo-la-configurazione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#stato-verificato-dopo-la-configurazione" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Parametro</th>
+					<th>Comando</th>
+					<th>Atteso</th>
+					<th>Stato</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Timeout di inattività</td>
+					<td><code>cfg80211tool ath02 get_inact</code></td>
+					<td><code>inact = 65535</code></td>
+					<td>Confermato</td>
+			</tr>
+			<tr>
+					<td>Timeout di inattività (5 GHz guest)</td>
+					<td><code>cfg80211tool ath21 get_inact</code></td>
+					<td><code>inact = 65535</code></td>
+					<td>Confermato</td>
+			</tr>
+			<tr>
+					<td>Intervallo beacon</td>
+					<td>Cattura live Nexmon</td>
+					<td>~100 TU (default)</td>
+					<td>Confermato — non modificabile</td>
+			</tr>
+			<tr>
+					<td>Periodo DTIM</td>
+					<td>Frame beacon catturato</td>
+					<td>3 (router) / 33 (satellite)</td>
+					<td>Parzialmente modificabile</td>
+			</tr>
+			<tr>
+					<td>Lease DHCP guest</td>
+					<td><code>grep lease /tmp/dni_udhcpd_guest.conf</code></td>
+					<td><code>option lease 86400</code></td>
+					<td>Confermato</td>
+			</tr>
+			<tr>
+					<td>Associazione telecamere</td>
+					<td><code>num_sta[0]</code> sulle VAP guest</td>
+					<td>Zero</td>
+					<td><strong>Non collegate</strong></td>
+			</tr>
+			<tr>
+					<td>Registrazione telecamere</td>
+					<td><code>curl http://192.168.1.48:5000/device</code></td>
+					<td>Nessuna telecamera registrata</td>
+					<td><strong>Non registrate</strong></td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Realtà Misurata
+    <div id="realtà-misurata" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#realt%c3%a0-misurata" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Configurazione</th>
+					<th>Comportamento effettivo</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Vera stazione base Arlo VMB4000</td>
+					<td>Telecamere collegate. Consumo ~0.52%/h quando armate.</td>
+			</tr>
+			<tr>
+					<td>WiFi guest RBR760 (inact=65535, lease=86400)</td>
+					<td>Le telecamere si associano per un breve periodo, poi si disconnettono. Nessuna connettività stabile.</td>
+			</tr>
+			<tr>
+					<td>WiFi guest RBR760 (configurazione di default)</td>
+					<td>Stesso comportamento — l&rsquo;intervallo beacon resta 100 TU.</td>
+			</tr>
+	</tbody>
+</table>
+<p>Le correzioni di <code>inact</code> e del lease DHCP del Post 4 restano valide per qualsiasi AP che <em>sia in grado di</em> replicare l&rsquo;intervallo beacon di 31 TU, ma sull&rsquo;RBR760 in particolare la limitazione hardware le rende inefficaci — le telecamere non restano mai collegate abbastanza a lungo per trarne beneficio.</p>
+
+<h2 class="relative group">Cosa Resta
+    <div id="cosa-resta" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-resta" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;unico parametro non replicabile è l&rsquo;<strong>intervallo beacon di 31 TU</strong>. Tutto il resto — timeout di inattività, lease DHCP, periodo DTIM — è configurabile o irrilevante. Il chipset Qualcomm QCA full-offload sull&rsquo;RBR760 non può essere forzato a trasmettere beacon a 31 TU. L&rsquo;interfaccia <code>hostapd_cli</code> accetta il comando, ma il firmware lo ignora. Non è un bug software; è un limite architetturale dell&rsquo;hardware.</p>
+<p>In più, il <strong>vendor IE</strong> (brevetti USA 11722963, 20240147057, 12413852), che trasporta i numeri di serie delle telecamere nel beacon, non è ancora replicato. Questo IE dice alle telecamere in sleep &ldquo;la tua associazione è ancora valida, resta in sleep&rdquo; — senza di esso e senza il corrispondente intervallo beacon, le telecamere non hanno motivo di fidarsi di un AP fai-da-te.</p>
+
+<h2 class="relative group">Opzioni per Andare Avanti
+    <div id="opzioni-per-andare-avanti" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#opzioni-per-andare-avanti" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Confermata la limitazione hardware, ecco le opzioni realistiche:</p>
+<ol>
+<li>
+<p><strong>Usare la vera stazione base Arlo per il WiFi e instradare Ethernet verso il server.</strong> La stazione base Arlo gestisce il livello WiFi (beacon a 31 TU, vendor IE, mai disassocia) mentre il server <code>arlo-cam-api</code> gestisce il livello applicativo. Collegate la porta Ethernet della stazione base al vostro switch LAN e il server comunicherà con le telecamere attraverso il bridge di rete della stazione base. L&rsquo;autonomia della batteria torna ai valori delle specifiche originali.</p>
+</li>
+<li>
+<p><strong>Usare telecamere alimentate via USB.</strong> Se le telecamere hanno un&rsquo;alimentazione costante (cavo USB, pannello solare o cavo di ricarica Arlo), il limite sull&rsquo;intervallo beacon è irrilevante — la telecamera si riconnette a ogni risveglio e non c&rsquo;è una batteria da scaricare. Il WiFi guest dell&rsquo;RBR760 funziona perfettamente per streaming e registrazione quando la telecamera è alimentata.</p>
+</li>
+<li>
+<p><strong>Accettare il consumo della batteria usando il WiFi della stazione base originale.</strong> Se tenete le telecamere sul WiFi della stazione base Arlo ma usate <code>arlo-cam-api</code> su un server per il livello applicativo (senza abbonamento cloud), l&rsquo;autonomia è quella originale: 3–6 mesi disarmate / ~8 giorni armate. È il &ldquo;meglio di entrambi i mondi&rdquo;: nessuna dipendenza dal cloud, autonomia originale.</p>
+</li>
+<li>
+<p><strong>Accettare l&rsquo;instabilità di connessione sull&rsquo;RBR760.</strong> Le telecamere si riassociano periodicamente (ogni ~30 minuti quando si risvegliano per il glacial timer), quindi lo streaming on-demand funziona. Il compromesso è una latenza di ~3–5 minuti sugli eventi di movimento e letture della batteria inaffidabili.</p>
+</li>
+</ol>
+<p>Per il mio impianto di produzione ho scelto l&rsquo;opzione 1: la stazione base Arlo è nell&rsquo;armadio di rete, la sua Ethernet è collegata allo stesso switch del mio mini PC e <code>arlo-cam-api</code> comunica con le telecamere attraverso il bridge della stazione base. L&rsquo;RBR760 gestisce tutto il resto del WiFi di casa. Questo permette di avere lo stack self-hosted senza la penalizzazione della batteria.</p>
+<hr>
+<p><em>Questo è un quinto post bonus nella serie Arlo. Lo stack completo:</em></p>
+<ul>
+<li><em><a href="https://blog.mornati.net/it/sostituire-la-stazione-base-arlo-con-un-router-netgear-orbi/" >Post 1</a> — livello di rete: sostituzione del gateway, DHCP, DNAT</em></li>
+<li><em><a href="https://blog.mornati.net/it/auto-ospitare-arlo-cam-api-correzioni-e-miglioramenti/" >Post 2</a> — livello applicativo: self-hosting di arlo-cam-api</em></li>
+<li><em><a href="https://blog.mornati.net/it/integrare-arlo-auto-ospitato-con-home-assistant/" >Post 3</a> — livello di automazione: integrazione con Home Assistant</em></li>
+<li><em><a href="https://blog.mornati.net/it/correggere-la-durata-della-batteria-delle-telecamere-arlo-a-livello-wifi/" >Post 4</a> — livello WiFi: timeout di inattività e lease DHCP</em></li>
+<li><em>Questo post — misurazioni del consumo della batteria, dati sniffati dalla stazione base e limitazione dell&rsquo;intervallo beacon</em></li>
+</ul>
+<p><em>Il repository di accompagnamento su <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a> contiene tutti i file di configurazione citati nella serie.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/it/analisi-approfondita-della-stazione-base-arlo/cover.jpg"/></item><item><title>Correggere la durata della batteria delle telecamere Arlo a livello WiFi</title><link>https://blog.mornati.net/it/correggere-la-durata-della-batteria-delle-telecamere-arlo-a-livello-wifi/</link><pubDate>Wed, 19 Aug 2026 13:00:00 +0000</pubDate><guid>https://blog.mornati.net/it/correggere-la-durata-della-batteria-delle-telecamere-arlo-a-livello-wifi/</guid><description/><content:encoded><![CDATA[<p>Dopo la fusione dei tre post di questa serie, ho continuato a monitorare i livelli di batteria delle telecamere. Il Post 1 mi aveva detto che l&rsquo;hardware WiFi era la seconda causa più probabile di consumo. I Post 2 e 3 mi avevano mostrato come il beacon e la politica di armamento delle telecamere interagiscono. Ma le telecamere continuavano a ri-associarsi alla rete ospite circa ogni trenta minuti, e la batteria continuava a scendere anche su telecamere armate in viste senza movimento. La causa restante non era affatto nel livello applicativo — era nel livello WiFi stesso.</p>
+<blockquote><p><strong>Aggiornamento (20 agosto 2026).</strong> Le correzioni <code>inact=65535</code> e lease DHCP=86400 in questo post sono corrette e agiscono a livello firmware. Tuttavia, test successivi nel post bonus di approfondimento hanno rivelato che il chipset QCA full-offload dell&rsquo;RBR760 non può replicare l&rsquo;intervallo beacon di 31 TU della stazione base Arlo — un requisito fondamentale per la sincronizzazione in deep sleep delle telecamere. Le telecamere si disconnettono ripetutamente con l&rsquo;intervallo beacon predefinito di 100 TU, rendendo le correzioni di timeout e lease insufficienti da sole. L&rsquo;indagine completa è nel <a href="https://blog.mornati.net/it/analisi-approfondita-della-stazione-base-arlo/" >post bonus di approfondimento</a>.</p>
+</blockquote><p>Questo post è il quarto della serie e chiude il cerchio. È breve, chirurgico, e interamente dedicato al Netgear Orbi RBR760 e alla sua pila WiFi ospite proprietaria. Due valori, due file di configurazione, un reload — e una regressione che dovete conoscere prima di eseguire il reload.</p>
+<blockquote><p>Tutti i valori di questo post sono presi da un RBR760 in produzione con firmware V6.3.8.5 (Chaos Calmer, rtm-6.3.8.5+r49254). Gli indirizzi IP reali, i MAC WiFi, i numeri di serie delle telecamere e la passphrase WPA sono stati rimossi; il SSID pubblicato è <code>ARLO_VMB_XXXXXXXXXX</code> e la LAN pubblicata è <code>192.168.1.x</code>.</p>
+</blockquote>
+<h2 class="relative group">TL;DR
+    <div id="tldr" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#tldr" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Due modifiche, entrambe solo per il WiFi ospite, entrambe persistenti:</p>
+<ol>
+<li><strong>Timeout di inattività del WiFi ospite</strong> portato dal valore predefinito del firmware di <code>300</code> secondi al massimo accettato di <code>65535</code> secondi (circa 18,2 ore) su entrambe le VAP ospiti (<code>Guest2</code> su <code>ath02</code> 2,4 GHz e <code>Guest5</code> su <code>ath21</code> 5 GHz-basso).</li>
+<li><strong>Lease DHCP ospite</strong> portato dal valore originale di <code>1800</code> secondi (30 minuti) a <code>86400</code> secondi (24 ore) in <code>/etc/rc.d/S99arlo</code> e nella configurazione live di <code>dni_guest_udhcpd</code>.</li>
+</ol>
+<p>Dopo la modifica, le telecamere dormono tutta la notte invece di far ruotare la tabella di associazione WiFi ogni trenta minuti. Il WiFi principale non è toccato. Lo script è riavviabile — <code>/etc/rc.d/S99arlo restart</code> avvia un&rsquo;istanza pulita del demone DHCP.</p>
+
+<h2 class="relative group">La Scoperta
+    <div id="la-scoperta" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-scoperta" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Alla fine del Post 3 avevo una stack funzionante e un dashboard operativo. Le telecamere erano raggiungibili, il WiFi era stabile, il beacon le manteneva attaccate. Allora perché la batteria continuava a scendere?</p>
+<p>Ho iniziato a raccogliere i contatori di registrazione delle telecamere da <code>arlo-cam-api</code>. Lo schema era inequivocabile:</p>
+<blockquote><p><code>[beacon] Probing XXXXXXXXXXXX</code> &hellip; <code>[register] XXXXXXXXXXXX registered, BAT=42%</code> &hellip; <code>[beacon] Probing XXXXXXXXXXXX</code> &hellip; <code>[register] XXXXXXXXXXXX registered, BAT=42%</code></p>
+</blockquote><p>Le stesse telecamere si re-registravano ancora e ancora. Non perché il beacon fallisse — il beacon faceva esattamente ciò che gli avevo detto di fare — ma perché le telecamere <em>non erano la stessa istanza</em> ogni volta. Si ri-associavano all&rsquo;AP, ottenevano un nuovo lease DHCP, e si re-registravano da zero. Circa ogni trenta minuti.</p>
+<p>Mentre tutto questo accadeva, una telecamera era connessa senza interruzioni da oltre trenta ore. Quello era l&rsquo;indizio. La differenza non stava nella telecamera, né nel firmware, né nel livello applicativo. Stava nella rete WiFi a cui la telecamera era collegata.</p>
+<p>Un controllo rapido sulle VAP ospiti:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">cfg80211tool ath02 get_inact
+</span></span><span class="line"><span class="cl">inact = 300</span></span></code></pre></div></div>
+<p>Trecento secondi. Cinque minuti. La vera Arlo base station, al contrario, non dissocia mai una telecamera in standby — le mantiene in 802.11 power-save con il handshake DTIM/PS-Poll e una IE proprietaria nei frame beacon che elenca le telecamere associate. L&rsquo;hardware lato telecamera è progettato per fare affidamento su quella connessione. Quando il timeout di inattività del gateway scatta, l&rsquo;AP invia un null-function poll; la telecamera addormentata non risponde (la sua radio è spenta); l&rsquo;AP la dissocia e la de-autentica. La telecamera si sveglia più tardi, non trova nessuna associazione, e rifà l&rsquo;intero ciclo register-DHCP-reregister.</p>
+<p>La vera Arlo base station è un punto di accesso 2,4 GHz proprietario che non dissocia mai le telecamere in standby. La sua gestione del power-save, le IE beacon e la politica di dissociazione sono documentate nei brevetti US11722963, US20240147057 e US12413852. Il progetto di reverse-engineering comunitario <code>arlo-open-base-station</code> documenta lo stesso comportamento in <code>WIFI-HARDWARE.md</code>: gli AP USB economici perdono i client ogni ~30 minuti; il TP-Link Omada EAP225 permette standbys di 2–5 ore. La conclusione è la stessa: il problema è il livello WiFi che molla i client in standby, non il protocollo Arlo.</p>
+<p>L&rsquo;analisi della batteria del Post 1 l&rsquo;aveva identificata come la seconda causa di consumo. Questo post è la correzione.</p>
+
+<h2 class="relative group">Correzione A — Timeout di Inattività
+    <div id="correzione-a--timeout-di-inattività" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#correzione-a--timeout-di-inattivit%c3%a0" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il WiFi ospite ha due interfacce, una per banda radio:</p>
+<ul>
+<li><code>ath02</code> sulla radio <code>wifi0</code> (2,4 GHz), legata alla sezione UCI <code>wireless.Guest2</code></li>
+<li><code>ath21</code> sulla radio <code>wifi2</code> (5 GHz-basso), legata alla sezione UCI <code>wireless.Guest5</code></li>
+</ul>
+<p>Il timeout di inattività è l&rsquo;opzione <code>inact</code> su ciascuna rete WiFi ospite. Il valore predefinito è <code>300</code> secondi. Il firmware accetta un valore a 16 bit, quindi il massimo è <code>65535</code> secondi (~18,2 ore). L&rsquo;obiettivo è replicare la politica di fatto della Arlo base station « non dissocia mai una telecamera in standby ». Una telecamera che lascia davvero la rete si de-autentica da sola — l&rsquo;AP smette semplicemente di essere la parte che inizia la dissociazione.</p>
+<p>Applicatelo via UCI e fate il commit:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">uci set wireless.Guest2.inact=&#39;65535&#39;
+</span></span><span class="line"><span class="cl">uci set wireless.Guest5.inact=&#39;65535&#39;
+</span></span><span class="line"><span class="cl">uci commit wireless</span></span></code></pre></div></div>
+<p>È persistente attraverso i reboot. Lo script del vendor interessato, <code>/lib/wifi/qcawificfg80211.sh</code> (intorno alla linea 4069), passa nativamente il valore <code>inact</code> a <code>cfg80211tool</code> ad ogni restart del WiFi, quindi non serve alcuna patch dello script.</p>
+<p>Applicatelo anche a caldo sulle interfacce in esecuzione, così la modifica ha effetto immediato senza un <code>wifi reload</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">cfg80211tool ath02 inact 65535
+</span></span><span class="line"><span class="cl">cfg80211tool ath21 inact 65535</span></span></code></pre></div></div>
+<p>Verificate:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">cfg80211tool ath02 get_inact
+</span></span><span class="line"><span class="cl">inact = 65535
+</span></span><span class="line"><span class="cl">cfg80211tool ath21 get_inact
+</span></span><span class="line"><span class="cl">inact = 65535
+</span></span><span class="line"><span class="cl">uci get wireless.Guest2.inact
+</span></span><span class="line"><span class="cl">65535
+</span></span><span class="line"><span class="cl">uci get wireless.Guest5.inact
+</span></span><span class="line"><span class="cl">65535</span></span></code></pre></div></div>
+<p>Non c&rsquo;è letteralmente « mai » — il campo a 16 bit è limitato a ~18,2 ore — ma in pratica una telecamera che si sveglia per qualsiasi motivo (evento PIR, probe beacon, pulsante sync, ciclo firmware) si ri-assocerà ben prima che questo timer scatti.</p>
+
+<h2 class="relative group">Correzione B — Lease DHCP Ospite
+    <div id="correzione-b--lease-dhcp-ospite" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#correzione-b--lease-dhcp-ospite" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il demone DHCP ospite è il <code>dni_guest_udhcpd</code> proprietario (non <code>dnsmasq</code>). La configurazione è un heredoc scritto da <code>/etc/rc.d/S99arlo</code> in <code>/tmp/dni_udhcpd_guest.conf</code>. Il lease originale era di <code>1800</code> secondi (30 minuti). Un lease di 30 minuti è ragionevole per una rete ospite di un bar, ma è troppo corto per un dispositivo IoT in standby — ogni rinnovo del lease rischia una breve dissociazione che, combinata con il timeout di inattività, innesca l&rsquo;intero ciclo di re-registrazione.</p>
+<p>La correzione è un solo numero in due file. In <code>/etc/rc.d/S99arlo</code> (lo script init persistente), cambiate:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">option lease 1800</span></span></code></pre></div></div>
+<p>in:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">option lease 86400</span></span></code></pre></div></div>
+<p>Nella config live <code>/tmp/dni_udhcpd_guest.conf</code>, fate lo stesso cambiamento. Poi riavviate il demone:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">/etc/rc.d/S99arlo restart</span></span></code></pre></div></div>
+<p>Lo script esegue un <code>killall -9 dni_guest_udhcpd</code> (o il percorso <code>stop()</code>) e avvia un&rsquo;istanza fresca. Verificate:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">ps w | grep dni_guest_udhcpd | grep -v grep
+</span></span><span class="line"><span class="cl">&lt;single pid&gt; /sbin/dni_guest_udhcpd /tmp/dni_udhcpd_guest.conf</span></span></code></pre></div></div>
+<p>Il demone DHCP della LAN principale (<code>dni_udhcpd</code> che serve <code>192.168.1.x</code>) è un processo separato e non viene toccato. Il cambio di lease è riservato all&rsquo;ospite.</p>
+<blockquote><p>Una nota sul demone DHCP del vendor: il RBR760 fornisce un servizio DHCP ospite nativo (<code>/etc/init.d/guest_dhcpd.init</code>) che usa <code>procd</code> per riavviare automaticamente <code>dni_guest_udhcpd</code>. Se lo lasciate girare, finite con due istanze dello stesso demone, che è un vero problema. La correzione nello script S99 del Post 1 (<code>/etc/rc.d/S99arlo</code>) gestisce già questo eliminando l&rsquo;istanza gestita da procd. Se state applicando questa correzione a un router nuovo, seguite prima il Passo 5 del Post 1; lo script S99 che vi si trova è il fondamento su cui questo post si basa.</p>
+</blockquote>
+<h2 class="relative group">Verifica
+    <div id="verifica" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#verifica" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Dopo aver applicato entrambe le correzioni, lo stato live deve corrispondere a:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Controllo</th>
+					<th>Comando</th>
+					<th>Atteso</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Inattività <code>ath02</code></td>
+					<td><code>cfg80211tool ath02 get_inact</code></td>
+					<td><code>inact = 65535</code></td>
+			</tr>
+			<tr>
+					<td>Inattività <code>ath21</code></td>
+					<td><code>cfg80211tool ath21 get_inact</code></td>
+					<td><code>inact = 65535</code></td>
+			</tr>
+			<tr>
+					<td>Valore UCI <code>Guest2</code></td>
+					<td><code>uci get wireless.Guest2.inact</code></td>
+					<td><code>65535</code></td>
+			</tr>
+			<tr>
+					<td>Valore UCI <code>Guest5</code></td>
+					<td><code>uci get wireless.Guest5.inact</code></td>
+					<td><code>65535</code></td>
+			</tr>
+			<tr>
+					<td>Lease DHCP ospite</td>
+					<td><code>grep lease /tmp/dni_udhcpd_guest.conf</code></td>
+					<td><code>option lease 86400</code></td>
+			</tr>
+			<tr>
+					<td>Processo DHCP ospite</td>
+					<td>`ps w</td>
+					<td>grep dni_guest_udhcpd</td>
+			</tr>
+			<tr>
+					<td>WiFi principale</td>
+					<td><code>iwinfo ath01 info</code> (oppure <code>ath2</code>)</td>
+					<td>SSID di casa up, stazioni attaccate</td>
+			</tr>
+			<tr>
+					<td>Ospite 2,4</td>
+					<td><code>iwinfo ath02 info</code></td>
+					<td><code>ARLO_VMB_XXXXXXXXXX</code> up</td>
+			</tr>
+			<tr>
+					<td>Ospite 5-basso</td>
+					<td><code>iwinfo ath21 info</code></td>
+					<td><code>ARLO_VMB_XXXXXXXXXX</code> up</td>
+			</tr>
+			<tr>
+					<td>Registrazione telecamera</td>
+					<td><code>curl http://192.168.1.48:5000/refresh</code> (oppure HA)</td>
+					<td>4 telecamere, senza churn</td>
+			</tr>
+	</tbody>
+</table>
+<p>Una telecamera che ha dormito profondamente per ore non risponde a un ping ICMP — è atteso, non è un problema. Il proxy per « ancora associata » è la presenza della telecamera nella lista station di <code>hostapd</code>, e l&rsquo;assenza di churn di registrazione nel log di <code>S99arlo</code>.</p>
+
+<h2 class="relative group">Cosa Può Andare Male — La Race Condition wifi2 del Mesh
+    <div id="cosa-può-andare-male--la-race-condition-wifi2-del-mesh" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-pu%c3%b2-andare-male--la-race-condition-wifi2-del-mesh" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>La correzione sopra richiede un <code>wifi reload</code> per spingere il commit UCI nella pila wireless in esecuzione — a meno che non impostiate anche i valori a caldo via <code>cfg80211tool</code>, cosa che abbiamo fatto. Se innescate comunque un <code>wifi reload</code>, o qualsiasi ciclo <code>wifi up</code> / <code>wifi down</code>, potreste incappare in una regressione che mette la rete mesh in uno stato piantato.</p>
+
+<h3 class="relative group">Sintomo
+    <div id="sintomo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#sintomo" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Dopo <code>wifi reload</code>, <code>wifi restart</code>, o qualsiasi altro restart wireless pilotato da UCI:</p>
+<ul>
+<li>L&rsquo;interfaccia web Orbi mostra entrambi i satellite come <strong>disconnessi</strong>.</li>
+<li><code>ping 192.168.1.82</code> e <code>ping 192.168.1.101</code> (gli IP dei satellite) spesso continuano a rispondere.</li>
+<li>Il <code>hostapd</code> del router principale dichiara i satellite come associati sulla radio backhaul.</li>
+<li><code>iwconfig ath2</code> e <code>iwconfig ath21</code> possono mostrare <code>ESSID:&quot;&quot;</code> (SSID vuoto) e <code>Encryption: off</code>.</li>
+</ul>
+<p>Le radio wireless sono fisicamente ok. Il piano di controllo mesh è semplicemente cieco.</p>
+
+<h3 class="relative group">Causa Principale
+    <div id="causa-principale" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#causa-principale" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Il RBR760 esegue un demone mesh chiamato <code>hyd</code> in due istanze:</p>
+<ul>
+<li><code>hyd -d -C /tmp/hyd-lan.conf -P 7777 -cfg80211</code> — demone mesh lato LAN, che fa bridging di <code>br-lan</code> sopra le VLAN backhaul (<code>ath0.4094</code>, <code>ath1.4094</code>).</li>
+<li><code>hyd -d -C /tmp/hyd-guest.conf -P 8888 -cfg80211</code> — demone mesh lato ospite.</li>
+</ul>
+<p>Quando <code>wifi2</code> torna su dopo il reload, le VAP su <code>ath2</code> (principale 5 GHz-basso) e <code>ath21</code> (ospite 5 GHz-basso) si inizializzano con SSID vuoti se la re-init della radio si è bloccata. L&rsquo;<code>hyd</code> LAN cerca quindi di leggere l&rsquo;SSID da <code>ath2</code>, fallisce con:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">HYDR wlanif ERR: wlanifBSteerControlCmnStoreSSID: invalid ESSID length 0, ifName: ath2
+</span></span><span class="line"><span class="cl">Failed to initialize wlanif/wlb/modules</span></span></code></pre></div></div>
+<p>…ed esce. Senza il demone mesh LAN, il router non può tracciare lo stato mesh dei satellite, quindi l&rsquo;interfaccia web li mostra come disconnessi anche se il link backhaul è su.</p>
+
+<h3 class="relative group">Diagnostica
+    <div id="diagnostica" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#diagnostica" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Eseguite questi comandi per confermare la regressione:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">iwconfig ath2
+</span></span><span class="line"><span class="cl"># Se ESSID:&#34;&#34; → la race wifi2 si è attivata
+</span></span><span class="line"><span class="cl">iwconfig ath21
+</span></span><span class="line"><span class="cl"># Se ESSID:&#34;&#34; → la race wifi2 copre anche la VAP ospite 5-basso
+</span></span><span class="line"><span class="cl">ps w | grep &#39;hyd &#39;
+</span></span><span class="line"><span class="cl"># Aspettatevi DUE processi hyd: 7777 LAN + 8888 ospite. Se ce n&#39;è solo uno (o nessuno), è la regressione.
+</span></span><span class="line"><span class="cl">hostapd_cli -i ath1 -p /var/run/hostapd-wifi1 list_sta
+</span></span><span class="line"><span class="cl"># Deve mostrare i satellite come associati sul backhaul
+</span></span><span class="line"><span class="cl">ping -c 2 192.168.1.82
+</span></span><span class="line"><span class="cl">ping -c 2 192.168.1.101
+</span></span><span class="line"><span class="cl"># Entrambi devono rispondere</span></span></code></pre></div></div>
+
+<h3 class="relative group">Recupero
+    <div id="recupero" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#recupero" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La correzione è una re-init pulita di <code>wifi2</code> e un restart di <code>hyd</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">wifi down wifi2
+</span></span><span class="line"><span class="cl">wifi up wifi2
+</span></span><span class="line"><span class="cl"># Aspettare ~10–30 s che le VAP tornino su con i loro SSID UCI
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"># Verificare che gli SSID non siano più vuoti
+</span></span><span class="line"><span class="cl">iwconfig ath2 | grep ESSID
+</span></span><span class="line"><span class="cl">iwconfig ath21 | grep ESSID
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"># Riavviare il demone mesh
+</span></span><span class="line"><span class="cl">/etc/init.d/hyd restart
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"># Verificare che entrambe le istanze hyd siano in esecuzione
+</span></span><span class="line"><span class="cl">ps w | grep &#39;hyd &#39;</span></span></code></pre></div></div>
+<p>Dopo questo, i satellite ricompaiono nell&rsquo;interfaccia web come connessi entro un minuto o due. La correzione della batteria è intatta — il valore <code>inact</code> su <code>Guest2</code> e <code>Guest5</code> è preservato attraverso il <code>wifi up wifi2</code> perché UCI è la fonte di verità e <code>qcawificfg80211.sh</code> lo riapplica.</p>
+
+<h3 class="relative group">Avvertenza di Interazione
+    <div id="avvertenza-di-interazione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#avvertenza-di-interazione" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Le modifiche al WiFi ospite si trovano su <code>ath02</code> (su <code>wifi0</code>) e <code>ath21</code> (su <code>wifi2</code>). Il <code>wifi reload</code> che applica un <code>commit wireless</code> UCI può attivare la race <code>wifi2</code> anche se la modifica stessa riguardava <code>wifi0</code>. Verificate sempre dopo qualsiasi cambio di configurazione wireless:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">ps w | grep &#39;hyd &#39;           # aspettatevi DUE istanze hyd
+</span></span><span class="line"><span class="cl">iwconfig ath2 | grep ESSID   # aspettatevi un SSID reale
+</span></span><span class="line"><span class="cl">iwconfig ath21 | grep ESSID  # aspettatevi un SSID reale</span></span></code></pre></div></div>
+<p>Se uno qualsiasi di questi è sbagliato, eseguite la sequenza di recupero sopra.</p>
+
+<h2 class="relative group">Rollback
+    <div id="rollback" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#rollback" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Entrambe le correzioni sono reversibili.</p>
+<p><strong>Timeout di inattività:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">uci delete wireless.Guest2.inact
+</span></span><span class="line"><span class="cl">uci delete wireless.Guest5.inact
+</span></span><span class="line"><span class="cl">uci commit wireless
+</span></span><span class="line"><span class="cl">cfg80211tool ath02 inact 300
+</span></span><span class="line"><span class="cl">cfg80211tool ath21 inact 300</span></span></code></pre></div></div>
+<p><strong>Lease DHCP:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">sed -i &#39;s/option lease 86400/option lease 1800/&#39; /etc/rc.d/S99arlo
+</span></span><span class="line"><span class="cl">sed -i &#39;s/option lease 86400/option lease 1800/&#39; /tmp/dni_udhcpd_guest.conf
+</span></span><span class="line"><span class="cl">/etc/rc.d/S99arlo restart</span></span></code></pre></div></div>
+<p><strong>Avvertenze:</strong></p>
+<ul>
+<li><strong>Non eseguite mai <code>passwd</code> su un router Netgear Orbi.</strong> Riscrive <code>/etc/passwd</code> in un modo che rompe l&rsquo;accesso telnet. Se dovete cambiare la password admin, fatelo tramite l&rsquo;interfaccia web.</li>
+<li><strong>Non impostate mai <code>skip_inactivity_poll=1</code>.</strong> Sembra utile, ma rende le stazioni inattive <em>più</em> probabilmente disconnesse, non meno. Il parametro giusto è <code>inact</code>.</li>
+<li><strong>Il valore <code>inact</code> è a 16 bit.</strong> È impossibile impostare letteralmente « mai ». Il massimo è <code>65535</code> (~18,2 ore). In pratica, una telecamera che si sveglia per qualsiasi motivo si ri-assocerà ben prima che questo timer scatti.</li>
+</ul>
+
+<h2 class="relative group">Limitazioni Note
+    <div id="limitazioni-note" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#limitazioni-note" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p><strong>Le VAP ospite dei satellite non sono verificabili direttamente.</strong> I satellite RBS760 (a <code>192.168.1.82</code>, <code>192.168.1.101</code>, e altri) non espongono un servizio telnet su TCP/23. L&rsquo;impostazione UCI vive sul router; i satellite ricevono la configurazione tramite la sync di config Orbi (<code>common_update_uci</code> / <code>wsplcd</code>) sopra la VLAN backhaul ospite <code>4094</code>. Se le telecamere satellite (JARDIN1, JARDIN2, PORTAIL in questo deployment) continuano a scaricarsi dopo la correzione sul router principale, la causa più probabile è che le VAP ospite dei satellite non hanno recuperato il valore <code>inact</code>. Verificatelo nell&rsquo;interfaccia web Orbi, avvicinando fisicamente le telecamere al router principale, o sostituendo il satellite con un AP dedicato (la raccomandazione della community è un TP-Link Omada EAP225).</p>
+<p><strong><code>arlo-cam-api</code> è la fonte di verità dell&rsquo;inventario delle telecamere.</strong> L&rsquo;endpoint <code>/device</code> restituisce il mapping live serial→IP. Il dizionario <code>known_devices</code> del router è popolato da queste registrazioni.</p>
+<p><strong><code>inact</code> non sostituisce <code>BeaconIntervalSeconds</code>.</strong> I due settaggi sono indipendenti. <code>inact</code> controlla il timer di dissociazione lato AP; <code>BeaconIntervalSeconds</code> (in <code>arlo-cam-api</code>) controlla il keepalive applicativo. Entrambi sono necessari per una flotta a basso consumo; nessuno dei due sostituisce l&rsquo;altro. Vedere i Post 2 e 3 per il lato applicativo.</p>
+
+<h2 class="relative group">Piano di Monitoraggio
+    <div id="piano-di-monitoraggio" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#piano-di-monitoraggio" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Dopo la correzione, il proxy per « funziona ancora » è l&rsquo;assenza di churn di re-registrazione. Monitorate:</p>
+<ul>
+<li><strong>Intervalli di registrazione delle telecamere.</strong> Il log di <code>S99arlo</code> deve mostrare un singolo evento <code>[register]</code> per telecamera alla prima connessione, poi niente per ore. Se vedete lo stesso <code>XXXXXXXXXXXX</code> re-registrarsi ogni 30 minuti, la regressione è tornata.</li>
+<li><strong>% di batteria su più giorni.</strong> Una telecamera che perdeva ~3%/h prima della correzione ora dovrebbe mantenere la carica per giorni. La telecamera JARDIN1 nel deployment dietro a questo post è passata dal 42% → 1% in una notte a una linea piatta nelle 48 ore successive.</li>
+<li><strong><code>inact</code> dopo un reboot.</strong> Dopo <code>reboot</code>, verificate che <code>cfg80211tool ath02 get_inact</code> restituisca <code>65535</code>. Il settaggio è in UCI, quindi dovrebbe persistere, ma verificarlo è poco costoso.</li>
+<li><strong><code>inact</code> dopo un <code>wifi reload</code>.</strong> Come sopra — lo script <code>qcawificfg80211.sh</code> lo riapplica, ma una regressione è più facile da individuare che da correggere.</li>
+<li><strong>Telecamere satellite.</strong> Se JARDIN1, JARDIN2 o PORTAIL continuano a scaricarsi, la VAP ospite del satellite potrebbe non aver ricevuto il nuovo valore <code>inact</code>. Controllate nell&rsquo;interfaccia web Orbi, sotto Attached Devices, le impostazioni AP della VAP ospite del satellite.</li>
+</ul>
+
+<h3 class="relative group">Proteggete la Vostra Configurazione: Disattivate gli Aggiornamenti Automatici
+    <div id="proteggete-la-vostra-configurazione-disattivate-gli-aggiornamenti-automatici" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#proteggete-la-vostra-configurazione-disattivate-gli-aggiornamenti-automatici" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Un aggiornamento del firmware Netgear Orbi cancella il servizio telnet e tutte le personalizzazioni che avete fatto. Il modo raccomandato dalla community per proteggere la vostra configurazione è disattivare l&rsquo;auto-updater:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">nvram set orbi_auto_upgrade=0
+</span></span><span class="line"><span class="cl">nvram set auto_check_for_upgrade=0
+</span></span><span class="line"><span class="cl">nvram set auto_update=0
+</span></span><span class="line"><span class="cl">nvram commit</span></span></code></pre></div></div>
+<p>Questa è la singola modifica più rilevante che possiate fare per proteggere il lavoro di questa serie. Se non lo fate, un push firmware di Netgear alle 3 di mattina trasformerà silenziosamente il vostro RBR760 in un router consumer stock e dovrete ricominciare da capo la danza dell&rsquo;abilitazione telnet.</p>
+
+<h2 class="relative group">Cosa Viene Dopo
+    <div id="cosa-viene-dopo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-viene-dopo" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Questo post chiude la serie in quattro parti. La stack completa è ora:</p>
+<ul>
+<li><strong>Post 1</strong> — livello di rete: sostituzione del gateway, DHCP, DNAT, S99arlo, telnet.</li>
+<li><strong>Post 2</strong> — livello applicativo: self-hosting di arlo-cam-api, le tre PR upstream, le patch di produzione.</li>
+<li><strong>Post 3</strong> — livello automazione: integrazione Home Assistant, sensori REST, la macchina di wake, i valori misurati di consumo.</li>
+<li><strong>Post 4</strong> (questo post) — livello WiFi: timeout di inattività e lease DHCP.</li>
+</ul>
+<p>Per il lato rete, vedi il <a href="https://blog.mornati.net/it/sostituire-la-stazione-base-arlo-con-un-router-netgear-orbi/" >Post 1 di questa serie</a>. Il livello applicativo è coperto nel <a href="https://blog.mornati.net/it/auto-ospitare-arlo-cam-api-correzioni-e-miglioramenti/" >Post 2</a> (arlo-cam-api, le tre PR upstream). Il lato automazione è coperto nel <a href="https://blog.mornati.net/it/integrare-arlo-auto-ospitato-con-home-assistant/" >Post 3</a> (integrazione Home Assistant, sensori REST, macchina di wake).</p>
+<p>Il repository companion su <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a> contiene tutti i file di configurazione menzionati nella serie.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/it/correggere-la-durata-della-batteria-delle-telecamere-arlo-a-livello-wifi/cover.jpg"/></item><item><title>Sostituire la Stazione Base Arlo con un Router Netgear Orbi</title><link>https://blog.mornati.net/it/sostituire-la-stazione-base-arlo-con-un-router-netgear-orbi/</link><pubDate>Tue, 18 Aug 2026 10:00:00 +0000</pubDate><guid>https://blog.mornati.net/it/sostituire-la-stazione-base-arlo-con-un-router-netgear-orbi/</guid><description/><content:encoded><![CDATA[<p>Nel 2020, quando mi sono trasferito nella casa attuale, ho acquistato un sistema di sicurezza Arlo: una stazione base singola e tre telecamere Pro 4 sparse nel giardino. La casa è piuttosto grande e con una sola stazione base non è facile mantenere tutte le telecamere perfettamente funzionanti. Ogni tanto una telecamera a caso perdeva la connessione, e la più lontana sembrava scaricare la batteria molto più velocemente delle altre — spendeva troppa energia lottando con il segnale WiFi debole proveniente dalla stazione nello studio al piano di sopra. Così ho deciso di provare il mesh Netgear Orbi che già possedevo, un router e due satelliti, per migliorare la copertura WiFi delle telecamere. Vi suona familiare?</p>
+<p>Questo articolo è il primo di una serie di tre in cui documento cosa ho fatto al riguardo. Coprirò qui solo il <strong>livello di rete</strong>: come fare in modo che un Netgear Orbi RBR760 (il router mesh che già possedevo) si spacci per la stazione base Arlo abbastanza bene da permettere alle telecamere di connettersi, registrarsi e fare streaming — senza il cloud Arlo e senza il dubbio adattatore WiFi USB che il resto di internet raccomanda. Il repository di accompagnamento su <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a> contiene tutti i file di configurazione menzionati qui.</p>
+<blockquote><p><strong>Aggiornamento (20 agosto 2026).</strong> Dopo aver completato la serie, ho eseguito un confronto di cattura pacchetti tra la vera stazione base Arlo e il WiFi guest dell&rsquo;RBR760. I risultati completi sono nel <a href="https://blog.mornati.net/it/analisi-approfondita-della-stazione-base-arlo/" >post bonus di approfondimento</a>. In sintesi: il chipset Qualcomm QCA full-offload dell&rsquo;RBR760 non può replicare l&rsquo;intervallo beacon di 31 TU della stazione base Arlo — un requisito fondamentale per la sincronizzazione WiFi in deep sleep delle telecamere. Le telecamere <em>si</em> connettono e registrano con l&rsquo;RBR760 (la configurazione di questo post è corretta), ma si disconnettono ripetutamente con l&rsquo;intervallo predefinito di 100 TU. Per il funzionamento a batteria, tenete la stazione base Arlo per il WiFi e instradate la sua Ethernet verso il server.</p>
+</blockquote><blockquote><p><strong>Una nota sulla redazione.</strong> In tutto questo articolo, le password admin del router, i veri numeri di serie delle telecamere, gli indirizzi MAC, e alcuni IP LAN di produzione sono stati sostituiti da placeholder come <code>&lt;vostra_password_router&gt;</code>, <code>XXXXXXXXXXXX</code>, <code>XX:XX:XX:XX:XX:XX</code>, e <code>192.168.1.x</code>. L&rsquo;unico valore &ldquo;magico&rdquo; che lascio intenzionalmente in chiaro è <code>172.14.1.1</code> — quel valore fa parte del protocollo Arlo stesso ed è integrato nel firmware di ogni telecamera. Se foste stati un ingegnere Arlo nel 2014, lo riconoscereste a colpo d&rsquo;occhio.</p>
+</blockquote>
+<h2 class="relative group">Il Problema
+    <div id="il-problema" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-problema" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Le telecamere Arlo si collegano esclusivamente alla rete WiFi della stazione base Arlo — <strong>non</strong> si collegano al vostro WiFi domestico. La stazione base crea una rete 2.4 GHz dedicata (SSID del tipo <code>NETGEAR99</code> o <code>ARLO_VMB_XXXXXXXXX</code>) che le telecamere usano per tutta la comunicazione. È una scelta di design: Arlo possiede il firmware da entrambi i lati e la stazione base è un sottile convertitore di protocollo che finge di essere &ldquo;il cloud&rdquo; sulla vostra rete locale.</p>
+<p>Se avete una singola stazione base Arlo in un angolo della casa, le telecamere dall&rsquo;altra parte ricevono un segnale scarso e perdono la connessione. Il vostro mesh Orbi (router + 2 satelliti) copre tutta la casa magnificamente, ma le telecamere non possono usarlo — vedono solo l&rsquo;SSID Arlo, e parleranno solo con la scatola che lo trasmette.</p>
+<p>La risposta del fornitore a questo è &ldquo;comprate una seconda stazione base&rdquo;. La risposta open-source è &ldquo;sostituite sia il WiFi che la scatola di protocollo con cose che già possedete&rdquo;. Il resto di questo articolo è la risposta open-source, con tutta la tubatura LAN dettagliata.</p>
+
+<h2 class="relative group">Il Trucco
+    <div id="il-trucco" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-trucco" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Questo non è davvero un hack — è una particolarità documentata di come Arlo ha progettato le sue telecamere per trovare una stazione base. Quando una telecamera Arlo si avvia e si unisce al suo SSID WiFi noto, non riceve un nome DNS e non fa ARP per un host chiamato <code>basestation</code>. Fa qualcosa di molto più semplice:</p>
+<blockquote><p><strong>L&rsquo;opzione DHCP 3 le dice qual è l&rsquo;IP del gateway, e lei apre una connessione TCP raw verso quell&rsquo;IP sulla porta 4000.</strong> Niente DNS, niente mDNS, nessuna negoziazione di protocollo.</p>
+</blockquote><p>Se quella connessione riesce, la telecamera presume che il gateway <em>sia</em> la stazione base. Una volta che la stazione base risponde nel formato wire corretto, la registrazione è completa e la telecamera va in sleep aspettando gli eventi.</p>
+<p>Il valore esatto del gateway non importa — ciò che importa è <em>che il valore che il server DHCP fornisce sia anche un IP che la telecamera può raggiungere</em>. In una configurazione Arlo predefinita la stazione base è il gateway della sua piccola sottorete (di solito <code>192.168.1.1</code> per le scatole più vecchie o sottoreti RFC1918 per le più nuove), quindi tutto funziona per caso. Il valore ben noto <code>172.14.1.1</code> è la scelta &ldquo;quello che usiamo&rdquo; di Arlo; la mia configurazione lo riproduce perché le telecamere erano state originariamente accoppiate con una stazione base che lo usava, e cambiarlo in volo provocherebbe tutta una serie di disiscrizione/re-iscrizione.</p>
+<p>Una volta che accettate questa unica premessa, il resto è solo ordinaria idraulica di router Linux:</p>
+<ol>
+<li>Trasmettete un SSID che le telecamere già conoscono.</li>
+<li>Fornite l&rsquo;IP del gateway che si aspettano via opzione DHCP 3.</li>
+<li>Sul router, fate DNAT di quel gateway IP:4000 verso una piccola scatola Linux che esegue l&rsquo;emulatore di stazione base.</li>
+<li>Fatelo sopravvivere a un reboot.</li>
+</ol>
+<p>Tutto ciò che segue è uno di questi quattro passi più l&rsquo;inevitabile debugging.</p>
+<blockquote><p><strong>Fonti per il trucco.</strong> Il reverse-engineering è il lavoro di <a href="https://github.com/Meatballs1/arlo-cam-api"  target="_blank" rel="noreferrer">Meatballs1/arlo-cam-api</a> (l&rsquo;originale), <a href="https://github.com/brianschrameck/arlo-cam-api"  target="_blank" rel="noreferrer">brianschrameck/arlo-cam-api</a> (un fork mantenuto con packaging corretto), e <a href="https://github.com/frandallfarmer/arlo-open-base-station"  target="_blank" rel="noreferrer">frandallfarmer/arlo-open-base-station</a> (una stazione base DIY completa con una UI web costruita sopra lo stesso nucleo di protocollo). Il metodo di abilitazione telnet viene da <a href="https://github.com/bkerler/netgear_telnet"  target="_blank" rel="noreferrer">bkerler/netgear_telnet</a>. La discussione della community che alla fine mi ha fatto provare l&rsquo;opzione DHCP 3 è sul subreddit <a href="https://www.reddit.com/r/frigate_nvr/"  target="_blank" rel="noreferrer">r/frigate_nvr</a>, e l&rsquo;articolo ufficiale Arlo KB sul protocollo è <a href="https://kb.arlo.com/"  target="_blank" rel="noreferrer">qui</a>. Cito tutti questi link di nuovo sotto man mano che la sezione rilevante arriva.</p>
+</blockquote>
+<h2 class="relative group">Cosa Tenete / Cosa Perdete
+    <div id="cosa-tenete--cosa-perdete" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-tenete--cosa-perdete" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Un sistema Arlo del 2014 fa molto: registrazione cloud, zone di attività, rilevamento persona/animale/veicolo, E911, geofencing, scheduling, audio bidirezionale, notifiche push, app mobile. Uno stack self-hosted del 2026 costruito su un router generico e un Raspberry Pi mantiene il sottoinsieme <em>utile</em> e scarta il resto. Il confronto dettagliato viene direttamente dalle mie note di deploy:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Caratteristica</th>
+					<th>Cloud Arlo</th>
+					<th>Questo stack</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Stream RTSP live</td>
+					<td>No (relay attraverso server Arlo)</td>
+					<td>Sì (porta 554 diretta)</td>
+			</tr>
+			<tr>
+					<td>Registrazione su movimento</td>
+					<td>Sì (clip 5, 10, 30 s)</td>
+					<td>Sì (durata variabile)</td>
+			</tr>
+			<tr>
+					<td>Storage locale</td>
+					<td>No</td>
+					<td>Sì (sul server)</td>
+			</tr>
+			<tr>
+					<td>Registrazione cloud (CVR)</td>
+					<td>Sì (a pagamento)</td>
+					<td>No (sostituito da NVR a scelta)</td>
+			</tr>
+			<tr>
+					<td>Zone di attività</td>
+					<td>Sì (a pagamento)</td>
+					<td>No (usate Frigate o NVR esterno)</td>
+			</tr>
+			<tr>
+					<td>IA persona/animale/veicolo</td>
+					<td>Sì (a pagamento)</td>
+					<td>No (usate Frigate con un Coral)</td>
+			</tr>
+			<tr>
+					<td>Audio bidirezionale</td>
+					<td>Sì</td>
+					<td>Parziale (sperimentale, non in questo articolo)</td>
+			</tr>
+			<tr>
+					<td>Chiamata di emergenza E911</td>
+					<td>Sì</td>
+					<td>No</td>
+			</tr>
+			<tr>
+					<td>Geofencing</td>
+					<td>Sì</td>
+					<td>No (da scriptare da Home Assistant)</td>
+			</tr>
+			<tr>
+					<td>Scheduling arm/disarm</td>
+					<td>Sì</td>
+					<td>Sì (cron Home Assistant)</td>
+			</tr>
+			<tr>
+					<td>Notifiche push</td>
+					<td>Sì (app Arlo)</td>
+					<td>Sì (Home Assistant Companion + ntfy)</td>
+			</tr>
+			<tr>
+					<td>App mobile</td>
+					<td>Sì</td>
+					<td>No (usate Home Assistant Companion)</td>
+			</tr>
+			<tr>
+					<td>Monitoraggio batteria</td>
+					<td>Sì</td>
+					<td>Sì (API REST)</td>
+			</tr>
+			<tr>
+					<td>Viewer web</td>
+					<td>Sì</td>
+					<td>Sì (<code>arlo-viewer</code> da open-base-station)</td>
+			</tr>
+			<tr>
+					<td>HomeKit / HomeKit Secure Video</td>
+					<td>Sì</td>
+					<td>Sì (via Scrypted, vedi Post 3)</td>
+			</tr>
+			<tr>
+					<td>Nessun abbonamento</td>
+					<td>No</td>
+					<td>Sì (gratis per sempre)</td>
+			</tr>
+	</tbody>
+</table>
+<p>In altre parole: ogni funzionalità che potete replicare localmente è replicata localmente. Quelle che hanno bisogno di un cloud — CVR, IA, E911, polish dell&rsquo;app mobile — sono eliminate, e questo è il punto.</p>
+<p>La prossima sezione è quella su cui tutti fanno domande prima di iniziare.</p>
+
+<h2 class="relative group">Analisi del Consumo Batteria
+    <div id="analisi-del-consumo-batteria" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#analisi-del-consumo-batteria" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Se cercate su internet &ldquo;Arlo Raspberry Pi base station&rdquo;, la prima cosa che leggete è &ldquo;non fatelo, le batterie muoiono in pochi giorni&rdquo;. Questo è vero <em>e</em> non ha quasi nulla a che fare con la scelta del router. Ci sono due cause completamente indipendenti di consumo batteria, e confonderle è il motivo per cui il 90% dei post del forum su questo argomento finisce con qualcuno che compra una telecamera PoE.</p>
+
+<h3 class="relative group">Causa 1 — Polling RTSP continuo (il vero killer)
+    <div id="causa-1--polling-rtsp-continuo-il-vero-killer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#causa-1--polling-rtsp-continuo-il-vero-killer" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Le telecamere Arlo a batteria sono progettate per dormire il 99% del tempo e svegliarsi solo per eventi di movimento. Il loro consumo medio è nell&rsquo;ordine di microampere a cifra singola, motivo per cui una cella da 2440 mAh dura 3-6 mesi.</p>
+<p>Lo streaming RTSP continuo mantiene la radio WiFi, l&rsquo;encoder video, il sensore PIR e la CPU principale svegli 24/7. Il calcolo:</p>
+<ul>
+<li>Funzionamento normale: la telecamera dorme 2-5 ore, si sveglia 5-10 s per evento</li>
+<li>RTSP continuo: la batteria si scarica in giorni/settimane invece di mesi</li>
+</ul>
+<p>Se avete bisogno di registrazione 24/7, le telecamere Arlo a batteria sono l&rsquo;hardware sbagliato. Comprate una telecamera PoE (Reolink, Dahua, Hikvision, Amcrest) per quello. Le telecamere Arlo sono progettate solo per la registrazione event-based. Mischiare le due strategie è la causa n°1 di &ldquo;ho fatto funzionare questa cosa e le batterie sono morte in 48 ore&rdquo;.</p>
+
+<h3 class="relative group">Causa 2 — Hardware WiFi sbagliato
+    <div id="causa-2--hardware-wifi-sbagliato" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#causa-2--hardware-wifi-sbagliato" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La seconda causa è indipendente da qualsiasi server RTSP ed è quella che è correggibile: la scelta dell&rsquo;AP WiFi. Specificamente, l&rsquo;approccio popolare &ldquo;usate un adattatore WiFi USB sul vostro Raspberry Pi&rdquo;.</p>
+<p>Se usavate un adattatore WiFi USB consumer (soprattutto chipset RTL8812AU come l&rsquo;Alfa AWUS036ACH) sul Raspberry Pi, il WiFi stesso stava disconnettendo le telecamere ogni ~30 minuti. Ogni riconnessione scarica significativamente la batteria.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Hardware WiFi</th>
+					<th>Intervallo di registrazione telecamera</th>
+					<th>Impatto batteria</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>WiFi USB (RTL8812AU)</td>
+					<td>Ogni 30 minuti</td>
+					<td>Drain elevato</td>
+			</tr>
+			<tr>
+					<td>TP-Link Omada EAP225</td>
+					<td>Ogni 2-5 ore</td>
+					<td>Normale</td>
+			</tr>
+			<tr>
+					<td>Netgear Orbi RBR760</td>
+					<td><strong>Atteso: 2-5 ore</strong></td>
+					<td><strong>Normale</strong></td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Perché l&rsquo;Orbi RBR760 è diverso
+    <div id="perché-lorbi-rbr760-è-diverso" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#perch%c3%a9-lorbi-rbr760-%c3%a8-diverso" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;Orbi RBR760 è un sistema WiFi mesh di qualità enterprise, non un adattatore USB consumer:</p>
+<ul>
+<li>Supporta 802.11ax (WiFi 6) con corretta negoziazione power-save</li>
+<li>Ha le caratteristiche ShortPreamble, STBC, RIFS e AMPDU corrette</li>
+<li>Gestisce correttamente il power management 802.11 per client a batteria</li>
+<li>Mantiene connessioni WiFi stabili durante il deep sleep della telecamera</li>
+</ul>
+<p>L&rsquo;implementazione WiFi dell&rsquo;Orbi è equivalente o migliore di quella della stazione base Arlo. L&rsquo;autonomia della batteria dovrebbe essere comparabile alla configurazione Arlo originale.</p>
+
+<h3 class="relative group">Autonomia batteria attesa
+    <div id="autonomia-batteria-attesa" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#autonomia-batteria-attesa" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Modello telecamera</th>
+					<th>Con stazione base Arlo</th>
+					<th>Con WiFi guest Orbi</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Arlo Pro 2</td>
+					<td>3-6 mesi</td>
+					<td>3-6 mesi (atteso)</td>
+			</tr>
+			<tr>
+					<td>Arlo Pro 3</td>
+					<td>3-6 mesi</td>
+					<td>3-6 mesi (atteso)</td>
+			</tr>
+			<tr>
+					<td>Arlo Pro 4</td>
+					<td>3-6 mesi</td>
+					<td>3-6 mesi (atteso)</td>
+			</tr>
+			<tr>
+					<td>Arlo Ultra 2</td>
+					<td>2-4 mesi</td>
+					<td>2-4 mesi (atteso)</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Come usare le telecamere senza scaricare la batteria
+    <div id="come-usare-le-telecamere-senza-scaricare-la-batteria" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#come-usare-le-telecamere-senza-scaricare-la-batteria" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Approccio</th>
+					<th>Impatto batteria</th>
+					<th>Note</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Registrazione event-based (arlo-cam-api)</td>
+					<td>Normale</td>
+					<td>La telecamera si sveglia su movimento, registra, dorme</td>
+			</tr>
+			<tr>
+					<td>Snapshot manuale via API</td>
+					<td>Basso</td>
+					<td>Uno snapshot alla volta</td>
+			</tr>
+			<tr>
+					<td>Streaming RTSP (occasionale)</td>
+					<td>Medio</td>
+					<td>Stream 30-60 s, poi disconnessione</td>
+			</tr>
+			<tr>
+					<td>Streaming RTSP (continuo)</td>
+					<td><strong>Molto alto</strong></td>
+					<td>Scarica la batteria in giorni — <em>non fatelo mai</em></td>
+			</tr>
+			<tr>
+					<td>Registrazione continua Frigate</td>
+					<td><strong>Molto alto</strong></td>
+					<td>Scarica la batteria in giorni — <em>non fatelo mai</em></td>
+			</tr>
+			<tr>
+					<td>Frigate + <code>go2rtc</code> (on-demand only)</td>
+					<td>Normale</td>
+					<td>Usate <code>go2rtc</code> con config <code>on_demand</code></td>
+			</tr>
+	</tbody>
+</table>
+<p>La configurazione MediaMTX che introduco nel Post 2 è configurata per <code>sourceOnDemand: yes</code> con <code>sourceOnDemandCloseAfter: 1s</code> — la porta RTSP della telecamera è aperta solo per i pochi secondi in cui Home Assistant sta renderizzando la picture-glance, poi chiusa di nuovo. Questo mantiene il consumo medio vicino alla riga &ldquo;normale&rdquo;.</p>
+
+<h2 class="relative group">Prerequisiti
+    <div id="prerequisiti" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#prerequisiti" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Prima di iniziare, confermate cosa avete e quale firmware state eseguendo.</p>
+
+<h3 class="relative group">Hardware
+    <div id="hardware" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#hardware" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Componente</th>
+					<th>Richiesto</th>
+					<th>Raccomandato</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Netgear Orbi RBR760</td>
+					<td>Sì</td>
+					<td>Firmware V6.3.1.0 – V6.3.8.5</td>
+			</tr>
+			<tr>
+					<td>Satelliti Orbi (RBS760)</td>
+					<td>Opzionale</td>
+					<td>Per copertura estesa</td>
+			</tr>
+			<tr>
+					<td>Server Linux</td>
+					<td>Sì</td>
+					<td>Raspberry Pi 4 (2 GB+) o mini-PC N100</td>
+			</tr>
+			<tr>
+					<td>Storage USB</td>
+					<td>Opzionale</td>
+					<td>Per le registrazioni (se storage locale)</td>
+			</tr>
+			<tr>
+					<td>Cavo di rete</td>
+					<td>Sì</td>
+					<td>Per collegare il server alla porta LAN Orbi</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Software
+    <div id="software" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#software" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Software</th>
+					<th>Scopo</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><a href="https://github.com/bkerler/netgear_telnet"  target="_blank" rel="noreferrer">bkerler/netgear_telnet</a></td>
+					<td>Abilita telnet su RBR760</td>
+			</tr>
+			<tr>
+					<td><a href="https://github.com/Meatballs1/arlo-cam-api"  target="_blank" rel="noreferrer">Meatballs1/arlo-cam-api</a> o <a href="https://github.com/brianschrameck/arlo-cam-api"  target="_blank" rel="noreferrer">brianschrameck/arlo-cam-api</a></td>
+					<td>Emulatore stazione base</td>
+			</tr>
+			<tr>
+					<td>Python 3.7+</td>
+					<td>Runtime per arlo-cam-api</td>
+			</tr>
+			<tr>
+					<td>ffmpeg</td>
+					<td>Grabber per snapshot (Post 2)</td>
+			</tr>
+			<tr>
+					<td>nmap (opzionale)</td>
+					<td>Testare quali porte sono aperte</td>
+			</tr>
+			<tr>
+					<td>Client telnet</td>
+					<td>Qualsiasi cosa parli RFC 854</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Range firmware testato
+    <div id="range-firmware-testato" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#range-firmware-testato" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Tutto questo write-up è stato sviluppato contro <strong>RBR760 V6.3.8.5 (Chaos Calmer, <code>rtm-6.3.8.5+r49254</code>)</strong>. Il metodo di abilitazione telnet funziona da V6.3.1.0 a V6.3.8.5 inclusi; al di fuori di quel range i cifrari in <code>bkerler/netgear_telnet</code> avranno probabilmente bisogno di patch. <strong>Non aggiornate a V7</strong> — il protocollo è cambiato e non ho visto nessuno riottenere telnet su V7.</p>
+
+<h3 class="relative group">Informazioni di rete da raccogliere
+    <div id="informazioni-di-rete-da-raccogliere" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#informazioni-di-rete-da-raccogliere" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Prima di iniziare, annotate:</p>
+<ul>
+<li><strong>SSID stazione base Arlo</strong> (es. <code>ARLO_VMB_XXXXXXXXX</code> o <code>NETGEAR99</code>)</li>
+<li><strong>IP gateway stazione base Arlo</strong> (tipicamente <code>172.14.1.1</code> o <code>192.168.1.1</code>)</li>
+<li><strong>IP del vostro RBR760</strong> (predefinito: <code>&lt;router-ip&gt;</code>)</li>
+<li><strong>Indirizzo MAC del vostro server</strong> (per lease DHCP statico)</li>
+<li><strong>Indirizzo MAC del vostro RBR760</strong> (Advanced &gt; Advanced Home &gt; Router Information &gt; MAC Address)</li>
+</ul>
+<p>Tutti questi valori saranno incollati in vari posti nelle prossime sezioni.</p>
+
+<h2 class="relative group">Passo 1 — Abilitare Telnet su RBR760
+    <div id="passo-1--abilitare-telnet-su-rbr760" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-1--abilitare-telnet-su-rbr760" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Questo è l&rsquo;unico passo &ldquo;hack&rdquo; ed è semplice. L&rsquo;Orbi esegue un OpenWrt customizzato sotto una UI web Netgear, e il firmware <em>include</em> un daemon telnet — ma il daemon non è avviato di default, e lo scambio di password che il daemon usa per autenticare è cifrato con una chiave per router che la GUI pubblica non espone mai.</p>
+<p><a href="https://github.com/bkerler/netgear_telnet"  target="_blank" rel="noreferrer">bkerler/netgear_telnet</a> implementa quello scambio. Usa un attacco known-plaintext contro il flusso di auth del router che è stato pubblicato anni fa e funziona ancora per il firmware attuale.</p>
+
+<h3 class="relative group">1.1 Clonare il tool
+    <div id="11-clonare-il-tool" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#11-clonare-il-tool" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">git clone https://github.com/bkerler/netgear_telnet.git
+</span></span><span class="line"><span class="cl"><span class="nb">cd</span> netgear_telnet
+</span></span><span class="line"><span class="cl">pip3 install pycryptodome</span></span></code></pre></div></div>
+<p>Il tool ha bisogno di <code>pycryptodome</code> perché implementa lo scambio AES per router localmente invece di chiedere al router di rivelare la chiave.</p>
+
+<h3 class="relative group">1.2 Abilitare telnet
+    <div id="12-abilitare-telnet" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#12-abilitare-telnet" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Ottenete il MAC br0 del router dalla GUI: <strong>Advanced &gt; Advanced Home &gt; Router Information &gt; MAC Address</strong>. Poi eseguite:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">python3 telnet-enable.py &lt;router-ip&gt; XX:XX:XX:XX:XX:XX admin <span class="s1">&#39;vostra_password_router&#39;</span></span></span></code></pre></div></div>
+<p>Dovreste ottenere un messaggio di successo in pochi secondi. Se ottenete <code>auth failed</code>, ricontrollate il MAC e la password — la password è la password admin del router, non la PSK WiFi.</p>
+
+<h3 class="relative group">1.3 Disabilitare gli aggiornamenti automatici (critico!)
+    <div id="13-disabilitare-gli-aggiornamenti-automatici-critico" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#13-disabilitare-gli-aggiornamenti-automatici-critico" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Collegatevi in telnet <strong>adesso</strong> e disabilitate gli aggiornamenti auto del firmware. Un aggiornamento cancellerà l&rsquo;accesso telnet e tutte le vostre customizzazioni, e non le recupererete senza rieseguire il tool sopra — che può o non può funzionare contro il nuovo firmware.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">telnet &lt;router-ip&gt;
+</span></span><span class="line"><span class="cl"><span class="c1"># login: admin / vostra_password_router</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">nvram <span class="nb">set</span> <span class="nv">orbi_auto_upgrade</span><span class="o">=</span><span class="m">0</span>
+</span></span><span class="line"><span class="cl">nvram <span class="nb">set</span> <span class="nv">auto_check_for_upgrade</span><span class="o">=</span><span class="m">0</span>
+</span></span><span class="line"><span class="cl">nvram <span class="nb">set</span> <span class="nv">auto_update</span><span class="o">=</span><span class="m">0</span>
+</span></span><span class="line"><span class="cl">nvram commit
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Verifica</span>
+</span></span><span class="line"><span class="cl">nvram show <span class="p">|</span> grep auto_
+</span></span><span class="line"><span class="cl"><span class="c1"># orbi_auto_upgrade=0</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># auto_check_for_upgrade=0</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># auto_update=0</span></span></span></code></pre></div></div>
+<p>Questo committa sulla NVRAM e sopravvive ai reboot. Lo stesso set <code>nvram</code> è menzionato in <a href="https://gist.github.com/joshkitt/a8dd1b7dcf6d66a2cf58a5ce117a1547"  target="_blank" rel="noreferrer">gist.github.com/joshkitt</a> che è il riferimento della community più citato per questo trucco.</p>
+
+<h3 class="relative group">1.4 Verificare l&rsquo;accesso telnet
+    <div id="14-verificare-laccesso-telnet" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#14-verificare-laccesso-telnet" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">telnet &lt;router-ip&gt;
+</span></span><span class="line"><span class="cl"><span class="c1"># Dovreste vedere un prompt di shell root (#)</span></span></span></code></pre></div></div>
+<p>Il prompt che ottenete è <strong>root</strong>, non <code>admin</code>. Il router esegue telnetd come root, il che spiega in parte perché &ldquo;non eseguire <code>passwd</code>&rdquo; è una regola ferrea (vedi Troubleshooting). Se mai eseguite <code>passwd</code> sull&rsquo;RBR760, la password viene resettata a qualcosa che il tool telnet-enable non può calcolare, e l&rsquo;unico fix è un factory reset tramite il pulsante posteriore.</p>
+<blockquote><p><strong>Un&rsquo;altra cosa:</strong> telnet non sopravvive a un reboot del router. Dopo ogni ciclo di alimentazione dovete rieseguire <code>telnet-enable.py</code> prima di potervi ricollegare in telnet. Il Post 3 vi mostrerà un job cron <code>@reboot</code> sul server che fa esattamente quello.</p>
+</blockquote>
+<h2 class="relative group">Passo 2 — Catturare SSID e PSK Arlo
+    <div id="passo-2--catturare-ssid-e-psk-arlo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-2--catturare-ssid-e-psk-arlo" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Dovete conoscere l&rsquo;SSID <em>esatto</em> e la WPA-PSK che le telecamere stanno attualmente usando. Il modo più pulito è chiederlo a loro — le stazioni base Arlo parlano WPS, e lo stesso protocollo WPS può essere indotto a rivelare la PSK fingendosi un&rsquo;altra scatola Arlo.</p>
+
+<h3 class="relative group">Metodo A — Cattura WPS sulla stazione base Arlo originale (raccomandato)
+    <div id="metodo-a--cattura-wps-sulla-stazione-base-arlo-originale-raccomandato" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#metodo-a--cattura-wps-sulla-stazione-base-arlo-originale-raccomandato" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Su una macchina Linux con una scheda WiFi (es. il vostro Raspberry Pi):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Costruire una config wpa_supplicant che dichiara di essere un enrollee WPS Arlo</span>
+</span></span><span class="line"><span class="cl">cat &gt; /tmp/wpa.conf <span class="s">&lt;&lt; &#39;EOF&#39;
+</span></span></span><span class="line"><span class="cl"><span class="s">ctrl_interface=/var/run/wpa_supplicant
+</span></span></span><span class="line"><span class="cl"><span class="s">ctrl_interface_group=0
+</span></span></span><span class="line"><span class="cl"><span class="s">update_config=1
+</span></span></span><span class="line"><span class="cl"><span class="s">device_name=NTGRDEV
+</span></span></span><span class="line"><span class="cl"><span class="s">manufacturer=broadcom
+</span></span></span><span class="line"><span class="cl"><span class="s">EOF</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Fermare NetworkManager così non combatte per la radio</span>
+</span></span><span class="line"><span class="cl">sudo systemctl stop NetworkManager
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Connettersi all&#39;SSID della stazione base Arlo con quel profilo enrollee</span>
+</span></span><span class="line"><span class="cl">sudo wpa_supplicant -t -Dwext -i wlan0 -c /tmp/wpa.conf
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># In un altro terminale:</span>
+</span></span><span class="line"><span class="cl">sudo iwconfig wlan0 essid ARLO_VMB_XXXXXXXXX
+</span></span><span class="line"><span class="cl">sudo wpa_cli -i wlan0 wps_pbc
+</span></span><span class="line"><span class="cl"><span class="c1"># Ora premere il pulsante Sync sulla stazione base Arlo</span></span></span></code></pre></div></div>
+<p>Se ha successo, la WPA-PSK appare in <code>/tmp/wpa.conf</code> dopo pochi secondi. Le righe <code>device_name=NTGRDEV</code> e <code>manufacturer=broadcom</code> non sono a caso — le stazioni base Arlo si identificano come Netgear (NTGRDEV è il nome device enrollee WPS Netgear) e usano internamente WPS Broadcom. Spoofare entrambi è ciò che rende la scatola Arlo disposta a parlarci.</p>
+
+<h3 class="relative group">Metodo B — Leggere l&rsquo;etichetta sulla stazione base Arlo
+    <div id="metodo-b--leggere-letichetta-sulla-stazione-base-arlo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#metodo-b--leggere-letichetta-sulla-stazione-base-arlo" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Se avete accesso fisico alla stazione base Arlo, SSID e password sono stampati sull&rsquo;etichetta bianca sul fondo. Assomigliano a:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">SSID:     ARLO_VMB_XXXXXXXXX
+</span></span><span class="line"><span class="cl">Password: a-bunch-of-random-chars</span></span></code></pre></div></div>
+
+<h3 class="relative group">Metodo C — Annotare l&rsquo;SSID dall&rsquo;app Arlo
+    <div id="metodo-c--annotare-lssid-dallapp-arlo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#metodo-c--annotare-lssid-dallapp-arlo" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Se l&rsquo;app Arlo funziona ancora, l&rsquo;SSID è in <strong>Settings &gt; My Devices &gt; [base station] &gt; WiFi Settings</strong>. Il PSK può essere esportato su alcune revisioni firmware ma non tutte, quindi il Metodo A è l&rsquo;unico approccio universalmente affidabile.</p>
+
+<h3 class="relative group">Cosa vi serve alla fine
+    <div id="cosa-vi-serve-alla-fine" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-vi-serve-alla-fine" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Annotate questi esattamente — case-sensitive, nessuno spazio iniziale/finale:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nv">ARLO_SSID</span><span class="o">=</span><span class="s2">&#34;ARLO_VMB_XXXXXXXXX&#34;</span>   <span class="c1"># &lt;- esatto, case-sensitive</span>
+</span></span><span class="line"><span class="cl"><span class="nv">ARLO_PASSWORD</span><span class="o">=</span><span class="s2">&#34;&lt;come stampato&gt;&#34;</span>  <span class="c1"># &lt;- esatto, case-sensitive</span></span></span></code></pre></div></div>
+<p>Le telecamere rifiuteranno il roaming se uno dei valori differisce da quello che avevano memorizzato. L&rsquo;ho imparato a mie spese dopo un typo su un carattere che mi è costato un&rsquo;ora sprecata di &ldquo;perché la telecamera vede ancora il vecchio SSID nella sua scan list?&rdquo;.</p>
+
+<h2 class="relative group">Passo 3 — Configurare la Rete Guest dell&rsquo;Orbi
+    <div id="passo-3--configurare-la-rete-guest-dellorbi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-3--configurare-la-rete-guest-dellorbi" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ora inizia il bello. Cloneremo l&rsquo;SSID Arlo sul WiFi guest dell&rsquo;Orbi così che le telecamere vedano due reti con lo stesso nome e (speriamo) preferiscano la nostra.</p>
+<p>La rete guest dell&rsquo;Orbi è speciale: ha un suo bridge (<code>br-guest</code>), una sua sottorete (<code>192.168.2.0/24</code> di default), un suo server DHCP (<code>dni_guest_udhcpd</code>, non dnsmasq), e una sua zona firewall con <code>forward=REJECT</code>. Tutti questi vincoli esistono per ragioni di sicurezza nel firmware residenziale, e li affronteremo uno per uno nelle prossime sezioni.</p>
+
+<h3 class="relative group">3.1 Collegarsi in telnet al router
+    <div id="31-collegarsi-in-telnet-al-router" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#31-collegarsi-in-telnet-al-router" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">telnet &lt;router-ip&gt;
+</span></span><span class="line"><span class="cl"><span class="c1"># login: admin / vostra_password_router</span></span></span></code></pre></div></div>
+<p>Dovreste essere a una shell root. Se non riuscite ad entrare, tornate al Passo 1.</p>
+
+<h3 class="relative group">3.2 Leggere gli SSID guest attuali
+    <div id="32-leggere-gli-ssid-guest-attuali" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#32-leggere-gli-ssid-guest-attuali" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uci get wireless.Guest2.ssid
+</span></span><span class="line"><span class="cl">uci get wireless.Guest5.ssid</span></span></code></pre></div></div>
+<p><code>Guest2</code> è il VAP guest 2.4 GHz, <code>Guest5</code> è il VAP guest 5 GHz. (Nota: <code>Guest5</code> in realtà non esiste come VAP sul firmware RBR760 — è referenziato in UCI ma solo il 2.4 GHz viene trasmesso. Le telecamere Arlo sono solo 2.4 GHz quindi va bene, ma spiega perché alcuni post del forum vi dicono di impostare entrambe le chiavi.)</p>
+
+<h3 class="relative group">3.3 Farli corrispondere alla stazione base Arlo
+    <div id="33-farli-corrispondere-alla-stazione-base-arlo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#33-farli-corrispondere-alla-stazione-base-arlo" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uci <span class="nb">set</span> wireless.Guest2.ssid<span class="o">=</span><span class="s1">&#39;ARLO_VMB_XXXXXXXXX&#39;</span>
+</span></span><span class="line"><span class="cl">uci <span class="nb">set</span> wireless.Guest5.ssid<span class="o">=</span><span class="s1">&#39;ARLO_VMB_XXXXXXXXX&#39;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Impostare la stessa password della stazione base Arlo</span>
+</span></span><span class="line"><span class="cl">uci <span class="nb">set</span> wireless.Guest2.key<span class="o">=</span><span class="s1">&#39;vostra_password_arlo&#39;</span>
+</span></span><span class="line"><span class="cl">uci <span class="nb">set</span> wireless.Guest5.key<span class="o">=</span><span class="s1">&#39;vostra_password_arlo&#39;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">uci commit wireless
+</span></span><span class="line"><span class="cl">wifi</span></span></code></pre></div></div>
+<p>Il reload <code>wifi</code> alla fine fa salire il nuovo SSID. Dovreste vedere <code>ath02</code> riapparire nell&rsquo;output di <code>iw dev</code> in pochi secondi.</p>
+
+<h3 class="relative group">3.4 Verificare che la rete guest stia trasmettendo
+    <div id="34-verificare-che-la-rete-guest-stia-trasmettendo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#34-verificare-che-la-rete-guest-stia-trasmettendo" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">iw dev ath02 info  <span class="c1"># Interfaccia guest 2.4GHz (ath02)</span>
+</span></span><span class="line"><span class="cl">iw dev ath21 info  <span class="c1"># Interfaccia guest 5GHz (ath21, potrebbe non esistere)</span></span></span></code></pre></div></div>
+<p>Output atteso per <code>ath02</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">Interface ath02
+</span></span><span class="line"><span class="cl">    ifindex 14
+</span></span><span class="line"><span class="cl">    wdev 0x...
+</span></span><span class="line"><span class="cl">    addr XX:XX:XX:XX:XX:XX
+</span></span><span class="line"><span class="cl">    type monitor
+</span></span><span class="line"><span class="cl">    wiphy 1
+</span></span><span class="line"><span class="cl">    channel 1 (2412 MHz), width: 40 MHz
+</span></span><span class="line"><span class="cl">    SSID: ARLO_VMB_XXXXXXXXX</span></span></code></pre></div></div>
+<p>Anche un telefono o laptop dovrebbe vedere <code>ARLO_VMB_XXXXXXXXX</code> nella lista WiFi adesso (senza il suffisso &ldquo;Guest&rdquo;, perché l&rsquo;SSID è esattamente quello Arlo).</p>
+
+<h3 class="relative group">3.5 Trovare il bridge della rete guest
+    <div id="35-trovare-il-bridge-della-rete-guest" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#35-trovare-il-bridge-della-rete-guest" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">brctl show
+</span></span><span class="line"><span class="cl">ip addr show br-guest</span></span></code></pre></div></div>
+<p>Sull&rsquo;RBR760 il bridge guest è <code>br-guest</code>, e il suo IP è <code>192.168.2.1/24</code> di default. Quell&rsquo;IP è quello che il server DHCP guest dell&rsquo;Orbi fornisce — e <em>non</em> è il valore che le telecamere finiranno per usare, come spiega la prossima sezione.</p>
+
+<h2 class="relative group">Passo 4 — DHCP e DNAT su RBR760
+    <div id="passo-4--dhcp-e-dnat-su-rbr760" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-4--dhcp-e-dnat-su-rbr760" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Se il resto di questo articolo fosse un normale tutorial OpenWrt, questa sezione sarebbe un singolo <code>uci set</code> e un <code>/etc/init.d/dnsmasq restart</code>. Non lo è. Tre cose rendono il firmware Orbi diverso dall&rsquo;OpenWrt stock, e ognuna di esse può silenziosamente rompere la registrazione delle telecamere se non sapete dove guardare.</p>
+
+<h3 class="relative group">4.1 Il daemon proprietario <code>dni_guest_udhcpd</code> (UCI è ignorato)
+    <div id="41-il-daemon-proprietario-dni_guest_udhcpd-uci-è-ignorato" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#41-il-daemon-proprietario-dni_guest_udhcpd-uci-%c3%a8-ignorato" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Sull&rsquo;OpenWrt stock, la rete guest è solo un&rsquo;altra interfaccia con una sezione <code>dhcp</code> in <code>/etc/config/dhcp</code>. Sull&rsquo;RBR760 il DHCP guest <strong>non</strong> è servito da <code>dnsmasq</code>. È servito da un daemon userspace proprietario Netgear chiamato <code>dni_guest_udhcpd</code>, e quel daemon legge la sua config da <code>/tmp/dni_udhcpd_guest.conf</code> (non da UCI).</p>
+<p>La conseguenza pratica è drammatica ed è la singola più grande fonte di lamentele &ldquo;ho seguito la guida e le telecamere non si registrano&rdquo; sul subreddit Orbi:</p>
+<blockquote><p><strong>Qualsiasi cosa mettiate in <code>uci set dhcp.lan.dhcp_option='3,...'</code> o <code>uci set dhcp.guest.dhcp_option='3,...'</code> viene silenziosamente ignorata per la rete guest.</strong> UCI e <code>dnsmasq</code> sono disaccoppiati dal percorso DHCP guest interamente.</p>
+</blockquote><p>Il workaround ufficiale è scrivere l&rsquo;opzione direttamente nel file di config del daemon proprietario e riavviarlo. Mostrerò lo script completo in §4.5 — l&rsquo;estratto rilevante è:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># La config DHCP guest NON È /etc/config/dhcp — è /tmp/dni_udhcpd_guest.conf</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># che viene letto da /sbin/dni_guest_udhcpd (un daemon proprietario Netgear).</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># Modificare UCI qui è futile; dovete riscrivere il file di config.</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">cat /tmp/dni_udhcpd_guest.conf
+</span></span><span class="line"><span class="cl"><span class="c1"># Contenuto predefinito:</span>
+</span></span><span class="line"><span class="cl"><span class="c1">#   interface br-guest</span>
+</span></span><span class="line"><span class="cl"><span class="c1">#   start 192.168.2.100</span>
+</span></span><span class="line"><span class="cl"><span class="c1">#   end 192.168.2.254</span>
+</span></span><span class="line"><span class="cl"><span class="c1">#   option router 192.168.2.1   &lt;-- deve cambiare in 172.14.1.1</span>
+</span></span><span class="line"><span class="cl"><span class="c1">#   option dns 192.168.2.1      &lt;-- deve cambiare in 1.1.1.1</span>
+</span></span><span class="line"><span class="cl"><span class="c1">#   option lease 86400</span>
+</span></span><span class="line"><span class="cl"><span class="c1">#   ...</span></span></span></code></pre></div></div>
+<blockquote><p><strong>Una nota sulla persistenza.</strong> <code>/tmp/dni_udhcpd_guest.conf</code> vive in <code>tmpfs</code>, quindi viene rigenerato a ogni boot. Il trucco in §4.5 è di sovrascriverlo da uno script di avvio che viene eseguito <em>dopo</em> lo script init Netgear che lo rigenera. Per questo il nostro script si chiama <code>S99arlo</code> (ordine di avvio 99) e non <code>S40arlo</code> (l&rsquo;ordine 40 correrebbe in gara con l&rsquo;init Netgear).</p>
+</blockquote><p>Potete anche dire a livello UCI di smettere di provare a gestire il DHCP guest:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uci <span class="nb">set</span> dhcp.guest<span class="o">=</span>dhcp
+</span></span><span class="line"><span class="cl">uci <span class="nb">set</span> dhcp.guest.ignore<span class="o">=</span><span class="s1">&#39;1&#39;</span>
+</span></span><span class="line"><span class="cl">uci commit</span></span></code></pre></div></div>
+<p>Questo è cintura e bretelle — UCI stava già ignorando il pool guest, ma questo ferma UCI dal loggare warning ogni volta che dnsmasq viene ricaricato.</p>
+
+<h3 class="relative group">4.2 Il trucco del gateway virtuale <code>172.14.1.1/24</code> (conta solo l&rsquo;opzione DHCP 3)
+    <div id="42-il-trucco-del-gateway-virtuale-172141124-conta-solo-lopzione-dhcp-3" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#42-il-trucco-del-gateway-virtuale-172141124-conta-solo-lopzione-dhcp-3" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La telecamera Arlo non si cura realmente di cosa &ldquo;vale&rdquo; l&rsquo;IP del gateway — si cura che l&rsquo;IP che ha ricevuto tramite l&rsquo;opzione DHCP 3 sia un IP a cui può aprire una connessione TCP sulla porta 4000. Sembra facile, ma sul firmware Orbi il bridge guest ha un suo IP (<code>192.168.2.1</code>) e non potete semplicemente cambiarlo: cambiare l&rsquo;IP del bridge cambierebbe anche l&rsquo;indirizzo che appare nella riga <code>option router</code> del server DHCP guest (sempre il daemon sbagliato, ma il valore conta ancora), e romperebbe ogni altro client guest che ha già appreso il vecchio gateway via ARP.</p>
+<p>Il trucco è aggiungere un <strong>secondo IP</strong> al bridge guest come alias, e dire al server DHCP che il secondo IP è il gateway:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># 1. Aggiungere l&#39;IP gateway virtuale al bridge guest</span>
+</span></span><span class="line"><span class="cl">ip addr add 172.14.1.1/24 dev br-guest</span></span></code></pre></div></div>
+<p>Poi riscrivere la config del daemon per fornire l&rsquo;IP alias invece dell&rsquo;IP del bridge:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># 2. Riscrivere option router a 172.14.1.1</span>
+</span></span><span class="line"><span class="cl">sed -i <span class="s2">&#34;s/option router .*/option router 172.14.1.1/&#34;</span> /tmp/dni_udhcpd_guest.conf
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># 3. Riscrivere option dns verso un vero DNS pubblico</span>
+</span></span><span class="line"><span class="cl">sed -i <span class="s2">&#34;s/option dns .*/option dns 1.1.1.1/&#34;</span> /tmp/dni_udhcpd_guest.conf
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># 4. Aggiungere un DNS secondario se non già presente</span>
+</span></span><span class="line"><span class="cl">grep -q <span class="s2">&#34;1.0.0.1&#34;</span> /tmp/dni_udhcpd_guest.conf <span class="o">||</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">    <span class="nb">echo</span> <span class="s2">&#34;option dns 1.0.0.1&#34;</span> &gt;&gt; /tmp/dni_udhcpd_guest.conf
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># 5. Riavviare il daemon proprietario</span>
+</span></span><span class="line"><span class="cl"><span class="nb">kill</span> -9 <span class="k">$(</span>cat /var/run/dni_guest_udhcpd.pid 2&gt;/dev/null<span class="k">)</span> 2&gt;/dev/null
+</span></span><span class="line"><span class="cl">/sbin/dni_guest_udhcpd /tmp/dni_udhcpd_guest.conf</span></span></code></pre></div></div>
+<blockquote><p><strong>Perché l&rsquo;alias sul bridge.</strong> Quando una telecamera ottiene un lease dal daemon e riceve <code>option router 172.14.1.1</code>, la telecamera fa ARP per <code>172.14.1.1</code> sul bridge guest. Poiché <code>172.14.1.1/24</code> è configurato come alias su <code>br-guest</code>, il bridge risponde all&rsquo;ARP con il MAC del router stesso — il frame della telecamera viene consegnato al router, dove il nostro DNAT (prossima sezione) lo cattura. La telecamera non ha bisogno (e non verifica) che <code>172.14.1.1</code> sia anche un host reale raggiungibile su internet. Ha solo bisogno di un IP che risponda al SYN che invia sulla porta 4000.</p>
+</blockquote><p>Il risultato è che il frame di registrazione della telecamera viene consegnato all&rsquo;Orbi, l&rsquo;Orbi riscrive la destinazione verso il server, il server risponde, e la connessione è stabilita. Dal punto di vista della telecamera il gateway è &ldquo;la stazione base&rdquo; — che è esattamente quello che vuole.</p>
+
+<h3 class="relative group">4.3 La particolarità del firewall ODM (<code>-I FORWARD 1</code>)
+    <div id="43-la-particolarità-del-firewall-odm--i-forward-1" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#43-la-particolarit%c3%a0-del-firewall-odm--i-forward-1" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Su un OpenWrt stock la catena <code>FORWARD</code> è la sola cosa che fa da gate al traffico inter-zone, e un paio di <code>iptables -A FORWARD -j ACCEPT</code> è tutto ciò che serve. L&rsquo;RBR760 ha un secondo strato firewall davanti: le catene proprietarie Netgear ODM (<code>ODM_FORWARD</code>, <code>ODM_FORWARD_TOP</code>, ecc.) vengono inserite <em>sopra</em> la catena <code>FORWARD</code> utente al boot, e implementano un isolamento stretto guest-verso-LAN (<code>forward=REJECT</code>) che sopravvive anche ai cambiamenti di regole UCI.</p>
+<p>Se fate questo — che è la cosa naturale da fare:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># SBAGLIATO: la regola finisce in fondo a FORWARD, dopo ODM_FORWARD</span>
+</span></span><span class="line"><span class="cl">iptables -A FORWARD -i br-guest -d 192.168.1.X -j ACCEPT</span></span></code></pre></div></div>
+<p>la regola viene aggiunta in fondo a <code>FORWARD</code>, il che significa che la regola ODM <code>REJECT</code> sopra di lei viene eseguita per prima e droppa il frame. La connessione va in timeout, la telecamera va in sleep, e passate la prossima ora a chiedervi perché il vostro test DNAT con <code>wget</code> funziona ma la telecamera non si connette mai.</p>
+<p>Il fix è inserire la regola utente <em>sopra</em> la catena ODM, alla posizione 1 della catena FORWARD:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># CORRETTO: inserito in cima, prima che qualsiasi catena ODM venga eseguita</span>
+</span></span><span class="line"><span class="cl">iptables -I FORWARD <span class="m">1</span> -i br-guest -d 192.168.1.X -j ACCEPT
+</span></span><span class="line"><span class="cl">iptables -I FORWARD <span class="m">1</span> -i br-lan -o br-guest -s 192.168.1.X -j ACCEPT
+</span></span><span class="line"><span class="cl">iptables -I FORWARD <span class="m">1</span> -i br-lan -o br-guest -d 192.168.2.0/24 -j ACCEPT</span></span></code></pre></div></div>
+<p>Verificate con <code>iptables -L FORWARD -n -v --line-numbers</code> — le regole utente devono essere alle righe 1-3. Su questo firmware le catene ODM potrebbero non essere referenziate affatto in una catena <code>FORWARD</code> appena avviata (vengono cablate solo dopo certi eventi UCI/guest-zone); ciò che conta è che le vostre regole siano i primi ACCEPT nella catena. Se l&rsquo;ordine è invertito, la telecamera non si registrerà.</p>
+
+<h3 class="relative group">4.4 NON usare SNAT sul percorso telecamera → server (loop hairpin)
+    <div id="44-non-usare-snat-sul-percorso-telecamera--server-loop-hairpin" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#44-non-usare-snat-sul-percorso-telecamera--server-loop-hairpin" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Questo è il secondo errore più comune nei write-up della community. L&rsquo;istinto viene da tutorial generici &ldquo;telecamera dietro un router&rdquo; dove l&rsquo;autore aggiunge sia DNAT che SNAT per simmetria. Per Arlo quell&rsquo;istinto è esattamente al contrario.</p>
+<p>Considerate cosa succede se aggiungete ingenuamente SNAT al traffico telecamera → server:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># NON FATELO</span>
+</span></span><span class="line"><span class="cl">iptables -t nat -A POSTROUTING -s 192.168.2.0/24 -d 192.168.1.X <span class="se">\
+</span></span></span><span class="line"><span class="cl">    -p tcp --dport <span class="m">4000</span> -j SNAT --to-source 172.14.1.1</span></span></code></pre></div></div>
+<p>La telecamera invia un SYN da <code>192.168.2.4</code> verso <code>172.14.1.1:4000</code>. Il DNAT riscrive la destinazione verso il server (<code>192.168.1.X:4000</code>). Il frame raggiunge <code>POSTROUTING</code> e lo SNAT riscrive la sorgente in <code>172.14.1.1</code> (un IP locale del router). Il server riceve un SYN che <em>sembra</em> venire da <code>172.14.1.1:porta-casuale</code>. Lo stack TCP del server invia il SYN-ACK verso <code>172.14.1.1:porta-casuale</code> — che è l&rsquo;<strong>IP del router stesso</strong>. Il router accetta il SYN-ACK localmente come un pacchetto destinato a sé stesso, non lo instrada mai verso l&rsquo;esterno, e la connessione resta semplicemente in <code>SYN_RECV</code> finché la telecamera non si arrende.</p>
+<p>Il sintomo è inequivocabile:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">cat /proc/net/nf_conntrack <span class="p">|</span> grep <span class="m">4000</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># SYN_RECV src=192.168.2.2 dst=192.168.1.X sport=CASUALE dport=4000</span></span></span></code></pre></div></div>
+<p>Quella singola riga è ciò che tutti quelli che inseguono &ldquo;le telecamere si connettono al WiFi ma non si registrano mai&rdquo; vedono nella tabella conntrack. Il fix è:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Rimuovere la regola sbagliata</span>
+</span></span><span class="line"><span class="cl">iptables -t nat -D POSTROUTING -s 192.168.2.0/24 -d 192.168.1.X <span class="se">\
+</span></span></span><span class="line"><span class="cl">    -p tcp --dport <span class="m">4000</span> -j SNAT --to-source 172.14.1.1
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Flush delle voci conntrack scadute</span>
+</span></span><span class="line"><span class="cl">conntrack -D -p tcp --dport <span class="m">4000</span></span></span></code></pre></div></div>
+<blockquote><p><strong>L&rsquo;asimmetria:</strong> C&rsquo;è <em>una</em> direzione dove lo SNAT <strong>è</strong> richiesto, ed è il percorso di ritorno: server → telecamera (es. chiamate REST <code>arm</code> e <code>pirled</code>). Le telecamere Arlo hanno un firewall interno che accetta connessioni solo dall&rsquo;IP del gateway, quindi senza SNAT quegli endpoint restituiscono sempre <code>{&quot;result&quot;: false}</code>. Lo script S99 (prossima sezione) gestisce questo — ma il percorso telecamera → server <strong>non deve mai</strong> essere SNATtato.</p>
+</blockquote>
+<h3 class="relative group">4.5 Lo script completo <code>S99arlo</code> (link + estratto)
+    <div id="45-lo-script-completo-s99arlo-link--estratto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#45-lo-script-completo-s99arlo-link--estratto" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Lo script di avvio completo, idempotente, che gestisce le particolarità Netgear è a <a href="https://github.com/mmornati/arlo-base-station/blob/main/rbr760/S99arlo"  target="_blank" rel="noreferrer"><code>rbr760/S99arlo</code></a> nel repository di accompagnamento. Sono 92 righe, commenti inclusi. L&rsquo;estratto qui sotto è una versione semplificata per illustrazione; i tre bit non ovvi sono evidenziati.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="cp">#!/bin/sh /etc/rc.common
+</span></span></span><span class="line"><span class="cl"><span class="nv">START</span><span class="o">=</span><span class="m">99</span>   <span class="c1"># viene eseguito DOPO tutti gli script init Netgear che toccano dni_guest_udhcpd</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">start<span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nv">GUEST_BR</span><span class="o">=</span><span class="s2">&#34;br-guest&#34;</span>
+</span></span><span class="line"><span class="cl">    <span class="nv">SERVER</span><span class="o">=</span><span class="s2">&#34;192.168.1.X&#34;</span>        <span class="c1"># l&#39;IP LAN del vostro server</span>
+</span></span><span class="line"><span class="cl">    <span class="nv">GATEWAY</span><span class="o">=</span><span class="s2">&#34;172.14.1.1&#34;</span>        <span class="c1"># costante wire-protocol Arlo — NON cambiare</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># 1. Aggiunta IP alias idempotente (già presente? skip silenziosamente)</span>
+</span></span><span class="line"><span class="cl">    ip addr add <span class="si">${</span><span class="nv">GATEWAY</span><span class="si">}</span>/24 dev <span class="si">${</span><span class="nv">GUEST_BR</span><span class="si">}</span> 2&gt;/dev/null <span class="o">||</span> <span class="nb">true</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># 2. Riscrivere la config del daemon proprietario (NON UCI — vedi §4.1)</span>
+</span></span><span class="line"><span class="cl">    sed -i <span class="s2">&#34;s/option router .*/option router </span><span class="si">${</span><span class="nv">GATEWAY</span><span class="si">}</span><span class="s2">/&#34;</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">        /tmp/dni_udhcpd_guest.conf 2&gt;/dev/null
+</span></span><span class="line"><span class="cl">    sed -i <span class="s2">&#34;s/option dns .*/option dns 1.1.1.1/&#34;</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">        /tmp/dni_udhcpd_guest.conf 2&gt;/dev/null
+</span></span><span class="line"><span class="cl">    grep -q <span class="s2">&#34;1.0.0.1&#34;</span> /tmp/dni_udhcpd_guest.conf <span class="se">\
+</span></span></span><span class="line"><span class="cl">        <span class="o">||</span> <span class="nb">echo</span> <span class="s2">&#34;option dns 1.0.0.1&#34;</span> &gt;&gt; /tmp/dni_udhcpd_guest.conf
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># 3. Riavviare dni_guest_udhcpd (leggerà la nuova config adesso)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="o">[</span> -f /var/run/dni_guest_udhcpd.pid <span class="o">]</span><span class="p">;</span> <span class="k">then</span>
+</span></span><span class="line"><span class="cl">        <span class="nb">kill</span> -9 <span class="k">$(</span>cat /var/run/dni_guest_udhcpd.pid<span class="k">)</span> 2&gt;/dev/null
+</span></span><span class="line"><span class="cl">    <span class="k">fi</span>
+</span></span><span class="line"><span class="cl">    /sbin/dni_guest_udhcpd /tmp/dni_udhcpd_guest.conf
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># 4. DNAT — telecamera → server (l&#39;unico NAT di cui abbiamo bisogno su questo percorso)</span>
+</span></span><span class="line"><span class="cl">    iptables -t nat -A PREROUTING -i <span class="si">${</span><span class="nv">GUEST_BR</span><span class="si">}</span> -p tcp --dport <span class="m">4000</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">        -j DNAT --to-destination <span class="si">${</span><span class="nv">SERVER</span><span class="si">}</span>:4000
+</span></span><span class="line"><span class="cl">    iptables -t nat -A PREROUTING -i <span class="si">${</span><span class="nv">GUEST_BR</span><span class="si">}</span> -p tcp --dport <span class="m">4100</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">        -j DNAT --to-destination <span class="si">${</span><span class="nv">SERVER</span><span class="si">}</span>:4100
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># 5. SNAT — server → telecamere (così le telecamere accettano arm/pirled</span>
+</span></span><span class="line"><span class="cl">    <span class="c1">#    dall&#39;IP &#34;gateway&#34;).</span>
+</span></span><span class="line"><span class="cl">    <span class="c1">#    NOTA: questa è la direzione OPPOSTA al loop hairpin sopra.</span>
+</span></span><span class="line"><span class="cl">    <span class="c1">#    Senza questo, le telecamere restituiscono {&#34;result&#34;: false} su /arm e /pirled.</span>
+</span></span><span class="line"><span class="cl">    iptables -t nat -A POSTROUTING -s <span class="si">${</span><span class="nv">SERVER</span><span class="si">}</span> -d 192.168.2.0/24 <span class="se">\
+</span></span></span><span class="line"><span class="cl">        -j SNAT --to-source <span class="si">${</span><span class="nv">GATEWAY</span><span class="si">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># 6. Regole FORWARD — INSERIRE alla posizione 1, PRIMA delle catene ODM (§4.3)</span>
+</span></span><span class="line"><span class="cl">    iptables -I FORWARD <span class="m">1</span> -i <span class="si">${</span><span class="nv">GUEST_BR</span><span class="si">}</span> -d <span class="si">${</span><span class="nv">SERVER</span><span class="si">}</span> -j ACCEPT
+</span></span><span class="line"><span class="cl">    iptables -I FORWARD <span class="m">1</span> -i br-lan -o <span class="si">${</span><span class="nv">GUEST_BR</span><span class="si">}</span> -s <span class="si">${</span><span class="nv">SERVER</span><span class="si">}</span> -j ACCEPT
+</span></span><span class="line"><span class="cl">    iptables -I FORWARD <span class="m">1</span> -i br-lan -o <span class="si">${</span><span class="nv">GUEST_BR</span><span class="si">}</span> -d 192.168.2.0/24 -j ACCEPT
+</span></span><span class="line"><span class="cl"><span class="o">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">stop<span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">    :
+</span></span><span class="line"><span class="cl"><span class="o">}</span></span></span></code></pre></div></div>
+<p>Lo script va in <code>/etc/rc.d/S99arlo</code> e viene invocato a ogni boot. Per renderlo eseguibile e lanciarlo una volta:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">chmod +x /etc/rc.d/S99arlo
+</span></span><span class="line"><span class="cl">/etc/rc.d/S99arlo start</span></span></code></pre></div></div>
+<p>Una spiegazione completa riga per riga vive a <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a>; il file dello script è la fonte canonica.</p>
+
+<h3 class="relative group">4.6 Verificare le regole
+    <div id="46-verificare-le-regole" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#46-verificare-le-regole" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># DNAT deve mostrare 2 righe (una per porta)</span>
+</span></span><span class="line"><span class="cl">iptables -t nat -L PREROUTING -n -v <span class="p">|</span> grep -E <span class="s2">&#34;4000|4100&#34;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Le regole FORWARD devono essere alle righe 1-3 (PRIMA delle catene ODM)</span>
+</span></span><span class="line"><span class="cl">iptables -L FORWARD -n -v --line-numbers <span class="p">|</span> head -10
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># L&#39;IP virtuale deve essere presente su br-guest</span>
+</span></span><span class="line"><span class="cl">ip addr show br-guest <span class="p">|</span> grep 172.14
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Il DHCP guest deve avere option router = 172.14.1.1</span>
+</span></span><span class="line"><span class="cl">cat /tmp/dni_udhcpd_guest.conf <span class="p">|</span> grep -E <span class="s2">&#34;router|dns&#34;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># POSTROUTING deve avere ESATTAMENTE UNA regola SNAT (server → telecamere)</span>
+</span></span><span class="line"><span class="cl">iptables -t nat -L POSTROUTING -n -v</span></span></code></pre></div></div>
+<p>Se le regole FORWARD non sono alle righe 1-3, rilanciate con <code>iptables -I FORWARD 1 ...</code> (non <code>-A</code>). Se lo SNAT manca o ha <code>-d ${SERVER}</code> invece di <code>-d 192.168.2.0/24</code>, le vostre chiamate REST arm/pirled restituiranno <code>false</code>.</p>
+
+<h2 class="relative group">Passo 5 — Installare arlo-cam-api sul Server
+    <div id="passo-5--installare-arlo-cam-api-sul-server" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-5--installare-arlo-cam-api-sul-server" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Lo strato di rete è il focus di <em>questo</em> articolo. L&rsquo;installazione di <code>arlo-cam-api</code> è il focus del <em>Post 2</em> — per contesto mostrerò il minimo che deve essere in esecuzione prima che le telecamere possano registrarsi.</p>
+<p>Le dipendenze dei pacchetti Debian sul server:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sudo apt update
+</span></span><span class="line"><span class="cl">sudo apt install -y python3-pip python3-venv git ffmpeg</span></span></code></pre></div></div>
+<p>Poi clonare e installare:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">git clone https://github.com/brianschrameck/arlo-cam-api.git
+</span></span><span class="line"><span class="cl"><span class="nb">cd</span> arlo-cam-api
+</span></span><span class="line"><span class="cl">python3 -m venv venv
+</span></span><span class="line"><span class="cl"><span class="nb">source</span> venv/bin/activate
+</span></span><span class="line"><span class="cl">pip install -r requirements.txt</span></span></code></pre></div></div>
+<p><code>requirements.txt</code> minimo:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">Flask==1.1.4
+</span></span><span class="line"><span class="cl">pycryptodome
+</span></span><span class="line"><span class="cl">requests</span></span></code></pre></div></div>
+<p>Poi lanciarlo:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">python server.py
+</span></span><span class="line"><span class="cl"><span class="c1"># * Running on http://0.0.0.0:4000</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># * REST API on http://0.0.0.0:5000</span></span></span></code></pre></div></div>
+<p>Per farlo sopravvivere ai reboot usiamo una unit systemd:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-ini" data-lang="ini"><span class="line"><span class="cl"><span class="c1"># /etc/systemd/system/arlo-cam-api.service</span>
+</span></span><span class="line"><span class="cl"><span class="k">[Unit]</span>
+</span></span><span class="line"><span class="cl"><span class="na">Description</span><span class="o">=</span><span class="s">Arlo Camera API Server</span>
+</span></span><span class="line"><span class="cl"><span class="na">After</span><span class="o">=</span><span class="s">network.target</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="k">[Service]</span>
+</span></span><span class="line"><span class="cl"><span class="na">Type</span><span class="o">=</span><span class="s">simple</span>
+</span></span><span class="line"><span class="cl"><span class="na">User</span><span class="o">=</span><span class="s">arlo</span>
+</span></span><span class="line"><span class="cl"><span class="na">WorkingDirectory</span><span class="o">=</span><span class="s">/home/arlo/arlo-cam-api</span>
+</span></span><span class="line"><span class="cl"><span class="na">ExecStart</span><span class="o">=</span><span class="s">/home/arlo/arlo-cam-api/venv/bin/python server.py</span>
+</span></span><span class="line"><span class="cl"><span class="na">Restart</span><span class="o">=</span><span class="s">always</span>
+</span></span><span class="line"><span class="cl"><span class="na">RestartSec</span><span class="o">=</span><span class="s">5</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="k">[Install]</span>
+</span></span><span class="line"><span class="cl"><span class="na">WantedBy</span><span class="o">=</span><span class="s">multi-user.target</span></span></span></code></pre></div></div>
+<p>Abilitare e avviare:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sudo systemctl <span class="nb">enable</span> arlo-cam-api
+</span></span><span class="line"><span class="cl">sudo systemctl start arlo-cam-api
+</span></span><span class="line"><span class="cl">sudo systemctl status arlo-cam-api</span></span></code></pre></div></div>
+<p>Il Post 2 completo copre: <code>server.py</code> patchato per correggere il bug auto-register-on-restart, il handler di movimento <code>arlo-snapshot</code> a due endpoint, e il layout Docker Compose. Per questo articolo l&rsquo;importante è che:</p>
+<ul>
+<li>La porta 4000 è bind e in ascolto sull&rsquo;IP LAN del server</li>
+<li>Il server può raggiungere la sottorete telecamere (192.168.2.0/24) tramite le regole FORWARD dell&rsquo;Orbi</li>
+<li>Il server restituisce un ack di registrazione Arlo valido a qualsiasi SYN sulla porta 4000</li>
+</ul>
+<p>Se volete testare il percorso end-to-end prima di toccare le telecamere, fate questo dal server:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Confermare che arlo-cam-api è attivo</span>
+</span></span><span class="line"><span class="cl">curl http://192.168.1.X:5000/device
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Confermare che il DNAT è raggiungibile dal router stesso</span>
+</span></span><span class="line"><span class="cl">ssh root@&lt;router-ip&gt; <span class="s1">&#39;curl http://192.168.1.X:5000/status&#39;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Confermare una richiesta a forma di telecamera da un telefono sul WiFi guest</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># (dopo che almeno una telecamera si è registrata)</span>
+</span></span><span class="line"><span class="cl">curl -X POST http://192.168.1.X:5000/device/XXXXXXXXXXXX/arm <span class="se">\
+</span></span></span><span class="line"><span class="cl">     -H <span class="s2">&#34;Content-Type: application/json&#34;</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">     -d <span class="s1">&#39;{&#34;arm&#34;: true}&#39;</span></span></span></code></pre></div></div>
+<p>Se <code>device</code> restituisce <code>[]</code> non siete ancora registrati. Procedete al Passo 6.</p>
+
+<h2 class="relative group">Passo 6 — Accoppiare le Telecamere
+    <div id="passo-6--accoppiare-le-telecamere" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-6--accoppiare-le-telecamere" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<blockquote><p><strong>Gotcha Orbi critico — WPS non funziona sui VAP guest.</strong></p>
+<p>Il firmware RBR760 è un OpenWrt customizzato che esegue l&rsquo;<code>hostapd</code> proprietario Netgear e il firewall ODM. <strong>WPS Push Button Configuration (PBC) NON funziona sui VAP guest (<code>ath02</code>/<code>ath21</code>)</strong> — il comando <code>wps_pbc</code> restituisce <code>FAIL</code>. WPS funziona solo sui VAP principali (<code>ath0</code>/<code>ath1</code>/<code>ath2</code>). Questo significa che il workflow &ldquo;premere WPS sull&rsquo;Orbi e sulla telecamera&rdquo; che funziona per i router normali qui andrà silenziosamente in no-op.</p>
+</blockquote><p>Il workaround è usare la stazione base Arlo originale per l&rsquo;accoppiamento WPS, poi spegnerla e lasciare che le telecamere si riconnettano alla rete guest Orbi (che ha lo <em>stesso</em> SSID e PSK).</p>
+
+<h3 class="relative group">6.1 Accoppiare con la stazione base Arlo originale (richiesto)
+    <div id="61-accoppiare-con-la-stazione-base-arlo-originale-richiesto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#61-accoppiare-con-la-stazione-base-arlo-originale-richiesto" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Per ogni telecamera:</p>
+<ol>
+<li><strong>Accendere</strong> la vostra stazione base Arlo originale</li>
+<li><strong>Factory reset</strong> di ogni telecamera (tenere premuto il pulsante Sync per 10-15 s finché il LED non lampeggia in arancione, poi rilasciare). Il lampeggio arancione significa che la telecamera è in modalità accoppiamento.</li>
+<li>Premere <strong>Sync sulla stazione base</strong> (entro 2 minuti).</li>
+<li>La telecamera si accoppia, il LED diventa blu brevemente, poi lampeggia.</li>
+<li>La telecamera si associa all&rsquo;SSID della stazione base (<code>ARLO_VMB_XXXXXXXXX</code>) e PSK.</li>
+<li><strong>Spegnere</strong> la stazione base originale (scollegarla).</li>
+</ol>
+
+<h3 class="relative group">6.2 Le telecamere si riconnettono alla rete guest Orbi
+    <div id="62-le-telecamere-si-riconnettono-alla-rete-guest-orbi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#62-le-telecamere-si-riconnettono-alla-rete-guest-orbi" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Dopo che la stazione base è spenta, le telecamere:</p>
+<ol>
+<li>Perderanno la connessione entro 30-60 s.</li>
+<li>Scansioneranno le reti WiFi con SSID <code>ARLO_VMB_XXXXXXXXX</code>.</li>
+<li>Troveranno la rete guest Orbi che trasmette quell&rsquo;SSID (stesso nome, stessa PSK).</li>
+<li>Si assoceranno automaticamente.</li>
+<li>Otterranno un IP via DHCP da <code>dni_guest_udhcpd</code> (es. <code>192.168.2.2</code>, <code>192.168.2.3</code>).</li>
+<li>Riceveranno <code>option router 172.14.1.1</code> tramite l&rsquo;opzione DHCP 3.</li>
+<li>Apriranno una connessione TCP verso <code>172.14.1.1:4000</code>.</li>
+<li>La regola DNAT riscrive la destinazione verso <code>192.168.1.X:4000</code>.</li>
+<li><code>arlo-cam-api</code> risponde nel protocollo Arlo e la registrazione è completata.</li>
+</ol>
+<p>Questo processo richiede 1-5 minuti per telecamera. Tutte e tre le mie sono tornate online entro due minuti — nessuna ha avuto bisogno di un secondo tentativo WPS una volta che la stazione base è stata scollegata.</p>
+
+<h3 class="relative group">6.3 Verificare la connessione
+    <div id="63-verificare-la-connessione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#63-verificare-la-connessione" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Sull&rsquo;RBR760:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Controllare il file dei lease DHCP — gli IP delle telecamere appariranno qui</span>
+</span></span><span class="line"><span class="cl">cat /tmp/dni_udhcpd_guest.leases
+</span></span><span class="line"><span class="cl"><span class="c1"># 192.168.2.2 XX:XX:XX:XX:XX:XX XXXXXXXXXXXX *</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># 192.168.2.3 XX:XX:XX:XX:XX:XX XXXXXXXXXXXX *</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># 192.168.2.4 XX:XX:XX:XX:XX:XX XXXXXXXXXXXX *</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># O controllare ARP sul bridge guest</span>
+</span></span><span class="line"><span class="cl">arp -n -i br-guest</span></span></code></pre></div></div>
+<p>Sul server, confermare che <code>arlo-cam-api</code> le ha registrate:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">curl http://localhost:5000/device <span class="p">|</span> python -m json.tool</span></span></code></pre></div></div>
+<p>Output atteso:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">[</span>
+</span></span><span class="line"><span class="cl">  <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;friendly_name&#34;</span><span class="p">:</span> <span class="s2">&#34;XXXXXXXXXXXX&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;hostname&#34;</span><span class="p">:</span> <span class="s2">&#34;VMC4040P-XXXXX&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;ip&#34;</span><span class="p">:</span> <span class="s2">&#34;192.168.2.2&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;serial_number&#34;</span><span class="p">:</span> <span class="s2">&#34;XXXXXXXXXXXX&#34;</span>
+</span></span><span class="line"><span class="cl">  <span class="p">},</span>
+</span></span><span class="line"><span class="cl">  <span class="err">...</span>
+</span></span><span class="line"><span class="cl"><span class="p">]</span></span></span></code></pre></div></div>
+<p>Se <code>device</code> restituisce <code>[]</code> dopo 5 minuti, la causa più probabile è il bug SNAT-from-camera-direction di §4.4. Controllate <code>conntrack</code> per <code>SYN_RECV</code> e fate pulizia.</p>
+
+<h2 class="relative group">Passo 7 — Rendere Tutto Persistente
+    <div id="passo-7--rendere-tutto-persistente" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-7--rendere-tutto-persistente" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<blockquote><p><strong>Un gotcha universale.</strong> I cambiamenti UCI (<code>uci commit</code>) sopravvivono ai reboot (sono memorizzati nell&rsquo;overlay scrivibile). I cambiamenti NVRAM (<code>nvram commit</code>) sopravvivono ai reboot. Gli script <code>/etc/rc.d/</code> sopravvivono ai reboot. <strong>Ma telnet no</strong> — viene cancellato a ogni reboot, e dovete rieseguire <code>telnet-enable.py</code> per recuperarlo. Non c&rsquo;è modo di aggirare questo senza re-flashare il router.</p>
+</blockquote><p>La checklist di persistenza:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Elemento</th>
+					<th>Metodo</th>
+					<th>Sopravvive al reboot?</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Accesso telnet</td>
+					<td>Rieseguire <code>telnet-enable.py</code></td>
+					<td>No</td>
+			</tr>
+			<tr>
+					<td>SSID guest</td>
+					<td>UCI commit (<code>uci commit wireless</code>)</td>
+					<td>Sì</td>
+			</tr>
+			<tr>
+					<td>Override DHCP guest</td>
+					<td><code>/etc/rc.d/S99arlo</code> (<code>START=99</code>)</td>
+					<td>Sì (idempotente su tmpfs)</td>
+			</tr>
+			<tr>
+					<td>IP gateway virtuale</td>
+					<td><code>/etc/rc.d/S99arlo</code></td>
+					<td>Sì</td>
+			</tr>
+			<tr>
+					<td>iptables DNAT/SNAT</td>
+					<td><code>/etc/rc.d/S99arlo</code></td>
+					<td>Sì</td>
+			</tr>
+			<tr>
+					<td>Aggiornamento auto disabilitato</td>
+					<td>NVRAM commit (<code>nvram commit</code>)</td>
+					<td>Sì</td>
+			</tr>
+			<tr>
+					<td><code>arlo-cam-api</code> lato server</td>
+					<td>servizio systemd (<code>arlo-cam-api.service</code>)</td>
+					<td>Sì</td>
+			</tr>
+			<tr>
+					<td>Registrazioni su disco</td>
+					<td>Mount persistente</td>
+					<td>Sì</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">7.1 Creare uno script di riabilitazione telnet sul server
+    <div id="71-creare-uno-script-di-riabilitazione-telnet-sul-server" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#71-creare-uno-script-di-riabilitazione-telnet-sul-server" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="cp">#!/bin/bash
+</span></span></span><span class="line"><span class="cl"><span class="c1"># /home/arlo/re-enable-telnet.sh</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># Da lanciare DOPO ogni reboot dell&#39;RBR760.</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nb">cd</span> /home/arlo/netgear_telnet
+</span></span><span class="line"><span class="cl">python3 telnet-enable.py &lt;router-ip&gt; XX:XX:XX:XX:XX:XX admin <span class="s1">&#39;vostra_password_router&#39;</span></span></span></code></pre></div></div>
+<p>Collegatelo al cron:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">crontab -e
+</span></span><span class="line"><span class="cl"><span class="c1"># Aggiungere questa riga:</span>
+</span></span><span class="line"><span class="cl">@reboot sleep <span class="m">30</span> <span class="o">&amp;&amp;</span> /home/arlo/re-enable-telnet.sh &gt;&gt; /tmp/arlo-telnet.log 2&gt;<span class="p">&amp;</span><span class="m">1</span></span></span></code></pre></div></div>
+<p>Lo sleep di 30 secondi è perché l&rsquo;Orbi ci mette un po&rsquo; a risalire dopo un reboot; lo script riproverà indefinitamente.</p>
+
+<h3 class="relative group">7.2 Verificare lo script S99 sul router
+    <div id="72-verificare-lo-script-s99-sul-router" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#72-verificare-lo-script-s99-sul-router" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Dopo ogni reboot, una volta rientrati in telnet:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">ls -la /etc/rc.d/S99arlo
+</span></span><span class="line"><span class="cl"><span class="c1"># -rwxr-xr-x 1 root root 1234 Jul 17 10:00 S99arlo</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Controllare che non abbia errori di sintassi</span>
+</span></span><span class="line"><span class="cl">sh -n /etc/rc.d/S99arlo
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Lanciarlo manualmente per essere sicuri</span>
+</span></span><span class="line"><span class="cl">/etc/rc.d/S99arlo start
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Ri-verificare lo stato di iptables + IP + DHCP risultante</span>
+</span></span><span class="line"><span class="cl">iptables -t nat -L PREROUTING -n -v <span class="p">|</span> grep -E <span class="s2">&#34;4000|4100&#34;</span>
+</span></span><span class="line"><span class="cl">ip addr show br-guest <span class="p">|</span> grep 172.14</span></span></code></pre></div></div>
+<p>Se le regole mancano dopo un reboot ma <code>S99arlo</code> è in <code>/etc/rc.d/</code>, allora sta gareggiando con l&rsquo;init Netgear. Aumentate il numero di avvio (es. <code>S99arlo</code> → <code>S98arlo</code> è la direzione sbagliata; lo volete dopo gli script Netgear, provate quindi <code>S99arlo</code> poi <code>S991arlo</code>).</p>
+
+<h3 class="relative group">7.3 Cosa si perde con un aggiornamento firmware (tutto)
+    <div id="73-cosa-si-perde-con-un-aggiornamento-firmware-tutto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#73-cosa-si-perde-con-un-aggiornamento-firmware-tutto" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Vale la pena ripeterlo: <strong>un aggiornamento firmware Netgear cancella tutto ciò che abbiamo fatto</strong>. L&rsquo;SSID torna al suo valore originale, il daemon DHCP si resetta, le catene iptables si svuotano, i commit NVRAM restano (bene) ma la chiave SSID guest viene resettata al default Netgear.</p>
+<p>Dopo qualsiasi aggiornamento firmware:</p>
+<ol>
+<li>Riabilitare telnet (potrebbe non funzionare contro il nuovo firmware).</li>
+<li>Rilanciare tutti i comandi del Passo 3.</li>
+<li>Riposizionare <code>/etc/rc.d/S99arlo</code> e fare <code>chmod +x</code>.</li>
+<li>Rilanciare <code>/etc/rc.d/S99arlo start</code>.</li>
+</ol>
+<p>Se il nuovo firmware è V7, siete bloccati — il tool telnet-enable non è noto per funzionare contro V7 e i post del forum del 2024 non hanno un metodo funzionante. Restate su V6.3.x.</p>
+
+<h2 class="relative group">Passo 8 — Tweaks Telnet Opzionali
+    <div id="passo-8--tweaks-telnet-opzionali" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-8--tweaks-telnet-opzionali" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Una volta che avete telecamere funzionanti probabilmente vorrete fare tweak su alcune altre impostazioni sull&rsquo;RBR760 che la GUI non espone. La lista completa vive nel mio repository di accompagnamento a <a href="https://github.com/mmornati/arlo-base-station/blob/main/docs/lessons-learned.md"  target="_blank" rel="noreferrer">arlo-base-station/docs/lessons-learned.md</a>; le tre che uso di più:</p>
+
+<h3 class="relative group">8.1 Disabilitare il DNS hijack
+    <div id="81-disabilitare-il-dns-hijack" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#81-disabilitare-il-dns-hijack" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;RBR760 è hardcoded per fornire il proprio IP (<router-ip>) come DNS via DHCP sulla <em>LAN principale</em>. Questo rompe il DNS split-horizon e rende Pi-hole impossibile. Fissare tramite la manopola UCI non documentata:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uci get network.globals.dns_hijack_enable
+</span></span><span class="line"><span class="cl">uci <span class="nb">set</span> network.globals.dns_hijack_enable<span class="o">=</span><span class="s1">&#39;0&#39;</span>
+</span></span><span class="line"><span class="cl">uci commit</span></span></code></pre></div></div>
+
+<h3 class="relative group">8.2 Forzare DNS reali tramite opzione DHCP 6 (LAN, non guest)
+    <div id="82-forzare-dns-reali-tramite-opzione-dhcp-6-lan-non-guest" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#82-forzare-dns-reali-tramite-opzione-dhcp-6-lan-non-guest" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uci delete dhcp.@dnsmasq<span class="o">[</span>0<span class="o">]</span>.dhcp_option 2&gt;/dev/null
+</span></span><span class="line"><span class="cl">uci add_list dhcp.@dnsmasq<span class="o">[</span>0<span class="o">]</span>.dhcp_option<span class="o">=</span><span class="s1">&#39;6,1.1.1.1&#39;</span>
+</span></span><span class="line"><span class="cl">uci add_list dhcp.@dnsmasq<span class="o">[</span>0<span class="o">]</span>.dhcp_option<span class="o">=</span><span class="s1">&#39;6,1.0.0.1&#39;</span>
+</span></span><span class="line"><span class="cl">uci commit
+</span></span><span class="line"><span class="cl">/etc/init.d/dnsmasq restart
+</span></span><span class="line"><span class="cl">cat /tmp/etc/dnsmasq.conf <span class="p">|</span> grep dhcp-option</span></span></code></pre></div></div>
+<p>Questo influenza solo la LAN principale — il DHCP guest resta <code>dni_guest_udhcpd</code> e ha il suo trattamento in <code>S99arlo</code>.</p>
+
+<h3 class="relative group">8.3 Aggiungere un lease DHCP statico per il server
+    <div id="83-aggiungere-un-lease-dhcp-statico-per-il-server" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#83-aggiungere-un-lease-dhcp-statico-per-il-server" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uci add dhcp host
+</span></span><span class="line"><span class="cl">uci <span class="nb">set</span> dhcp.@host<span class="o">[</span>-1<span class="o">]</span>.name<span class="o">=</span><span class="s1">&#39;ARLO-SERVER&#39;</span>
+</span></span><span class="line"><span class="cl">uci <span class="nb">set</span> dhcp.@host<span class="o">[</span>-1<span class="o">]</span>.mac<span class="o">=</span><span class="s1">&#39;XX:XX:XX:XX:XX:XX&#39;</span>  <span class="c1"># MAC server</span>
+</span></span><span class="line"><span class="cl">uci <span class="nb">set</span> dhcp.@host<span class="o">[</span>-1<span class="o">]</span>.ip<span class="o">=</span><span class="s1">&#39;192.168.1.X&#39;</span>
+</span></span><span class="line"><span class="cl">uci commit
+</span></span><span class="line"><span class="cl">/etc/init.d/dnsmasq restart</span></span></code></pre></div></div>
+<p>Anche se il server è su una connessione cablata e il lease non è tecnicamente richiesto, avere un IP server stabile fa sì che le regole iptables DNAT sopravvivano alle rotazioni di MAC (es. sostituite il Pi con un N100).</p>
+
+<h2 class="relative group">Troubleshooting
+    <div id="troubleshooting" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#troubleshooting" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Lo strato di rete ha il suo catalogo di sette sapori di dolore. Il Post 3 raccoglierà tutto attraverso i tre articoli della serie; quelli specifici della rete sono sotto.</p>
+
+<h3 class="relative group">1. Le telecamere si connettono al WiFi ma non si registrano mai (SYN_RECV)
+    <div id="1-le-telecamere-si-connettono-al-wifi-ma-non-si-registrano-mai-syn_recv" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-le-telecamere-si-connettono-al-wifi-ma-non-si-registrano-mai-syn_recv" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">cat /proc/net/nf_conntrack <span class="p">|</span> grep <span class="m">4000</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># SYN_RECV src=192.168.2.2 dst=192.168.1.X sport=CASUALE dport=4000</span></span></span></code></pre></div></div>
+<p><strong>Causa A — Lo SNAT nella direzione sbagliata sta causando un loop hairpin.</strong> Rimuovete la regola sbagliata:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">iptables -t nat -D POSTROUTING -d 192.168.1.X -p tcp --dport <span class="m">4000</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">    -j SNAT --to-source 172.14.1.1 2&gt;/dev/null
+</span></span><span class="line"><span class="cl">conntrack -D -p tcp --dport <span class="m">4000</span></span></span></code></pre></div></div>
+<p><strong>Causa B — Le regole FORWARD sono in fondo alla catena, dopo ODM.</strong> Re-inserire:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">iptables -I FORWARD <span class="m">1</span> -i br-guest -d 192.168.1.X -j ACCEPT
+</span></span><span class="line"><span class="cl">iptables -I FORWARD <span class="m">1</span> -i br-lan -o br-guest -s 192.168.1.X -j ACCEPT
+</span></span><span class="line"><span class="cl">iptables -I FORWARD <span class="m">1</span> -i br-lan -o br-guest -d 192.168.2.0/24 -j ACCEPT</span></span></code></pre></div></div>
+
+<h3 class="relative group">2. L&rsquo;accoppiamento WPS fallisce sul VAP guest
+    <div id="2-laccoppiamento-wps-fallisce-sul-vap-guest" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-laccoppiamento-wps-fallisce-sul-vap-guest" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p><code>hostapd_cli wps_pbc</code> su <code>ath02</code> restituisce <code>FAIL</code>. È voluto sul firmware RBR760. Usate la stazione base Arlo originale per l&rsquo;accoppiamento (Passo 6) poi spegnetela.</p>
+
+<h3 class="relative group">3. La rete guest è stata disabilitata nella GUI
+    <div id="3-la-rete-guest-è-stata-disabilitata-nella-gui" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-la-rete-guest-%c3%a8-stata-disabilitata-nella-gui" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Questo a volte succede dopo gli aggiornamenti firmware. Riabilitare:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uci <span class="nb">set</span> wireless.Guest2.disabled<span class="o">=</span><span class="s1">&#39;0&#39;</span>
+</span></span><span class="line"><span class="cl">uci <span class="nb">set</span> wireless.Guest5.disabled<span class="o">=</span><span class="s1">&#39;0&#39;</span>
+</span></span><span class="line"><span class="cl">uci commit wireless
+</span></span><span class="line"><span class="cl">wifi</span></span></code></pre></div></div>
+
+<h3 class="relative group">4. Regole iptables perse dopo reboot
+    <div id="4-regole-iptables-perse-dopo-reboot" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-regole-iptables-perse-dopo-reboot" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Verificate che lo script sia nel posto giusto e sia eseguibile:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">ls -la /etc/rc.d/S99arlo
+</span></span><span class="line"><span class="cl">sh -n /etc/rc.d/S99arlo
+</span></span><span class="line"><span class="cl"><span class="c1"># Nessun output = OK</span></span></span></code></pre></div></div>
+<p>Se lo script viene eseguito manualmente ma non viene preso al boot, sta gareggiando con l&rsquo;init Netgear. Rinominatelo con un numero di avvio più alto:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">mv /etc/rc.d/S99arlo /etc/rc.d/S991arlo</span></span></code></pre></div></div>
+<p><code>S991</code> è un numero di avvio più alto rispetto agli script Netgear della gamma <code>S99</code> e si esegue affidabilmente per ultimo.</p>
+
+<h3 class="relative group">5. Il DHCP guest non sta fornendo 172.14.1.1 come gateway
+    <div id="5-il-dhcp-guest-non-sta-fornendo-1721411-come-gateway" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-il-dhcp-guest-non-sta-fornendo-1721411-come-gateway" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">cat /tmp/dni_udhcpd_guest.conf <span class="p">|</span> grep -E <span class="s2">&#34;router|dns&#34;</span></span></span></code></pre></div></div>
+<p>Se <code>option router</code> è ancora <code>192.168.2.1</code>, lo script o non è stato eseguito o è stato eseguito prima che il daemon rigenerasse la config:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Forzare la rigenerazione e il riavvio</span>
+</span></span><span class="line"><span class="cl"><span class="nb">kill</span> -9 <span class="k">$(</span>cat /var/run/dni_guest_udhcpd.pid<span class="k">)</span>
+</span></span><span class="line"><span class="cl">/sbin/dni_guest_udhcpd /tmp/dni_udhcpd_guest.conf</span></span></code></pre></div></div>
+<p>Poi rilanciare <code>/etc/rc.d/S99arlo start</code>. Se il daemon rigenera immediatamente la config con <code>192.168.2.1</code>, dovete fare il <code>sed</code> dentro lo script <code>S99</code> <em>dopo</em> che il daemon rigenera — è esattamente quello che fa l&rsquo;estratto in §4.5.</p>
+
+<h3 class="relative group">6. Il comando &ldquo;passwd&rdquo; su telnet ha disabilitato il mio accesso
+    <div id="6-il-comando-passwd-su-telnet-ha-disabilitato-il-mio-accesso" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-il-comando-passwd-su-telnet-ha-disabilitato-il-mio-accesso" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Non eseguite <code>passwd</code> sull&rsquo;RBR760 — blocca telnet permanentemente su V6.3.6.x e superiori. L&rsquo;unico fix è un factory reset tramite il pulsante posteriore (graffetta per 10 s a router acceso). Perderete tutte le altre configurazioni che avete mai fatto sul router.</p>
+
+<h3 class="relative group">7. Telnet ha smesso di funzionare ma il router è acceso
+    <div id="7-telnet-ha-smesso-di-funzionare-ma-il-router-è-acceso" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-telnet-ha-smesso-di-funzionare-ma-il-router-%c3%a8-acceso" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Forse il vostro job cron lato server non è ancora stato eseguito (dopo un reboot del router)</span>
+</span></span><span class="line"><span class="cl">/home/arlo/re-enable-telnet.sh
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Forse un firmware Netgear è stato inviato automaticamente (avete dimenticato di disabilitare gli aggiornamenti?)</span>
+</span></span><span class="line"><span class="cl">nvram show <span class="p">|</span> grep auto_
+</span></span><span class="line"><span class="cl"><span class="c1"># Se uno di questi è 1 siete stati morsi</span></span></span></code></pre></div></div>
+<p>Se <code>auto_check_for_upgrade</code> è <code>1</code>, rimettetelo a <code>0</code> e controllate sotto quale versione siete ora:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">nvram get orbi_fw_version
+</span></span><span class="line"><span class="cl"><span class="c1"># Se è V7 siete bloccati</span></span></span></code></pre></div></div>
+<p>Questo è il set di debugging a sette pattern. La matrice di troubleshooting completa (incluse le particolarità lato device che elenco nel Post 2) è nella <a href="https://github.com/mmornati/arlo-base-station/blob/main/docs/troubleshooting.md"  target="_blank" rel="noreferrer">sezione troubleshooting del repository di accompagnamento</a>.</p>
+
+<h2 class="relative group">Cosa Viene Dopo
+    <div id="cosa-viene-dopo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-viene-dopo" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Questo articolo ha coperto la parte che ha la peggiore curva &ldquo;se non lo sai, non puoi Googlare&rdquo;: fare in modo che il router assomigli a una stazione base. Gli strati restanti sono più convenzionali:</p>
+<ul>
+<li><strong>Post 2</strong> — lo stack services sul server. <code>arlo-cam-api</code>, il <code>server.py</code> patchato per il bug auto-register-on-restart, l&rsquo;handler di movimento <code>arlo-snapshot</code>, MediaMTX come relay RTSP on-demand, e le tre patch che ho inviato upstream come PR #1 a <code>brianschrameck/arlo-cam-api</code>.</li>
+<li><strong>Post 3</strong> — Integrazione Home Assistant tramite sensori REST, entità Generic Camera (still + stream), il dashboard Lovelace usando <code>camera_view: auto</code>, Tailscale per l&rsquo;accesso remoto, e Scrypted se volete HomeKit.</li>
+</ul>
+<blockquote><p><strong>Una nota sullo staging.</strong> Il codice e le configurazioni completi sono a <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a>. La PR per il primo batch di file (incluso <code>rbr760/S99arlo</code> da §4.5) è aperta al momento della scrittura.</p>
+</blockquote><hr>
+<p><em>Questo è l&rsquo;articolo 1 di 3 nella serie Arlo. Il Post 2 copre lo stack services + le PR upstream. Il Post 3 copre l&rsquo;integrazione Home Assistant.</em></p>
+<p><em>Continua a leggere → <a href="https://blog.mornati.net/it/auto-ospitare-arlo-cam-api-correzioni-e-miglioramenti/" >Post 2 — Services &amp; PR upstream</a> e <a href="https://blog.mornati.net/it/integrare-arlo-auto-ospitato-con-home-assistant/" >Post 3 — Integrazione Home Assistant</a>.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/it/sostituire-la-stazione-base-arlo-con-un-router-netgear-orbi/cover.jpg"/></item></channel></rss>

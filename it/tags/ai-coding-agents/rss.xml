@@ -1,0 +1,409 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Ai-Coding-Agents on Mornati Blog</title><link>https://blog.mornati.net/it/tags/ai-coding-agents/</link><description>Recent content in Ai-Coding-Agents on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>it-IT</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 23 Aug 2026 09:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/it/tags/ai-coding-agents/rss.xml" rel="self" type="application/rss+xml"/><item><title>Il tuo contesto di input MCP: quali IDE fanno lazy loading e come LeanProxy lo mantiene piatto</title><link>https://blog.mornati.net/it/il-tuo-contesto-di-input-mcp-quali-ide-fanno-lazy-loading-e-come-leanproxy-lo-mantiene-piatto/</link><pubDate>Sun, 23 Aug 2026 09:00:00 +0000</pubDate><guid>https://blog.mornati.net/it/il-tuo-contesto-di-input-mcp-quali-ide-fanno-lazy-loading-e-come-leanproxy-lo-mantiene-piatto/</guid><description/><content:encoded><![CDATA[<p>Ogni volta che leggo qualcosa sui server MCP, la conversazione ruota quasi sempre attorno alle funzionalità: <em>&ldquo;Collega questo, collega quello, il modello ora può fare X, Y e Z.&rdquo;</em></p>
+<p>Quello che nessuno ti dice è ciò che succede davvero al tuo <strong>contesto di input</strong> nel momento esatto in cui abiliti un server.</p>
+<p>Ogni tool MCP che aggiungi porta con sé uno schema: nome, descrizione e un blueprint JSON dei parametri. Nella maggior parte degli IDE, questi schemi viaggiano con <strong>ogni singola richiesta</strong> verso il modello, che il tool venga usato o meno. Vivono nella parte del tuo input che non vedi, consumano token che il tuo provider ti addebita e divorano lo stesso budget che si dividono il tuo codice, la tua conversazione e le tue istruzioni.</p>
+<p>Il risultato? Attiva tre server, per lo sport o per lo sviluppo, e una buona fetta della finestra di contesto sta lì senza fare nulla di utile. La parte interessante, però, è che <strong>non tutti gli IDE si comportano allo stesso modo</strong>. Vediamo cosa succede davvero, in questo momento.</p>
+
+<h2 class="relative group">Se non lo usi, paghi comunque l&rsquo;affitto
+    <div id="se-non-lo-usi-paghi-comunque-laffitto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#se-non-lo-usi-paghi-comunque-laffitto" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Uno schema di tool è un piccolo documento JSON: nome del tool, descrizione leggibile e lo schema JSON dei parametri. Un server MCP come quello di GitHub ne espone decine; Garmin arriva a un centinaio.</p>
+<p>Quando un IDE lavora in modalità <em>eager</em> — la modalità predefinita per la maggior parte degli strumenti — l&rsquo;intero elenco dei tool di ogni server abilitato viene iniettato nel system prompt o nella richiesta. Il modello non può scambiarli, perché fanno parte dell&rsquo;input, turno dopo turno.</p>
+<p>Il totale sale in fretta. Della stessa &ldquo;tassa sugli schemi&rdquo; ho già parlato in un <a href="https://blog.mornati.net/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/" >post</a> precedente: solo per avere disponibili Garmin, GitHub e Intervals.icu, nel mio ambiente il costo è di circa 16.000-17.000 token per richiesta.</p>
+<p>Ma aspetta, devo fare una distinzione: non tutti gli IDE caricano le definizioni dei tool in modalità eager. Ed è qui che la storia si fa interessante.</p>
+<hr>
+
+<h2 class="relative group">Il quadro del 2026: chi fa il lazy loading dei tool MCP?
+    <div id="il-quadro-del-2026-chi-fa-il-lazy-loading-dei-tool-mcp" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-quadro-del-2026-chi-fa-il-lazy-loading-dei-tool-mcp" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ho letto la documentazione attuale e i tracker delle issue dei principali client, per vedere come ciascuno carica i tool MCP nel contesto di input. I risultati sono più variegati di quanto immagini:</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Client</th>
+					<th style="text-align: left">Strategia di caricamento (ago 2026)</th>
+					<th style="text-align: left">Lazy / on-demand</th>
+					<th style="text-align: left">Documentazione e limiti</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left"><strong>Claude Code</strong></td>
+					<td style="text-align: left"><strong>Lazy (default)</strong> — &ldquo;MCP Tool Search&rdquo;</td>
+					<td style="text-align: left">Sì; recupera on demand fino a pochi tool</td>
+					<td style="text-align: left">Richiede modelli Claude 4.5+; in alcuni setup ricade su eager (<code>docs.claude.com</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>VS Code / Copilot</strong></td>
+					<td style="text-align: left">Ibrido — lazy per i modelli in allowlist</td>
+					<td style="text-align: left">Parziale (tool search per GPT-5.x e Claude 4.5+)</td>
+					<td style="text-align: left">Limite rigido di 128 tool; raggruppamento virtuale a 64 tool (<code>code.visualstudio.com/docs</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Cursor</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Tutti i tool abilitati caricati a ogni richiesta; nessun limite documentato (<code>docs.cursor.com</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Windsurf / Devin Desktop (Cascade)</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Limite rigido di 100 tool (<code>docs.devin.ai</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Cline</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Tutte le definizioni iniettate nel system prompt in un colpo solo (<code>docs.cline.bot</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Gemini CLI</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Registry di avvio, namespace <code>mcp_&lt;server&gt;_&lt;tool&gt;</code> (<code>geminicli.com/docs</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>JetBrains AI Assistant</strong></td>
+					<td style="text-align: left">Eager (presunto)</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">I tool &ldquo;diventano disponibili&rdquo; e vengono richiamati in automatico; nessuna ricerca documentata</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>opencode</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">I documenti avvisano che i server MCP &ldquo;add to the context&rdquo; (<code>opencode.ai/docs</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Roo Code (QuillBot)</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Rimozione legata alla &ldquo;riduzione dell&rsquo;uso dei token&rdquo;; archiviato a maggio 2026</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Continue</strong></td>
+					<td style="text-align: left">Solo agent, non verificato</td>
+					<td style="text-align: left">—</td>
+					<td style="text-align: left">Probabile eager; nessun effetto sui token documentato</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Aider</strong></td>
+					<td style="text-align: left">N/D</td>
+					<td style="text-align: left">—</td>
+					<td style="text-align: left">Nessun supporto client MCP nativo</td>
+			</tr>
+	</tbody>
+</table>
+<p>Quindi, in pratica: <strong>solo Claude Code fa lazy loading di default</strong>, VS Code/Copilot lo fa solo in parte a seconda del modello, e <strong>tutti gli altri sono eager</strong> — gli schemi dei tool vanno al modello a ogni turno.</p>
+<hr>
+
+<h2 class="relative group">Claude Code: il default lazy
+    <div id="claude-code-il-default-lazy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#claude-code-il-default-lazy" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Claude Code è l&rsquo;eccezione alla regola. Da quando esiste la &ldquo;MCP Tool Search&rdquo;, i tool non vengono più iniettati tutti insieme in eager. Al contrario, il client invia un riepilogo del tool disponibile e un meccanismo dedicato, chiamato <code>ToolSearch</code>, che va a recuperare on demand gli schemi più pertinenti: storicamente, fino a <strong>pochi tool per richiesta</strong>, in base alle esigenze della task. I tool trovati in un turno restano disponibili nei turni seguenti. Nella documentazione ufficiale di Claude, <code>ENABLE_TOOL_SEARCH</code> può essere <code>true</code>, <code>auto:5</code> (recupera fino a 5 tool) o <code>false</code>: con <strong><code>false</code></strong> si torna al vecchio comportamento, con tutte le definizioni dei tool di nuovo nel contesto a ogni turno.</p>
+<p>Questa modalità &ldquo;lazy di default&rdquo;, però, richiede modelli Claude recenti (Sonnet 4.5+ / Haiku 4.5+ / Opus 4.5+). Se lo si instrada tramite <code>ANTHROPIC_BASE_URL</code> verso un gateway, o verso qualunque altro provider non-first-party, Claude Code ripiega all&rsquo;eager. La stessa cosa capita con Microsoft Foundry su Azure o con Google Cloud Agent Platform: tutto dentro.</p>
+<p>C&rsquo;è poi l&rsquo;altra funzione, meno conosciuta: la <strong>cache di discovery MCP</strong> (<code>MCP_DISCOVERY_CACHE</code>) — Claude Code ora salva in cache anche i server remoti HTTP/SSE. Un server che mostra <code>cached 2h ago · connects on first use · 5 tools</code>, se la cache è ancora fresca, nemmeno parte: la connessione arriva solo quando usi davvero il primo tool. Qui il lazy loading non si limita allo schema: è davvero il server a essere caricato, on demand.</p>
+
+<h2 class="relative group">Cursor, Windsurf, Cline, Copilot, JetBrains, opencode — la folla eager
+    <div id="cursor-windsurf-cline-copilot-jetbrains-opencode--la-folla-eager" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cursor-windsurf-cline-copilot-jetbrains-opencode--la-folla-eager" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ogni altro client che ho verificato continua a trattare tutti i tool MCP abilitati come se fossero sempre accesi. Siamo precisi, perché il comportamento esatto conta:</p>
+<ul>
+<li><strong>Cursor</strong> — riporto il testo della documentazione: &ldquo;Cursor automatically uses MCP tools listed under Available Tools when relevant&rdquo;. La sezione &ldquo;Available Tools&rdquo; fa parte della ripartizione del contesto che Cursor ora mostra, e se ne sta lì nel tuo budget già dal primo messaggio.</li>
+<li><strong>Windsurf (Devin Desktop)</strong> — Cascade riceve tutti i tool abilitati dei server MCP collegati, senza alcun caricamento on-demand. Esiste un tetto documentato: &ldquo;Cascade has a limit of <strong>100 tools</strong> at its disposal&rdquo;. Superato quel numero, tocca a te scegliere quali escludere.</li>
+<li><strong>Cline</strong> — inietta le definizioni di tutti i tool disponibili nel system prompt in un colpo solo. C&rsquo;è una discussione aperta per un &ldquo;defer loading&rdquo;/ricerca dei tool, ma non è mai stato distribuito.</li>
+<li><strong>VS Code / Copilot</strong> — l&rsquo;agente locale e l&rsquo;host dell&rsquo;agente Copilot caricano per default tutti i tool selezionati nella richiesta. Per una piccola allowlist di modelli si attiva la tool search lato client; per tutti gli altri, eager completo. E c&rsquo;è un tetto rigido di <strong>128 tool per ogni richiesta</strong>.</li>
+<li><strong>JetBrains AI Assistant</strong> — i tool &ldquo;diventano disponibili&rdquo; e vengono richiamati automaticamente, oppure tramite il tool picker; nessun lazy loading documentato.</li>
+<li><strong>opencode</strong> — l&rsquo;ho letto, candidamente, nei documenti stessi di opencode: <a href="https://opencode.ai/docs/mcp-servers/"  target="_blank" rel="noreferrer">&ldquo;When you use an MCP server, it adds to the context. This can quickly add up&hellip; MCP servers add to your context, so you want to be careful with which ones you enable.&rdquo;</a> — ed è proprio per questo che consigliano di spegnere i server.</li>
+</ul>
+<p>Quindi, nella maggior parte degli IDE, aggiungere un server (anche uno che usi di rado) <strong>allarga direttamente il contesto</strong>: perdi spazio per il codice, per i file, per le istruzioni e per la conversazione.</p>
+
+<h2 class="relative group">Il costo reale: i numeri non sono simbolici
+    <div id="il-costo-reale-i-numeri-non-sono-simbolici" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-costo-reale-i-numeri-non-sono-simbolici" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ho misurato la dimensione del &ldquo;tool namespace&rdquo; nel mio ambiente di lavoro, usando LeanProxy e la stima canonica <code>pkg/reporter.Estimator</code> (1 token ≈ 4 caratteri, envelope JSON-RPC incluso). Ho confrontato la lista dei tool MCP nativa, senza alcuno sconto di cache, con il router LeanProxy: 3 tool, circa 158 token.</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Configurazione</th>
+					<th style="text-align: left">MCP nativo (grezzo)</th>
+					<th style="text-align: left">LeanProxy (router)</th>
+					<th style="text-align: left">Risparmio</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">1 server — Intervals.icu (10 tool)</td>
+					<td style="text-align: left">1.129 token</td>
+					<td style="text-align: left">158 token</td>
+					<td style="text-align: left"><strong>86,0%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">1 server — GitHub (41 tool)</td>
+					<td style="text-align: left">4.570 token</td>
+					<td style="text-align: left">158 token</td>
+					<td style="text-align: left"><strong>96,5%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">1 server — Garmin (100 tool)</td>
+					<td style="text-align: left">11.130 token</td>
+					<td style="text-align: left">158 token</td>
+					<td style="text-align: left"><strong>98,6%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">3 server — 151 tool</td>
+					<td style="text-align: left">16.830 token</td>
+					<td style="text-align: left">158 token</td>
+					<td style="text-align: left"><strong>99,1%</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Replay delle sessioni con uno sconto prudente sul cache-read (i cache hit NON sono gratis; oggi gli sconti veri sono circa 0,1x — vedi sotto):</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Scenario</th>
+					<th style="text-align: left">MCP nativo</th>
+					<th style="text-align: left">LeanProxy</th>
+					<th style="text-align: left">Risparmio</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Sport al mattino (2 server, 4 prompt)</td>
+					<td style="text-align: left">~12.260</td>
+					<td style="text-align: left">~740</td>
+					<td style="text-align: left"><strong>94,0%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Workflow di sviluppo (2 server, 5 prompt)</td>
+					<td style="text-align: left">~7.120</td>
+					<td style="text-align: left">~925</td>
+					<td style="text-align: left"><strong>87,0%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Giornata piena (3 server, 7 prompt)</td>
+					<td style="text-align: left">~29.450</td>
+					<td style="text-align: left">~1.295</td>
+					<td style="text-align: left"><strong>95,6%</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Metodologia completa e tabelle dettagliate sono nei <a href="https://github.com/mmornati/leanproxy-mcp/blob/main/docs/benchmark-results.md"  target="_blank" rel="noreferrer">risultati dei benchmark di LeanProxy</a> (nella cartella <code>docs/</code> del repository).</p>
+<hr>
+
+<h2 class="relative group">Ma aspetta — la cache lo rende più economico, vero?
+    <div id="ma-aspetta--la-cache-lo-rende-più-economico-vero" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ma-aspetta--la-cache-lo-rende-pi%c3%b9-economico-vero" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ecco l&rsquo;argomento che sento più spesso: <em>&ldquo;Il contesto può essere enorme a causa dei miei server MCP, ma pago il prezzo pieno solo una volta — dopo, il provider serve lo stesso prefisso dalla sua prompt cache a ogni turno.&rdquo;</em></p>
+<p>È vero solo a metà, e quella metà vera è una trappola. Controlliamo i numeri attuali.</p>
+<p>Ora, ogni provider importante suddivide il prezzo dell&rsquo;input in tre categorie:</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Provider</th>
+					<th style="text-align: left">Modello</th>
+					<th style="text-align: left">Input fresco</th>
+					<th style="text-align: left">Cache <strong>write</strong></th>
+					<th style="text-align: left">Cache <strong>read</strong></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Anthropic</td>
+					<td style="text-align: left"><a href="https://claude.com/pricing"  target="_blank" rel="noreferrer">Sonnet 5</a></td>
+					<td style="text-align: left">$2.00</td>
+					<td style="text-align: left"><strong>$2.50 (1,25x)</strong></td>
+					<td style="text-align: left">$0.20 (0,10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Anthropic</td>
+					<td style="text-align: left"><a href="https://claude.com/pricing"  target="_blank" rel="noreferrer">Sonnet 4.6</a></td>
+					<td style="text-align: left">$3.00</td>
+					<td style="text-align: left"><strong>$3.75 (1,25x)</strong></td>
+					<td style="text-align: left">$0.30 (0,10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Anthropic</td>
+					<td style="text-align: left"><a href="https://claude.com/pricing"  target="_blank" rel="noreferrer">Opus 5</a></td>
+					<td style="text-align: left">$5.00</td>
+					<td style="text-align: left"><strong>$6.25 (1,25x)</strong></td>
+					<td style="text-align: left">$0.50 (0,10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">OpenAI</td>
+					<td style="text-align: left"><a href="https://platform.openai.com/docs/pricing"  target="_blank" rel="noreferrer">gpt-5.6-sol</a></td>
+					<td style="text-align: left">$4.00</td>
+					<td style="text-align: left"><strong>$5.00 (1,25x)</strong></td>
+					<td style="text-align: left">$0.40 (0,10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">OpenAI</td>
+					<td style="text-align: left"><a href="https://platform.openai.com/docs/pricing"  target="_blank" rel="noreferrer">gpt-5.5</a></td>
+					<td style="text-align: left">$5.00</td>
+					<td style="text-align: left">—(fatturato come input)</td>
+					<td style="text-align: left">$0.50 (0,10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">OpenAI</td>
+					<td style="text-align: left"><a href="https://platform.openai.com/docs/pricing"  target="_blank" rel="noreferrer">gpt-5-mini</a></td>
+					<td style="text-align: left">$0.25</td>
+					<td style="text-align: left">—(fatturato come input)</td>
+					<td style="text-align: left">$0.025 (0,10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Google</td>
+					<td style="text-align: left"><a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">Gemini 3.5 Flash</a></td>
+					<td style="text-align: left">$1.50</td>
+					<td style="text-align: left">—(nessun sovrapprezzo per la write)</td>
+					<td style="text-align: left">$0.15 (0,10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Google</td>
+					<td style="text-align: left"><a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">Gemini 3.1 Pro</a></td>
+					<td style="text-align: left">$2.00</td>
+					<td style="text-align: left">—(nessun sovrapprezzo per la write)</td>
+					<td style="text-align: left">$0.20 (0,10x)</td>
+			</tr>
+	</tbody>
+</table>
+<p><em>USD per 1 milione di token, prezzi di listino attuali (agosto 2026). &ldquo;Cache write&rdquo; è ciò che paghi quando un prefisso entra in cache; &ldquo;cache read&rdquo; è ogni volta successiva in cui lo stesso prefisso viene rinviato. Google e alcuni modelli OpenAI fatturano la prima write come input normale, invece di applicare un sovrapprezzo per la scrittura.</em></p>
+<p>Quindi la realtà dei prezzi è esattamente quella che hai descritto:</p>
+<ol>
+<li><strong>La write non è &ldquo;una volta a prezzo pieno&rdquo; — è 1,25x.</strong> La prima volta che il tuo enorme system prompt pieno di MCP entra in cache, paghi un <em>premio</em> rispetto all&rsquo;input normale.</li>
+<li><strong>La read è economica, ma non è mai zero.</strong> 0,10x dei 16.830 token totali sono comunque ~1.700 token-equivalenti <em>per turno</em>, per token che non userai mai.</li>
+<li><strong>Il TTL della cache azzera l&rsquo;orologio.</strong> La cache standard di Anthropic ha un TTL di 5 minuti. In una sessione di coding lunga — o in una da cui ti allontani — la cache scade e la richiesta successiva innesca di nuovo una write <em>fresca</em> a 1,25x dell&rsquo;intero contesto. Le sessioni multi-turno che si trascinano la ripagano più e più volte.</li>
+<li><strong>La cache non rimpicciolisce mai la finestra di contesto.</strong> I 16.830 token continuano a occupare gli stessi slot nel contesto del modello a ogni singolo turno, in cache o no. La cache è uno sconto sulla <em>fatturazione</em>, non sulla <em>capacità</em>: ti fa risparmiare denaro, ma non ti restituisce lo spazio che potrebbe contenere il tuo codice, i tuoi file o le tue istruzioni.</li>
+</ol>
+<p>Facciamo i conti. Una tipica sessione di sviluppo da 20 turni, con 3 server MCP abilitati (16.830 token di schemi) sopra un payload reale di ~20k token (~36.830 token di input), su Claude Sonnet 5 (<code>$2.00</code> input / <code>$2.50</code> write / <code>$0.20</code> read):</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left"></th>
+					<th style="text-align: right">Solo tassa sugli schemi (16.830 token)</th>
+					<th style="text-align: right">Prompt completo (36.830 token)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Turno #1 — cache <strong>write</strong></td>
+					<td style="text-align: right">~$0.042 (a 1,25x)</td>
+					<td style="text-align: right">~$0.092</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Turni #2–20 — cache <strong>read</strong> (19 hit)</td>
+					<td style="text-align: right">19 x ~$0.0034</td>
+					<td style="text-align: right">19 x ~$0.0074</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Totale sessione, solo schemi</strong></td>
+					<td style="text-align: right"><strong>~$0.106</strong></td>
+					<td style="text-align: right">~$0.232</td>
+			</tr>
+	</tbody>
+</table>
+<p>Ora la stessa sessione attraverso LeanProxy (3 tool del router, ~158 token):</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left"></th>
+					<th style="text-align: right">Solo router (158 token)</th>
+					<th style="text-align: right">Prompt completo (20.158 token)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Turno #1 — cache <strong>write</strong></td>
+					<td style="text-align: right">~$0.0004</td>
+					<td style="text-align: right">~$0.050</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Turni #2–20 — cache <strong>read</strong></td>
+					<td style="text-align: right">19 x ~$0.00003</td>
+					<td style="text-align: right">19 x ~$0.0040</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Totale sessione</strong></td>
+					<td style="text-align: right"><strong>~$0.0014</strong></td>
+					<td style="text-align: right"><strong>~$0.126</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Anche nel caso migliore — con l&rsquo;intero prefisso in cache e niente che viene espulso — <strong>portarsi dietro gli schemi MCP ti costa ben meno di un centesimo a turno, per sempre, sessione dopo sessione</strong>. L&rsquo;affermazione &ldquo;pago solo una volta&rdquo; è vera solo se una sessione dura meno del TTL di 5 minuti, non scrive mai di nuovo, e se ignori la read a 0,10x che paghi su ogni turno successivo.</p>
+<p>La parte interessante: il caching e LeanProxy sono <em>additivi</em>. Il prompt caching abbassa il <em>dollaro</em> per token; LeanProxy abbassa il <em>numero di token</em>. Rispondono a domande diverse — e LeanProxy aiuta sia che la cache faccia hit sia che faccia miss:</p>
+<ul>
+<li>Se la cache fa <strong>hit</strong>: paghi 0,10x di 158 token invece di 0,10x di 16.830.</li>
+<li>Se la cache fa <strong>miss</strong> o scade (TTL di 5 minuti): paghi 1,25x di 158 token invece di 1,25x di 16.830 — ed è proprio il caso più costoso, quello che LeanProxy protegge.</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Come LeanProxy mantiene piatto il tuo contesto
+    <div id="come-leanproxy-mantiene-piatto-il-tuo-contesto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#come-leanproxy-mantiene-piatto-il-tuo-contesto" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il modo in cui LeanProxy risolve il problema è concettualmente assurdo: ma è proprio per questo che funziona.</p>
+<p><strong>LeanProxy si presenta al tuo IDE come un singolo server MCP.</strong> Non quattro, non dodici: <strong>uno</strong>, con esattamente <strong>tre tool</strong> — <code>list_servers</code>, <code>list_tools</code>, <code>invoke_tool</code> — circa <strong>158 token</strong> in totale.</p>
+<p>Quei tre tool sono tutto ciò che il client vede e tutto ciò che il contesto consuma. Quando il modello ha davvero bisogno dell&rsquo;API di GitHub, chiama <code>invoke_tool(&quot;github&quot;, ...)</code>; a quel punto LeanProxy carica il server, lo schema JIT e instrada la richiesta. Gli stub dei tool vengono risolti al primo uso (~26 token per stub) e poi finiscono in cache.</p>
+<p>Così, la dimensione del contesto è <strong>fissa</strong>: identica, qualunque sia il numero di server MCP che tieni configurati dietro LeanProxy. Aggiungi Garmin, Intervals.icu, HASS per Home Assistant, Stitch, GitHub: il contesto resta a tre tool. Tre. L&rsquo;IDE non vedrà mai gli &ldquo;altri&rdquo; 100 tool.</p>
+<p>Anche per gli IDE che <em>fanno</em> lazy loading (Claude Code con la tool search) questo conta: il client ha sempre soltanto una manciata di tool, quindi la discovery è più veloce, il riepilogo è minimo, ogni cache hit evita il continuo ricambio degli schemi e — se un giorno disattivassi la tool search tornando all&rsquo;eager — pagheresti comunque 158 token, invece di 16.000.</p>
+<hr>
+
+<h2 class="relative group">Quello che puoi tenere, e quello che paghi
+    <div id="quello-che-puoi-tenere-e-quello-che-paghi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#quello-che-puoi-tenere-e-quello-che-paghi" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ecco la chiave: <strong>puoi tenere TUTTI i server MCP configurati e attivi</strong> — GitHub per il codice, Garmin e Intervals.icu per lo sport, Home Assistant per la domotica — e il contesto di input resta esattamente lo stesso. L&rsquo;IDE, insomma, non spreca più il budget di token sugli schemi.</p>
+<p>Basta acrobazie. Basta con i toggle del tipo <em>&ldquo;quale dei 4 server mi serve per questa sessione?&rdquo;</em>, quelli che dimentichi e che poi paghi per tutto il giorno. LeanProxy risolve tutto in background, e l&rsquo;esplosione dei tool diventa invisibile.</p>
+<p>Se la cosa ti suona familiare, il progetto è su GitHub: <a href="https://github.com/mmornati/leanproxy-mcp"  target="_blank" rel="noreferrer">mmornati/leanproxy-mcp</a>. E prima di integrarlo, puoi vedere in anteprima quanto risparmieresti senza toccare le richieste live:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl"># anteprima di quanti token ti farebbe risparmiare LeanProxy
+</span></span><span class="line"><span class="cl">leanproxy-mcp report --dry-run</span></span></code></pre></div></div>
+<hr>
+<p><strong>La verità scomoda</strong>: nella maggior parte degli IDE attuali, le integrazioni MCP ti mettono in conto anche i tool che non hai mai chiamato, a ogni singolo turno — il lazy loading è ancora l&rsquo;eccezione, non la regola. È per questo che tenere un proxy come LeanProxy davanti ai tuoi server MCP è l&rsquo;unico modo per mantenere TUTTI quei server configurati e attivi, senza vedere il tuo contesto di input crescere con ogni server che aggiungi.</p>
+<p>Keep the capability, lose the tax.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/it/il-tuo-contesto-di-input-mcp-quali-ide-fanno-lazy-loading-e-come-leanproxy-lo-mantiene-piatto/cover.jpg"/></item></channel></rss>
