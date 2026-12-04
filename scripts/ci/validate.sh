@@ -4,7 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 test -f public/index.html
-test -f public/index.json
+test -f public/pagefind/pagefind.js
+for lang in en fr it; do
+  grep -q "\"$lang\"" public/pagefind/pagefind-entry.json || { echo "validate: no Pagefind index for $lang" >&2; exit 1; }
+done
+echo "search index present for en, fr, it"
 test -d public/it/posts
 test -d public/fr/posts
 echo "post pages built: $(find public -path '*/posts/*' -name index.html | wc -l)"

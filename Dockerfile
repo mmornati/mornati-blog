@@ -17,17 +17,21 @@ WORKDIR /src
 COPY --from=builder /src/public /src/public
 COPY content/ /src/content/
 COPY scripts/ /src/scripts/
+COPY pagefind.yml /src/pagefind.yml
 
 # Conditional Cloudinary rewrite: when CLOUD_NAME is non-empty, swap local
 # /images/ references for Cloudinary delivery URLs. Then generate root-level
-# redirect stubs for old root URLs of IT/FR posts.
+# redirect stubs for old root URLs of IT/FR posts, then build the Pagefind search index
+# (same version as scripts/ci/pagefind.sh).
 ARG CLOUD_NAME=""
 ARG CLOUD_FOLDER="blog"
 RUN if [ -n "${CLOUD_NAME}" ]; then \
       CLOUDINARY_CLOUD_NAME="${CLOUD_NAME}" CLOUDINARY_FOLDER="${CLOUD_FOLDER}" \
       python3 scripts/cloudinary_sync.py --rewrite-only; \
     fi \
-    && python3 scripts/generate_redirects.py
+    && python3 scripts/generate_redirects.py \
+    && pip install --quiet --no-cache-dir "pagefind[bin]==1.6.0" \
+    && python3 -m pagefind
 
 # --- Serve stage: nginx serves the generated public/ directory ---
 FROM nginx:1.27-alpine AS server

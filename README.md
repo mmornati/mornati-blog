@@ -43,6 +43,12 @@ make serve            # http://localhost:8080
 make build            # outputs ./public
 ```
 
+Search (Cmd/Ctrl+K) uses [Pagefind](https://pagefind.app): `scripts/ci/build.sh`,
+`make build` and the Docker image index `public/` after Hugo (config:
+`pagefind.yml`). A plain `hugo server` has no index, so the search modal says
+it is unavailable there; to try search locally run `bash scripts/ci/build.sh`
+and serve `public/` (for example `python3 -m http.server -d public`).
+
 The `deploy` workflow (`.github/workflows/deploy.yml`) runs on every push to
 `main`, builds the site, syncs images to Cloudinary, and pushes the result to a
 `deploy` branch that Coolify serves statically (no server-side build needed). The
@@ -56,6 +62,9 @@ workflow (see `DEPLOYMENT.md` §7).
    inline images in `static/images/<slug>/` — reference them as
    `/images/<slug>/...`
 3. Commit and push; CI builds, syncs images to Cloudinary, and redeploys.
+4. When you later rework a published post, add `lastmod: '<ISO date>'` to its
+   front matter: the post then shows "Updated <date>" next to its publication
+   date (and `lastVerified` still drives the "last verified" note).
 
 ## Configuration
 

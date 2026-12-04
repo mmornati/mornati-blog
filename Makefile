@@ -26,6 +26,7 @@ build:
 	@mkdir -p public
 	docker run --rm -v "$(shell pwd):/src" -w /src $(HUGO_IMAGE) hugo --minify --gc
 	python3 scripts/generate_redirects.py
+	bash scripts/ci/pagefind.sh
 	@echo "Built OK -> public/"
 
 serve:
