@@ -66,6 +66,20 @@ workflow (see `DEPLOYMENT.md` §7).
    front matter: the post then shows "Updated <date>" next to its publication
    date (and `lastVerified` still drives the "last verified" note).
 
+### Animated diagrams (`dav` shortcode)
+
+Architecture or flow diagrams that play step by step are written with
+[DynamicArchitectViewer](https://github.com/Osg-Junue/DynamicArchitectViewer):
+
+1. Put the source next to the post as `<name>.dav` (one per language, like `prompt.txt`).
+2. Run `make diagrams`. It exports `<name>.svg` (animated, no script) next to the source, and the
+   step-by-step player to `static/dav/<lang>/<post folder>/<name>.html` (an `.html` file inside a
+   bundle would be read as a page). Commit both: the Hugo build needs no Node.
+3. In the post: `{{</* dav file="<name>" caption="..." */>}}`.
+
+`make diagrams-check` fails when an export is missing or out of date. The CLI version is pinned in
+the `Makefile` (`DAV_CLI`): bump it on purpose, after reading the release.
+
 ## Configuration
 
 Main config lives in `config/_default/hugo.toml`. Per-language settings in

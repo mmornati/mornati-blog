@@ -104,15 +104,7 @@ Un petit échange que j'aime bien : le premier plan proposait de passer une sema
 
 ### Comment ça marche
 
-```mermaid
-flowchart LR
-  A["slides.md<br/>(Markdown, dans git)"] -->|peitho build| B["index.html<br/>un fichier, ids stables"]
-  B -->|peitho publish| C["Serveur de revue<br/>version N"]
-  C --> D["Collègues<br/>commentent, éditent le texte"]
-  D --> E["Agent via MCP<br/>get_feedback"]
-  E -->|corrige le Markdown| A
-  E -->|répond, résout| C
-```
+{{< dav file="peitho-loop" caption="La boucle de revue, étape par étape. L'animation se joue seule ; ouvrez le lecteur pour avancer une étape à la fois." >}}
 
 **Du Markdown en entrée, un seul fichier HTML en sortie.** Un deck, c'est un `slides.md` : des slides séparées par `---`, les layouts et les notes dans des commentaires HTML, pour que le fichier reste lisible. `peitho build` produit un seul fichier HTML autonome : CSS, JavaScript et images inclus, il marche hors ligne, s'ouvre dans n'importe quel navigateur et s'imprime en PDF.
 
@@ -151,10 +143,6 @@ Peitho a été écrit avec Claude Code, par petites versions. Chacune devait êt
 | v1.1 | la connexion avec GitHub, et une revue complète des droits d'accès |
 
 Aujourd'hui, ça représente environ **15 000 lignes de Go**, dont 4 500 de tests. La CI fait tourner le lint, les tests unitaires sous Linux, macOS et Windows, du fuzzing sur le parseur, `govulncheck`, CodeQL, et des tests end-to-end Playwright dans Chromium, Firefox et WebKit.
-
-Ce que le tableau ne montre pas, c'est la partie qui a le plus compté : **les moments où j'ai dû intervenir.** La première pull request est revenue rouge, avec des alertes de sécurité, parce que l'agent avait utilisé des versions de Go et de bibliothèques qui n'étaient pas les dernières. Ensuite, une alerte CodeQL est apparue sur GitHub, et j'ai demandé de l'analyser et de la corriger. Le tag 1.0 a été créé avant que sa pull request soit fusionnée, et je l'ai fait supprimer puis refaire. Et avant de dire que c'était fini, j'ai demandé une revue complète des droits d'accès : un utilisateur sans accès à un deck ne doit même pas savoir qu'il existe (le même `404` qu'un deck absent, comme le fait GitHub), et un agent lancé avec les outils MCP de quelqu'un qui ne peut pas éditer un deck ne doit pas pouvoir le modifier. Cette revue a trouvé de vrais problèmes : un compte retiré des domaines autorisés gardait ses jetons jusqu'à leur expiration, et le flux de revue en direct ne s'arrêtait pas quand un deck n'était plus partagé. Les deux sont corrigés en 1.1, avec des tests qui appellent chaque route et chaque outil MCP avec chaque rôle.
-
-L'agent écrit le code. Décider ce que veut dire « fini », et ce que veut dire « sûr », reste mon travail.
 
 ### La vidéo
 

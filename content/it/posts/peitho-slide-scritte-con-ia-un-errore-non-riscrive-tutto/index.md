@@ -104,15 +104,7 @@ Un piccolo scambio che mi piace: il primo piano proponeva di passare una settima
 
 ### Come funziona
 
-```mermaid
-flowchart LR
-  A["slides.md<br/>(Markdown, in git)"] -->|peitho build| B["index.html<br/>un solo file, id stabili"]
-  B -->|peitho publish| C["Server di review<br/>versione N"]
-  C --> D["Colleghi<br/>commentano, modificano il testo"]
-  D --> E["Agente via MCP<br/>get_feedback"]
-  E -->|corregge il Markdown| A
-  E -->|risponde, risolve| C
-```
+{{< dav file="peitho-loop" caption="Il ciclo di review, passo per passo. L'animazione parte da sola; aprite il player per andare un passo alla volta." >}}
 
 **Markdown in ingresso, un solo file HTML in uscita.** Una presentazione è un `slides.md`: le slide separate da `---`, layout e note in commenti HTML, così il file resta leggibile. `peitho build` produce un solo file HTML autonomo: CSS, JavaScript e immagini sono dentro, funziona offline, si apre in qualsiasi browser e si stampa in PDF.
 
@@ -151,10 +143,6 @@ Peitho è stato scritto con Claude Code, per piccole versioni. Ognuna doveva ess
 | v1.1 | l'accesso con GitHub, e una revisione completa dei diritti di accesso |
 
 Oggi sono circa **15.000 righe di Go**, di cui 4.500 di test. La CI esegue il lint, i test unitari su Linux, macOS e Windows, il fuzzing sul parser, `govulncheck`, CodeQL, e test end-to-end con Playwright in Chromium, Firefox e WebKit.
-
-Quello che la tabella non mostra è la parte che contava di più: **i momenti in cui sono dovuto intervenire.** La prima pull request è tornata rossa, con avvisi di sicurezza, perché l'agente aveva usato versioni di Go e delle librerie che non erano le più recenti. Poi è comparso un avviso CodeQL su GitHub, e ho chiesto di analizzarlo e correggerlo. Il tag 1.0 era stato creato prima che la sua pull request fosse unita, e l'ho fatto cancellare e rifare. E prima di dichiarare finito il lavoro, ho chiesto una revisione completa dei diritti di accesso: un utente senza accesso a una presentazione non deve nemmeno sapere che esiste (lo stesso `404` di una presentazione inesistente, come fa GitHub), e un agente che usa gli strumenti MCP di qualcuno che non può modificare una presentazione non deve poterla cambiare. Quella revisione ha trovato problemi veri: un account rimosso dai domini autorizzati conservava i suoi token fino alla scadenza, e il flusso della review in diretta non si fermava quando una presentazione non era più condivisa. Entrambi sono corretti nella 1.1, con test che chiamano ogni route e ogni strumento MCP con ogni ruolo.
-
-L'agente scrive il codice. Decidere cosa vuol dire "finito", e cosa vuol dire "sicuro", resta il mio lavoro.
 
 ### Il video
 

@@ -104,15 +104,7 @@ One small exchange I like: the first plan proposed to spend a week testing two e
 
 ### How it works
 
-```mermaid
-flowchart LR
-  A["slides.md<br/>(Markdown, in git)"] -->|peitho build| B["index.html<br/>one file, stable ids"]
-  B -->|peitho publish| C["Review server<br/>version N"]
-  C --> D["Colleagues<br/>comment, edit text"]
-  D --> E["Agent over MCP<br/>get_feedback"]
-  E -->|fix the Markdown| A
-  E -->|reply, resolve| C
-```
+{{< dav file="peitho-loop" caption="The review loop, step by step. The animation plays on its own; open the player to go one step at a time." >}}
 
 **Markdown in, one HTML file out.** A deck is a `slides.md`: slides separated by `---`, layouts and notes in HTML comments, so the file stays readable. `peitho build` gives a single self-contained HTML file: CSS, JavaScript and images inside, it works offline, opens in any browser, and prints to PDF.
 
@@ -151,10 +143,6 @@ Peitho was written with Claude Code, in small versions. Each one had to be usabl
 | v1.1 | GitHub sign-in, and a full review of access rights |
 
 Today that's about **15,000 lines of Go**, 4,500 of them tests. CI runs lint, unit tests on Linux, macOS and Windows, fuzzing on the parser, `govulncheck`, CodeQL, and Playwright end-to-end tests in Chromium, Firefox and WebKit.
-
-What the table doesn't show is the part that mattered most: **the moments where I had to step in.** The first pull request came back red, with security warnings, because the agent had used versions of Go and libraries that weren't the latest. Then a CodeQL alert came up on GitHub, and I asked for it to be analysed and fixed. The 1.0 tag was created before its pull request was merged, and I had it deleted and redone. And before calling it done, I asked for a full review of access rights: a user with no access to a deck must not even learn that it exists (the same `404` as a missing deck, like GitHub does), and an agent running with the MCP tools of someone who can't edit a deck must not be able to change it. That review found real issues: an account removed from the allowed domains kept its tokens until they expired, and a live review stream didn't stop when a deck was unshared. Both are fixed in 1.1, with tests that call every route and every MCP tool as every role.
-
-The agent writes the code. Deciding what "done" means, and what "safe" means, is still my job.
 
 ### The video
 
