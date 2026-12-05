@@ -48,7 +48,9 @@ Chaque petite modification voulait donc dire relire tout le deck, vérifier ce q
 
 ### Étape 3 : des decks HTML, écrits avec un agent de code
 
-La solution est venue de mon travail de tous les jours. Avec Claude Code, j'écris du code toute la journée, et une page HTML, c'est du code. J'ai donc commencé à demander à l'agent des **decks HTML d'une seule page** : un fichier, des slides en HTML et CSS, un peu de JavaScript pour le clavier, la vue d'ensemble et les notes. Mon dernier talk, sur l'IA dans le sport, a été fait comme ça.
+Avec Claude Code, l'app Copilot ou Codex, une bonne partie de mon travail se passe au même endroit, et l'envie de ne plus changer d'outil, même pour une présentation, est forte. Mais la raison la plus importante est ailleurs : **le contenu de mes slides est souvent déjà là.** Le code que je veux montrer, les données, les chiffres, la connexion aux services avec lesquels je travaille : l'agent peut tout lire. Pour construire un deck à partir de cette matière, il fait mieux le travail là que n'importe où ailleurs.
+
+Ce qui ne marchait pas, c'était la dernière étape. Quand l'agent poussait ce contenu dans un outil standard comme Google Slides, le résultat était moyen : des mises en page génériques, du texte qui déborde, un deck qu'il fallait de toute façon reprendre à la main. J'ai donc demandé autre chose : des **decks HTML d'une seule page**. Un fichier, des slides en HTML et CSS, un peu de JavaScript pour le clavier, la vue d'ensemble et les notes. Faciles à faire, légers, et faciles à partager : un lien ou un fichier, rien à installer. Mon dernier talk, sur l'IA dans le sport, a été fait comme ça.
 
 C'est là que l'IA marche vraiment pour les slides, et je crois que la raison compte : **la sortie est entièrement sous contrôle.** L'agent ne pilote pas un éditeur visuel à travers une API, il écrit du texte que je peux lire, comparer, versionner dans git et modifier moi-même. Le thème est un fichier CSS. La structure est visible. Si une phrase ne me plaît pas, j'ouvre le fichier et je la change. Le deck était redevenu le mien, et il était fait plus vite que jamais.
 
