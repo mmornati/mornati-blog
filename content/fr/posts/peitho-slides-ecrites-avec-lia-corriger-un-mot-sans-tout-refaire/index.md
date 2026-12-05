@@ -17,9 +17,9 @@ slug: peitho-slides-ecrites-avec-lia-corriger-un-mot-sans-tout-refaire
 translationKey: peitho-release
 cover: cover.jpg
 showHero: true
-description: "L'IA a rendu mes slides rapides, mais pendant un temps elle les a aussi rendues un peu moins les miennes. Des générateurs comme NotebookLM ou Gemini refaisaient une slide entière, voire tout le deck, pour changer une phrase. Passer à des decks HTML écrits avec un agent de code m'a rendu le contrôle, mais les petites corrections et les retours des collègues restaient cassés. Peitho, un outil open source construit en une journée, donne un identifiant stable à chaque élément d'un deck, recueille les commentaires sur le deck déployé, et laisse Claude Code ou Copilot corriger exactement ce qui a été pointé, via MCP."
-summary: "Comment l'IA a changé ma façon de faire des slides, en trois étapes, et le mur que j'ai pris à la troisième. Les générateurs donnent un deck qui n'est plus le vôtre ; les decks HTML écrits avec un agent vous le rendent, jusqu'au jour où il faut corriger un mot ou lire le retour d'un collègue. Peitho (Πειθώ, la persuasion) est ma réponse open source : du Markdown en entrée, un seul fichier HTML en sortie, un identifiant stable sur chaque élément, la revue sur le deck déployé, et un agent de code qui lit les commentaires via MCP, corrige la source et répond à chaque fil. Le marché, la journée de développement, les concurrents et les limites."
-keyfigure: 'De la première question à la v1.0 : une journée'
+description: "L'IA a rendu mes slides rapides, mais pendant un temps elle les a aussi rendues un peu moins les miennes. Des générateurs comme NotebookLM ou Gemini refaisaient une slide entière, voire tout le deck, pour changer une phrase. Passer à des decks HTML écrits avec un agent de code m'a rendu le contrôle, mais les petites corrections et les retours des collègues restaient cassés. Peitho, un outil open source, donne un identifiant stable à chaque élément d'un deck, recueille les commentaires sur le deck déployé, et laisse Claude Code ou Copilot corriger exactement ce qui a été pointé, via MCP."
+summary: "Comment l'IA a changé ma façon de faire des slides, en trois étapes, et le mur que j'ai pris à la troisième. Les générateurs donnent un deck qui n'est plus le vôtre ; les decks HTML écrits avec un agent vous le rendent, jusqu'au jour où il faut corriger un mot ou lire le retour d'un collègue. Peitho (Πειθώ, la persuasion) est ma réponse open source : du Markdown en entrée, un seul fichier HTML en sortie, un identifiant stable sur chaque élément, la revue sur le deck déployé, et un agent de code qui lit les commentaires via MCP, corrige la source et répond à chaque fil. Le marché, la construction de l'outil, les concurrents et les limites."
+keyfigure: 'Un commentaire, un élément, une correction'
 projects:
 - peitho
 - graft
@@ -28,7 +28,7 @@ projects:
 
 Je donne quelques talks par an, et je prépare beaucoup plus de decks que ça : pour des clients, pour des collègues, pour des meetups. En deux ans, ma façon de les faire a complètement changé, trois fois. L'IA a rendu chaque version plus rapide. Mais un problème m'a suivi à travers les trois, et il s'est aggravé à chaque fois : **changer un petit détail, et savoir ce que les autres en pensent.**
 
-Cet article raconte ces trois étapes, ce que j'ai trouvé en regardant si j'étais le seul dans ce cas, et l'outil que j'ai construit en une journée pour régler ça : **[Peitho](https://github.com/mmornati/peitho)**, aujourd'hui en [v1.1](https://github.com/mmornati/peitho/releases/tag/v1.1.0), avec un [site](https://mmornati.github.io/peitho/), une [documentation](https://mmornati.github.io/peitho/docs/) et une vidéo commentée.
+Cet article raconte ces trois étapes, ce que j'ai trouvé en regardant si j'étais le seul dans ce cas, et l'outil que j'ai construit pour régler ça : **[Peitho](https://github.com/mmornati/peitho)**, aujourd'hui en [v1.1](https://github.com/mmornati/peitho/releases/tag/v1.1.0), avec un [site](https://mmornati.github.io/peitho/), une [documentation](https://mmornati.github.io/peitho/docs/) et une vidéo commentée.
 
 ## 1. Trois façons de faire mes slides
 
@@ -88,9 +88,9 @@ C'est à ça que sert un deck. Et c'est pour ça que le deck de démo du dépôt
 
 ### Le besoin, écrit avant le code
 
-J'ai commencé la matinée par un message à Claude, à 7h39 : je fais de plus en plus de slides en JavaScript, les commenter ou corriger un texte m'oblige à reprendre mon prompt, et quand les retours viennent de quelqu'un d'autre, la collaboration est cassée. Est-ce qu'un outil open source fait déjà ça ? Faisons la recherche marché et finalisons le besoin ensemble avant de coder.
+J'ai commencé par un message à Claude : je fais de plus en plus de slides en JavaScript, les commenter ou corriger un texte m'oblige à reprendre mon prompt, et quand les retours viennent de quelqu'un d'autre, la collaboration est cassée. Est-ce qu'un outil open source fait déjà ça ? Faisons la recherche marché et finalisons le besoin ensemble avant de coder.
 
-En une vingtaine de minutes d'échanges, les décisions étaient prises :
+Quelques échanges plus tard, les décisions étaient prises :
 
 - **Format : Markdown.** Structuré, lisible, facile à modifier pour un agent, et on peut quand même le construire en un seul fichier HTML.
 - **Beaucoup de monde, pas seulement moi** : un accès par SSO (OpenID Connect, SAML, Google Workspace).
@@ -136,28 +136,23 @@ flowchart LR
 
 **Et pour une équipe :** SSO avec OpenID Connect, SAML 2.0 ou GitHub, des rôles par deck (lecteur, commentateur, éditeur, propriétaire), OAuth sur le serveur MCP avec le même SSO, des webhooks Slack ou Google Chat, des résumés par email, une image Docker et un stockage PostgreSQL.
 
-### Une journée, de la question à la v1.1
+### Comment il a été construit
 
-Je voulais voir jusqu'où une journée avec Claude Code pouvait aller, alors j'ai gardé la chronologie (heure de Paris, le 5 décembre) :
+Peitho a été écrit avec Claude Code, par petites versions. Chacune devait être utilisable seule, et je les ai toutes essayées moi-même avant d'aller plus loin :
 
-| Heure | Quoi |
+| Version | Ce qu'elle a ajouté |
 |---|---|
-| 7h39 | Le premier message : le problème, et « est-ce qu'il existe quelque chose en open source ? » |
-| ~8h00 | Recherche marché faite, besoin finalisé, nom choisi ; le dépôt existe à 8h11 |
-| 8h16 | v0.1 : format Markdown, HTML en un fichier, trois thèmes, CLI |
-| 8h49 | v0.2 : serveur de revue, widget de revue, boucle de correction MCP |
-| 9h01 | Je teste toute la boucle moi-même : commentaire, « corrige la prés », version 2. « Tout marche parfaitement. » |
-| 9h23 → 9h44 | v0.3 : SSO, rôles, OAuth pour MCP, Docker, PostgreSQL, webhooks |
-| 10h13 | Site, documentation et vidéo commentée |
-| après-midi | Diffs entre versions, lecture des decks Slidev, SAML, résumés par email, revue en direct, superposition au pixel |
-| 16h08 | v1.0, avec une promesse de stabilité sur le format, les ids, la CLI, l'API et les outils MCP |
-| 17h02 | v1.1 : connexion avec GitHub, une revue complète des droits d'accès |
+| v0.1 | le format Markdown, le HTML en un seul fichier, trois thèmes, la CLI et le linter |
+| v0.2 | le serveur de revue, le widget de revue et la boucle de correction MCP. La première chose que j'ai faite : jouer toute la boucle en utilisateur, un commentaire, « corrige la prés », la version 2 |
+| v0.3 | le SSO OpenID Connect, les rôles par deck, OAuth sur le serveur MCP, Docker, PostgreSQL, les webhooks |
+| v1.0 | les diffs entre versions et la superposition au pixel, la lecture des decks Slidev, SAML, les résumés par email, la revue en direct, et une promesse de stabilité sur le format, les ids, la CLI, l'API et les outils MCP |
+| v1.1 | la connexion avec GitHub, et une revue complète des droits d'accès |
 
-À la fin : environ **15 000 lignes de Go**, dont 4 500 de tests, 17 pull requests fusionnées. La CI fait tourner le lint, les tests unitaires sous Linux, macOS et Windows, du fuzzing sur le parseur, `govulncheck`, CodeQL, et des tests end-to-end Playwright dans Chromium, Firefox et WebKit.
+Aujourd'hui, ça représente environ **15 000 lignes de Go**, dont 4 500 de tests. La CI fait tourner le lint, les tests unitaires sous Linux, macOS et Windows, du fuzzing sur le parseur, `govulncheck`, CodeQL, et des tests end-to-end Playwright dans Chromium, Firefox et WebKit.
 
-Ce tableau cache la partie qui a le plus compté : **les moments où j'ai dû intervenir.** La première pull request est revenue rouge, avec des alertes de sécurité, parce que l'agent avait utilisé des versions de Go et de bibliothèques qui n'étaient pas les dernières. Ensuite, une alerte CodeQL est apparue sur GitHub, et j'ai demandé de l'analyser et de la corriger. Le tag 1.0 a été créé avant que sa pull request soit fusionnée, et je l'ai fait supprimer puis refaire. Et avant de dire que c'était fini, j'ai demandé une revue complète des droits d'accès : un utilisateur sans accès à un deck ne doit même pas savoir qu'il existe (le même `404` qu'un deck absent, comme le fait GitHub), et un agent lancé avec les outils MCP de quelqu'un qui ne peut pas éditer un deck ne doit pas pouvoir le modifier. Cette revue a trouvé de vrais problèmes : un compte retiré des domaines autorisés gardait ses jetons jusqu'à leur expiration, et le flux de revue en direct ne s'arrêtait pas quand un deck n'était plus partagé. Les deux sont corrigés en 1.1, avec des tests qui appellent chaque route et chaque outil MCP avec chaque rôle.
+Ce que le tableau ne montre pas, c'est la partie qui a le plus compté : **les moments où j'ai dû intervenir.** La première pull request est revenue rouge, avec des alertes de sécurité, parce que l'agent avait utilisé des versions de Go et de bibliothèques qui n'étaient pas les dernières. Ensuite, une alerte CodeQL est apparue sur GitHub, et j'ai demandé de l'analyser et de la corriger. Le tag 1.0 a été créé avant que sa pull request soit fusionnée, et je l'ai fait supprimer puis refaire. Et avant de dire que c'était fini, j'ai demandé une revue complète des droits d'accès : un utilisateur sans accès à un deck ne doit même pas savoir qu'il existe (le même `404` qu'un deck absent, comme le fait GitHub), et un agent lancé avec les outils MCP de quelqu'un qui ne peut pas éditer un deck ne doit pas pouvoir le modifier. Cette revue a trouvé de vrais problèmes : un compte retiré des domaines autorisés gardait ses jetons jusqu'à leur expiration, et le flux de revue en direct ne s'arrêtait pas quand un deck n'était plus partagé. Les deux sont corrigés en 1.1, avec des tests qui appellent chaque route et chaque outil MCP avec chaque rôle.
 
-L'agent écrit vite. Décider ce que veut dire « fini », et ce que veut dire « sûr », reste mon travail.
+L'agent écrit le code. Décider ce que veut dire « fini », et ce que veut dire « sûr », reste mon travail.
 
 ### La vidéo
 
@@ -188,7 +183,7 @@ J'y vois plutôt un bon signe. Quand plusieurs personnes construisent la même c
 
 ### Les limites
 
-- **Une journée d'existence.** Peitho a ses tests et sa CI, mais pas encore d'utilisateur à part moi. La promesse 1.x est une promesse, pas un historique.
+- **Un projet jeune.** Peitho a ses tests et sa CI, mais pas encore d'utilisateur à part moi. La promesse 1.x est une promesse, pas un historique.
 - **Il faut un serveur pour collaborer.** Le fichier HTML marche seul, mais la revue a besoin de `peitho serve` quelque part où vos collègues peuvent y accéder (Docker, Compose avec HTTPS, un guide Coolify dans la doc).
 - **Seul le texte s'édite en direct.** Les relecteurs peuvent commenter n'importe quoi, mais les modifications directes ne concernent que le texte : pas de déplacement d'image ni de changement de layout dans le navigateur. Ça passe par un commentaire et l'agent.
 - **En direct, mais pas en co-édition.** On voit les autres et leurs commentaires en temps réel, pas leur frappe. C'est un outil de revue, pas Google Slides.

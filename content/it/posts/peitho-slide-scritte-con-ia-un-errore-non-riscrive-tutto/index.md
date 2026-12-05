@@ -17,9 +17,9 @@ slug: peitho-slide-scritte-con-ia-un-errore-non-riscrive-tutto
 translationKey: peitho-release
 cover: cover.jpg
 showHero: true
-description: "L'IA ha reso le mie slide veloci da fare, ma per un periodo le ha anche rese di qualcun altro. Generatori come NotebookLM o Gemini riscrivevano una slide intera, o tutta la presentazione, per cambiare una frase. Passare a presentazioni HTML scritte con un agente di coding mi ha ridato il controllo, ma le piccole correzioni e i commenti dei colleghi restavano un problema. Peitho, uno strumento open source costruito in un giorno, dà a ogni elemento di una presentazione un id stabile, raccoglie i commenti sulla presentazione pubblicata e lascia che Claude Code o Copilot correggano esattamente quello che è stato indicato, via MCP."
-summary: "Come l'IA ha cambiato il mio modo di fare slide, in tre tappe, e il muro che ho trovato alla terza. I generatori ti danno una presentazione che non è più tua; le presentazioni HTML scritte con un agente te la restituiscono, finché non devi correggere una parola o leggere il commento di un collega. Peitho (Πειθώ, la persuasione) è la mia risposta open source. Markdown in ingresso, un solo file HTML in uscita, id stabili su ogni elemento, review sulla presentazione pubblicata, e un agente di coding che legge i commenti via MCP, corregge il sorgente e risponde a ogni discussione. Il mercato, la giornata che ci è voluta, i concorrenti e i limiti."
-keyfigure: 'Dalla prima domanda alla v1.0: un giorno'
+description: "L'IA ha reso le mie slide veloci da fare, ma per un periodo le ha anche rese di qualcun altro. Generatori come NotebookLM o Gemini riscrivevano una slide intera, o tutta la presentazione, per cambiare una frase. Passare a presentazioni HTML scritte con un agente di coding mi ha ridato il controllo, ma le piccole correzioni e i commenti dei colleghi restavano un problema. Peitho, uno strumento open source, dà a ogni elemento di una presentazione un id stabile, raccoglie i commenti sulla presentazione pubblicata e lascia che Claude Code o Copilot correggano esattamente quello che è stato indicato, via MCP."
+summary: "Come l'IA ha cambiato il mio modo di fare slide, in tre tappe, e il muro che ho trovato alla terza. I generatori ti danno una presentazione che non è più tua; le presentazioni HTML scritte con un agente te la restituiscono, finché non devi correggere una parola o leggere il commento di un collega. Peitho (Πειθώ, la persuasione) è la mia risposta open source. Markdown in ingresso, un solo file HTML in uscita, id stabili su ogni elemento, review sulla presentazione pubblicata, e un agente di coding che legge i commenti via MCP, corregge il sorgente e risponde a ogni discussione. Il mercato, come è stato costruito, i concorrenti e i limiti."
+keyfigure: 'Un commento, un elemento, una correzione'
 projects:
 - peitho
 - graft
@@ -28,7 +28,7 @@ projects:
 
 Faccio qualche talk all'anno, e preparo molte più presentazioni di così: per i clienti, per i colleghi, per i meetup. Negli ultimi due anni il mio modo di farle è cambiato completamente, tre volte. Ogni volta l'IA le ha rese più veloci. Ma un problema mi ha seguito in tutte e tre le versioni, ed è peggiorato ogni volta: **cambiare una piccola cosa, e sentire cosa ne pensano gli altri.**
 
-Questo articolo racconta queste tre tappe, cosa ho trovato quando ho cercato di capire se il problema era solo mio, e lo strumento che ho costruito in un giorno per risolverlo: **[Peitho](https://github.com/mmornati/peitho)**, ora alla [v1.1](https://github.com/mmornati/peitho/releases/tag/v1.1.0), con un [sito](https://mmornati.github.io/peitho/), la [documentazione](https://mmornati.github.io/peitho/docs/) e un video narrato.
+Questo articolo racconta queste tre tappe, cosa ho trovato quando ho cercato di capire se il problema era solo mio, e lo strumento che ho costruito per risolverlo: **[Peitho](https://github.com/mmornati/peitho)**, ora alla [v1.1](https://github.com/mmornati/peitho/releases/tag/v1.1.0), con un [sito](https://mmornati.github.io/peitho/), la [documentazione](https://mmornati.github.io/peitho/docs/) e un video narrato.
 
 ## 1. Tre modi in cui ho fatto slide
 
@@ -88,9 +88,9 @@ Dopo [Horae](/it/projects/horae/), [Angelia](/it/projects/angelia/), [Paeon](/it
 
 ### Il bisogno, scritto prima del codice
 
-Ho cominciato la mattina con un messaggio a Claude, alle 7:39: faccio sempre più slide in JavaScript, commentarle o correggere un testo vuol dire tornare al mio prompt, e quando i commenti arrivano da qualcun altro la collaborazione non funziona. Esiste già uno strumento open source che lo fa? Facciamo la ricerca di mercato e definiamo insieme il bisogno prima di scrivere codice.
+Ho cominciato con un messaggio a Claude: faccio sempre più slide in JavaScript, commentarle o correggere un testo vuol dire tornare al mio prompt, e quando i commenti arrivano da qualcun altro la collaborazione non funziona. Esiste già uno strumento open source che lo fa? Facciamo la ricerca di mercato e definiamo insieme il bisogno prima di scrivere codice.
 
-In una ventina di minuti di botta e risposta, le decisioni erano prese:
+Qualche botta e risposta dopo, le decisioni erano prese:
 
 - **Formato: Markdown.** Strutturato, leggibile, facile da modificare per un agente, e si può comunque trasformare in un solo file HTML.
 - **Tante persone, non solo io**: accesso tramite SSO (OpenID Connect, SAML, Google Workspace).
@@ -136,28 +136,23 @@ flowchart LR
 
 **E per un team:** SSO con OpenID Connect, SAML 2.0 o GitHub, ruoli per presentazione (viewer, commenter, editor, owner), OAuth sul server MCP con lo stesso SSO, webhook Slack o Google Chat, riepiloghi via email, un'immagine Docker e lo storage su PostgreSQL.
 
-### Un giorno, dalla domanda alla v1.1
+### Come è stato costruito
 
-Volevo vedere fin dove poteva arrivare una giornata con Claude Code, quindi ho tenuto la cronologia (ora di Parigi, 5 dicembre):
+Peitho è stato scritto con Claude Code, per piccole versioni. Ognuna doveva essere utilizzabile da sola, e le ho provate tutte io stesso prima di andare avanti:
 
-| Ora | Cosa |
+| Versione | Cosa ha aggiunto |
 |---|---|
-| 7:39 | Il primo messaggio: il problema, e "esiste qualcosa di open source?" |
-| ~8:00 | Ricerca di mercato fatta, bisogno definito, nome scelto; il repository esiste alle 8:11 |
-| 8:16 | v0.1: formato Markdown, HTML in un solo file, tre temi, CLI |
-| 8:49 | v0.2: server di review, widget di review, ciclo di correzione via MCP |
-| 9:01 | Provo io stesso tutto il ciclo: commento, "fix the deck", versione 2. "Funziona tutto perfettamente." |
-| 9:23 → 9:44 | v0.3: SSO, ruoli, OAuth per MCP, Docker, PostgreSQL, webhook |
-| 10:13 | Sito, documentazione e video narrato |
-| pomeriggio | Diff tra le versioni, input Slidev, SAML, riepiloghi via email, review in diretta, sovrapposizione al pixel |
-| 16:08 | v1.0, con una promessa di stabilità per il formato delle presentazioni, gli id, la CLI, l'API e gli strumenti MCP |
-| 17:02 | v1.1: accesso con GitHub, una revisione completa degli accessi |
+| v0.1 | il formato Markdown, l'HTML in un solo file, tre temi, la CLI e il linter |
+| v0.2 | il server di review, il widget di review e il ciclo di correzione via MCP. La prima cosa che ho fatto è stata provare tutto il ciclo da utente: un commento, "fix the deck", la versione 2 |
+| v0.3 | SSO con OpenID Connect, ruoli per presentazione, OAuth sul server MCP, Docker, PostgreSQL, webhook |
+| v1.0 | i diff tra le versioni e la sovrapposizione al pixel, l'input Slidev, SAML, i riepiloghi via email, la review in diretta, e una promessa di stabilità per il formato, gli id, la CLI, l'API e gli strumenti MCP |
+| v1.1 | l'accesso con GitHub, e una revisione completa dei diritti di accesso |
 
-Alla fine: circa **15.000 righe di Go**, di cui 4.500 di test, 17 pull request unite. La CI esegue il lint, i test unitari su Linux, macOS e Windows, il fuzzing sul parser, `govulncheck`, CodeQL, e test end-to-end con Playwright in Chromium, Firefox e WebKit.
+Oggi sono circa **15.000 righe di Go**, di cui 4.500 di test. La CI esegue il lint, i test unitari su Linux, macOS e Windows, il fuzzing sul parser, `govulncheck`, CodeQL, e test end-to-end con Playwright in Chromium, Firefox e WebKit.
 
-Quella tabella nasconde la parte che contava di più: **i momenti in cui sono dovuto intervenire.** La prima pull request è tornata rossa, con avvisi di sicurezza, perché l'agente aveva usato versioni di Go e delle librerie che non erano le più recenti. Poi è comparso un avviso CodeQL su GitHub, e ho chiesto di analizzarlo e correggerlo. Il tag 1.0 era stato creato prima che la sua pull request fosse unita, e l'ho fatto cancellare e rifare. E prima di dichiarare finito il lavoro, ho chiesto una revisione completa dei diritti di accesso: un utente senza accesso a una presentazione non deve nemmeno sapere che esiste (lo stesso `404` di una presentazione inesistente, come fa GitHub), e un agente che usa gli strumenti MCP di qualcuno che non può modificare una presentazione non deve poterla cambiare. Quella revisione ha trovato problemi veri: un account rimosso dai domini autorizzati conservava i suoi token fino alla scadenza, e il flusso della review in diretta non si fermava quando una presentazione non era più condivisa. Entrambi sono corretti nella 1.1, con test che chiamano ogni route e ogni strumento MCP con ogni ruolo.
+Quello che la tabella non mostra è la parte che contava di più: **i momenti in cui sono dovuto intervenire.** La prima pull request è tornata rossa, con avvisi di sicurezza, perché l'agente aveva usato versioni di Go e delle librerie che non erano le più recenti. Poi è comparso un avviso CodeQL su GitHub, e ho chiesto di analizzarlo e correggerlo. Il tag 1.0 era stato creato prima che la sua pull request fosse unita, e l'ho fatto cancellare e rifare. E prima di dichiarare finito il lavoro, ho chiesto una revisione completa dei diritti di accesso: un utente senza accesso a una presentazione non deve nemmeno sapere che esiste (lo stesso `404` di una presentazione inesistente, come fa GitHub), e un agente che usa gli strumenti MCP di qualcuno che non può modificare una presentazione non deve poterla cambiare. Quella revisione ha trovato problemi veri: un account rimosso dai domini autorizzati conservava i suoi token fino alla scadenza, e il flusso della review in diretta non si fermava quando una presentazione non era più condivisa. Entrambi sono corretti nella 1.1, con test che chiamano ogni route e ogni strumento MCP con ogni ruolo.
 
-L'agente scrive in fretta. Decidere cosa vuol dire "finito", e cosa vuol dire "sicuro", resta il mio lavoro.
+L'agente scrive il codice. Decidere cosa vuol dire "finito", e cosa vuol dire "sicuro", resta il mio lavoro.
 
 ### Il video
 
@@ -188,7 +183,7 @@ Anzi, lo trovo un buon segno. Quando più persone costruiscono la stessa cosa ne
 
 ### Limiti
 
-- **Ha un giorno di vita.** Peitho ha i suoi test e la sua CI, ma ancora nessun utente oltre a me. La promessa della 1.x è una promessa, non uno storico.
+- **Un progetto giovane.** Peitho ha i suoi test e la sua CI, ma ancora nessun utente oltre a me. La promessa della 1.x è una promessa, non uno storico.
 - **Per collaborare serve un server.** Il file HTML funziona da solo, ma la review ha bisogno di `peitho serve` da qualche parte dove i colleghi possano raggiungerlo (Docker, Compose con HTTPS, una guida per Coolify nella documentazione).
 - **Si modifica direttamente solo il testo.** Chi fa la review può commentare qualsiasi cosa, ma le modifiche dirette sono solo sul testo: niente spostare un'immagine o cambiare un layout nel browser. Quello passa da un commento e dall'agente.
 - **In diretta, ma non in co-editing.** Vedete gli altri e i loro commenti in tempo reale, non quello che digitano. È uno strumento di review, non Google Slides.

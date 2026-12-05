@@ -17,9 +17,9 @@ slug: peitho-slides-as-code-review-loop-for-coding-agents
 translationKey: peitho-release
 cover: cover.jpg
 showHero: true
-description: "AI made my slides fast, but for a while it also made them someone else's. Generators like NotebookLM or Gemini rewrote a whole slide, or a whole deck, to change one sentence. Moving to HTML decks written with a coding agent gave me back control, but small fixes and colleagues' feedback were still broken. Peitho, an open-source tool built in one day, gives every element of a deck a stable id, collects comments on the deployed deck, and lets Claude Code or Copilot fix exactly what was pointed at over MCP."
-summary: "How AI changed the way I make slides, in three steps, and the wall I hit at the third one. Generators give you a deck that is no longer yours; HTML decks written with an agent give it back, until you need to fix one word or read a colleague's feedback. Peitho (Πειθώ, persuasion) is my open-source answer: Markdown in, one HTML file out, stable ids on every element, review on the deployed deck, and a coding agent that reads the comments over MCP, fixes the source and answers every thread. The market, the day it took, the competitors and the limits."
-keyfigure: 'From the first question to v1.0: one day'
+description: "AI made my slides fast, but for a while it also made them someone else's. Generators like NotebookLM or Gemini rewrote a whole slide, or a whole deck, to change one sentence. Moving to HTML decks written with a coding agent gave me back control, but small fixes and colleagues' feedback were still broken. Peitho, an open-source tool, gives every element of a deck a stable id, collects comments on the deployed deck, and lets Claude Code or Copilot fix exactly what was pointed at over MCP."
+summary: "How AI changed the way I make slides, in three steps, and the wall I hit at the third one. Generators give you a deck that is no longer yours; HTML decks written with an agent give it back, until you need to fix one word or read a colleague's feedback. Peitho (Πειθώ, persuasion) is my open-source answer: Markdown in, one HTML file out, stable ids on every element, review on the deployed deck, and a coding agent that reads the comments over MCP, fixes the source and answers every thread. The market, how it was built, the competitors and the limits."
+keyfigure: 'One comment, one element, one fix'
 projects:
 - peitho
 - graft
@@ -28,7 +28,7 @@ projects:
 
 I give a few talks a year, and I prepare a lot more decks than that: for clients, for colleagues, for meetups. In the last two years, the way I make them changed completely, three times. AI made each version faster. But one problem followed me through all three, and it got worse each time: **changing a small thing, and hearing what others think of it.**
 
-This post is the story of those three steps, of what I found when I looked at whether it was only me, and of the tool I built in one day to fix it: **[Peitho](https://github.com/mmornati/peitho)**, now at [v1.1](https://github.com/mmornati/peitho/releases/tag/v1.1.0), with a [website](https://mmornati.github.io/peitho/), [documentation](https://mmornati.github.io/peitho/docs/) and a narrated video.
+This post is the story of those three steps, of what I found when I looked at whether it was only me, and of the tool I built to fix it: **[Peitho](https://github.com/mmornati/peitho)**, now at [v1.1](https://github.com/mmornati/peitho/releases/tag/v1.1.0), with a [website](https://mmornati.github.io/peitho/), [documentation](https://mmornati.github.io/peitho/docs/) and a narrated video.
 
 ## 1. Three ways I made slides
 
@@ -88,9 +88,9 @@ That's what a deck is for. And it's why the demo deck in the repository is about
 
 ### The need, written before the code
 
-I started the morning with a message to Claude, at 7:39: I make more and more slides in JavaScript, commenting on them or fixing a text means going back to my prompt, and when feedback comes from someone else the collaboration is broken. Does an open-source tool already do this? Let's do the market research and settle the need together before coding.
+I started with a message to Claude: I make more and more slides in JavaScript, commenting on them or fixing a text means going back to my prompt, and when feedback comes from someone else the collaboration is broken. Does an open-source tool already do this? Let's do the market research and settle the need together before coding.
 
-In about twenty minutes of back-and-forth, the decisions were made:
+A few back-and-forths later, the decisions were made:
 
 - **Format: Markdown.** Structured, readable, easy for an agent to edit, and it can still be built into one single HTML file.
 - **Many people, not just me**: access through SSO (OpenID Connect, SAML, Google Workspace).
@@ -136,28 +136,23 @@ flowchart LR
 
 **And for a team:** SSO with OpenID Connect, SAML 2.0 or GitHub, roles per deck (viewer, commenter, editor, owner), OAuth on the MCP server with the same SSO, Slack or Google Chat webhooks, email digests, a Docker image and PostgreSQL storage.
 
-### One day, from the question to v1.1
+### How it was built
 
-I wanted to see how far one day with Claude Code could go, so I kept the timeline (Paris time, December 5):
+Peitho was written with Claude Code, in small versions. Each one had to be usable on its own, and I tried each one myself before going further:
 
-| Time | What |
+| Version | What it added |
 |---|---|
-| 7:39 | The first message: the pain point, and "is there something open source?" |
-| ~8:00 | Market research done, need settled, name chosen; the repository exists at 8:11 |
-| 8:16 | v0.1: Markdown format, single-file HTML, three themes, CLI |
-| 8:49 | v0.2: review server, review widget, MCP fix loop |
-| 9:01 | I test the whole loop myself: comment, "fix the deck", version 2. "Everything works perfectly." |
-| 9:23 → 9:44 | v0.3: SSO, roles, OAuth for MCP, Docker, PostgreSQL, webhooks |
-| 10:13 | Website, documentation and the narrated video |
-| afternoon | Diffs between versions, Slidev input, SAML, email digests, live review, pixel overlay |
-| 16:08 | v1.0, with a stability promise for the deck format, the ids, the CLI, the API and the MCP tools |
-| 17:02 | v1.1: GitHub sign-in, a full access review |
+| v0.1 | the Markdown format, the single-file HTML, three themes, the CLI and the linter |
+| v0.2 | the review server, the review widget and the MCP fix loop. The first thing I did with it was run the whole loop as a user: a comment, "fix the deck", version 2 |
+| v0.3 | SSO with OpenID Connect, roles per deck, OAuth on the MCP server, Docker, PostgreSQL, webhooks |
+| v1.0 | diffs between versions and the pixel overlay, Slidev input, SAML, email digests, live review, and a stability promise for the deck format, the ids, the CLI, the API and the MCP tools |
+| v1.1 | GitHub sign-in, and a full review of access rights |
 
-At the end: about **15,000 lines of Go**, 4,500 of them tests, 17 merged pull requests. CI runs lint, unit tests on Linux, macOS and Windows, fuzzing on the parser, `govulncheck`, CodeQL, and Playwright end-to-end tests in Chromium, Firefox and WebKit.
+Today that's about **15,000 lines of Go**, 4,500 of them tests. CI runs lint, unit tests on Linux, macOS and Windows, fuzzing on the parser, `govulncheck`, CodeQL, and Playwright end-to-end tests in Chromium, Firefox and WebKit.
 
-That table hides the part that mattered most: **the moments where I had to step in.** The first pull request came back red, with security warnings, because the agent had used versions of Go and libraries that weren't the latest. Then a CodeQL alert came up on GitHub, and I asked for it to be analysed and fixed. The 1.0 tag was created before its pull request was merged, and I had it deleted and redone. And before calling it done, I asked for a full review of access rights: a user with no access to a deck must not even learn that it exists (the same `404` as a missing deck, like GitHub does), and an agent running with the MCP tools of someone who can't edit a deck must not be able to change it. That review found real issues: an account removed from the allowed domains kept its tokens until they expired, and a live review stream didn't stop when a deck was unshared. Both are fixed in 1.1, with tests that call every route and every MCP tool as every role.
+What the table doesn't show is the part that mattered most: **the moments where I had to step in.** The first pull request came back red, with security warnings, because the agent had used versions of Go and libraries that weren't the latest. Then a CodeQL alert came up on GitHub, and I asked for it to be analysed and fixed. The 1.0 tag was created before its pull request was merged, and I had it deleted and redone. And before calling it done, I asked for a full review of access rights: a user with no access to a deck must not even learn that it exists (the same `404` as a missing deck, like GitHub does), and an agent running with the MCP tools of someone who can't edit a deck must not be able to change it. That review found real issues: an account removed from the allowed domains kept its tokens until they expired, and a live review stream didn't stop when a deck was unshared. Both are fixed in 1.1, with tests that call every route and every MCP tool as every role.
 
-The agent writes fast. Deciding what "done" means, and what "safe" means, is still my job.
+The agent writes the code. Deciding what "done" means, and what "safe" means, is still my job.
 
 ### The video
 
@@ -188,7 +183,7 @@ I find it a good sign, actually. When several people build the same thing at the
 
 ### Limits
 
-- **One day old.** Peitho has its tests and its CI, but no user outside me yet. The 1.x promise is a promise, not a track record.
+- **A young project.** Peitho has its tests and its CI, but no user outside me yet. The 1.x promise is a promise, not a track record.
 - **You need a server to collaborate.** The HTML file works alone, but the review needs `peitho serve` somewhere your colleagues can reach (Docker, Compose with HTTPS, a Coolify guide in the docs).
 - **Only text is edited inline.** Reviewers can comment on anything, but direct edits are text only: no moving an image or changing a layout in the browser. That goes through a comment and the agent.
 - **Live, but not co-editing.** You see others and their comments in real time, not their keystrokes. It's a review tool, not Google Slides.
