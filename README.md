@@ -80,6 +80,25 @@ Architecture or flow diagrams that play step by step are written with
 `make diagrams-check` fails when an export is missing or out of date. The CLI version is pinned in
 the `Makefile` (`DAV_CLI`): bump it on purpose, after reading the release.
 
+### Reviewing a post (`make review`)
+
+A local review loop, in the spirit of [Peitho](https://github.com/mmornati/peitho)'s, to review a post
+and get a new version in one agent pass instead of back-and-forth edits:
+
+1. `make review` (or `make review POST=content/en/posts/<folder>/index.md`) opens
+   http://127.0.0.1:8791. Python standard library only, bound to `127.0.0.1`.
+2. Hover a block: **Edit** (or double-click) changes the Markdown and writes it to the file at once;
+   **💬** comments the block; select words to comment on them; the side panel takes comments on the
+   whole post. Front matter is a block too.
+3. Copy the command from the side panel and run it in Claude Code: `/blog-review <file>`
+   (`.claude/skills/blog-review`). One pass applies every comment, carries your edits into the FR/IT
+   translations and answers each item: done, or a question you answer in the UI for the next pass.
+4. The page refreshes by itself; tick **Changes** for a word diff since the round started.
+   **Start a new round** takes the current text as the new baseline.
+
+Review data is in `.review/` (gitignored). The agent side is a small CLI:
+`python3 scripts/review/review.py pending | feedback FILE | resolve FILE ID TEXT | ask FILE ID TEXT`.
+
 ## Configuration
 
 Main config lives in `config/_default/hugo.toml`. Per-language settings in
