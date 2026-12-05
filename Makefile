@@ -3,7 +3,11 @@ SHELL := /bin/bash
 HUGO_IMAGE := hugomods/hugo:0.164.0
 COMPOSE := docker compose
 
-.PHONY: help migrate clean build build-native serve down cloudinary flipboard
+.PHONY: help migrate clean build build-native serve down cloudinary flipboard diagrams diagrams-check
+
+# DynamicArchitectViewer CLI, pinned: bump it on purpose, after reading the release.
+DAV_CLI := dynamic-architect-viewer-cli@1.5.4
+DAV_FILES := $(shell find content -name '*.dav')
 
 help:
 	@echo "Targets:"
@@ -13,6 +17,8 @@ help:
 	@echo "  make serve      - build + serve at http://localhost:8080 (compose)"
 	@echo "  make cloudinary - upload local images to Cloudinary + rewrite HTML"
 	@echo "  make flipboard  - backfill blog posts into per-language Flipboard magazines"
+	@echo "  make diagrams   - export every content/**/*.dav to an animated SVG + HTML player"
+	@echo "  make diagrams-check - fail when an exported diagram is missing or out of date"
 
 migrate:
 	python3 scripts/migrate.py --workers 24
@@ -40,3 +46,21 @@ cloudinary:
 
 flipboard:
 	python3 scripts/flipboard_sync.py --create-magazines
+
+diagrams:
+	@test -n "$(DAV_FILES)" || { echo "no .dav file under content/"; exit 0; }
+	npx --yes $(DAV_CLI) export $(DAV_FILES)
+	@# Hugo would read an .html file in a bundle as a page, so the players go to static/dav/<lang>/<post folder>/.
+	@for f in $(DAV_FILES); do \
+	  rel=$${f#content/}; lang=$${rel%%/*}; dir=$$(basename $$(dirname $$f)); \
+	  mkdir -p static/dav/$$lang/$$dir; \
+	  npx --yes $(DAV_CLI) export --format html -o static/dav/$$lang/$$dir/$$(basename $$f .dav).html $$f || exit 1; \
+	done
+
+diagrams-check:
+	@test -n "$(DAV_FILES)" || exit 0
+	npx --yes $(DAV_CLI) export --check $(DAV_FILES)
+	@for f in $(DAV_FILES); do \
+	  rel=$${f#content/}; lang=$${rel%%/*}; dir=$$(basename $$(dirname $$f)); \
+	  npx --yes $(DAV_CLI) export --check --format html -o static/dav/$$lang/$$dir/$$(basename $$f .dav).html $$f || exit 1; \
+	done
