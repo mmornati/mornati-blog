@@ -1,7 +1,7 @@
 # Deployment
 
 The blog is a **static site** served by Coolify on a VPS, with three side
-services: Remark42 (comments), Umami (analytics) and the Coolify built-in
+services: Remark42 (comments) and the Coolify built-in
 Traefik (reverse proxy + TLS). This document is the complete runbook to
 recreate the production setup — every resource you must create in Coolify.
 
@@ -16,8 +16,7 @@ Internet ──> Traefik (Coolify proxy, Let's Encrypt TLS)
                ├── blog.mornati.net  ──> Coolify static site (deploy branch)
                ├── blog.mornati.net/web  ──> Remark42
                ├── blog.mornati.net/script.js ──> Remark42
-               ├── blog.mornati.net/remark  ──> Remark42
-               └── blog.mornati.net/umami ──> Umami
+               └── blog.mornati.net/remark  ──> Remark42
 Images: git → GitHub Actions → Cloudinary CDN (bodies) / VPS (covers)
 ```
 
@@ -91,33 +90,11 @@ the **public HTML** of each post (`__NEXT_DATA__`):
 Reactions (likes) are captured in the snapshot but Remark42 cannot display
 them as-is; present them statically if desired.
 
-## 3. Umami (analytics)
+## 3. Analytics
 
-⚠️ **Corrected finding:** `ghcr.io/umami-software/umami:postgresql-latest`
-does **NOT** bundle a Postgres — it is a plain Next.js build that requires a
-reachable Postgres via `DATABASE_URL` (verified by inspecting the image:
-`scripts/start-docker.sh` runs a `check-db.js` migration check, no Postgres
-binaries inside). So you need **two** resources:
-
-1. **Postgres database** — Coolify: **New Resource → Database → Postgres**.
-   Give it a user/db/password (e.g. `umami`/`umami`), Coolify manages the
-   volume and gives you the internal hostname (e.g. `postgres-abc123` on the
-   Coolify network).
-2. **Umami app** — **New Resource → Docker Image**:
-   - Image: `ghcr.io/umami-software/umami:postgresql-latest`
-   - **Environment:**
-     - `DATABASE_URL=postgresql://umami:<pass>@<postgres-hostname>:5432/umami`
-     - `DATABASE_TYPE=postgresql`
-     - `HASH_SALT=<random>`
-     - `APP_SECRET=<random>`
-     - `TRACKER_SCRIPT_NAME=script.js`
-   - **Port 3000** internal; Traefik route `Host(\`blog.mornati.net\`) &&
-     PathPrefix(\`/umami\`)` → umami:3000.
-   - The Postgres data volume lives on the database resource (real path is
-     `/var/lib/postgresql/data`, not `/app/db-data` as the old docs said).
-
-Enable in the site: uncomment `[umamiAnalytics]` in
-`config/_default/params.toml` with `websiteid`, `domain` and `scriptName`.
+Visits are measured by the OpenObserve RUM snippet (see README, "OpenObserve RUM"), which posts to
+`rum.mornati.net`. Umami (`umami.mornati.net`, Coolify resources on the VPS) was retired on 2026-12-05; its
+database was dumped before the containers were stopped.
 
 ## 4. Images / Cloudinary
 
@@ -137,7 +114,7 @@ Hugo page resources served by Traefik, kept small.
 ## 5. DNS cutover
 
 1. Point `blog.mornati.net` (A/AAAA or CNAME) at the VPS.
-2. Verify TLS, comments (`/web`), Umami, search (Ctrl+K), RSS (`/rss.xml`).
+2. Verify TLS, comments (`/web`), RUM (requests to `rum.mornati.net` answer 202), search (Ctrl+K), RSS (`/rss.xml`).
 3. Keep Hashnode live for 30 days as rollback, then set it to private.
 
 EN posts keep their root-level `/slug` URLs — **no redirect needed**. IT/FR
@@ -150,7 +127,7 @@ by `scripts/generate_redirects.py` during the build.
   pin in `.github/workflows/*.yml`, `scripts/ci/install_hugo.sh` (version +
   tarball sha256) and `Makefile` together.
 - **Backups:** the repo *is* the backup (content, config, images in git).
-  Remark42 bolt file via the `remark-data` volume; Umami via its Postgres DB.
+  Remark42 bolt file via the `remark-data` volume.
 - **Uptime:** run Uptime Kuma (or UptimeRobot) against
   `https://blog.mornati.net/` and `https://blog.mornati.net/web/`.
 

@@ -23,7 +23,7 @@ Writes from the operator's chair with real telemetry — actual kWh figures, act
 - Hugo static site, Blowfish theme (git submodule), deployed via git + CI/CD to a self-hosted VPS.
 - Three fully separate content trees/languages: EN (site root), FR (`/fr/`), IT (`/it/`) — every redesign change must render correctly across all three.
 - One standalone non-Hugo page, `/solar-analysis` (`static/solar-analysis/index.html`), a hand-built solar telemetry dashboard, currently visually disconnected from the rest of the site.
-- Comments via self-hosted Remark42; view/like counts via Firebase; analytics via self-hosted Umami.
+- Comments via self-hosted Remark42; view/like counts via Firebase; analytics via self-hosted OpenObserve RUM.
 
 ## Capabilities and Constraints
 

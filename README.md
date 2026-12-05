@@ -106,12 +106,6 @@ Review data is in `.review/` (gitignored). The agent side is a small CLI:
 Main config lives in `config/_default/hugo.toml`. Per-language settings in
 `languages.{en,it,fr}.toml`, menus in `menus.{en,it,fr}.toml`.
 
-### Umami analytics
-
-Blowfish supports `[params.umamiAnalytics]` natively. Fill in
-`websiteid`, `domain` and `scriptName` in `config/_default/params.toml`
-to enable it.
-
 ### OpenObserve RUM (Real User Monitoring)
 
 The site loads the OpenObserve browser RUM SDK from the official CDN
