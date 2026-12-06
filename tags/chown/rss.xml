@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Chown on Mornati Blog</title><link>https://blog.mornati.net/tags/chown/</link><description>Recent content in Chown on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 05 Nov 2017 23:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/chown/rss.xml" rel="self" type="application/rss+xml"/><item><title>Docker images and files chown</title><link>https://blog.mornati.net/docker-images-and-files-chown/</link><pubDate>Sun, 05 Nov 2017 23:00:00 +0000</pubDate><guid>https://blog.mornati.net/docker-images-and-files-chown/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I never thought much about the Docker containers and the impact the <strong>chown</strong> (change the ownership of a file) command can have on the final image. I think chown should be forbidden (as much as possible) because it will produce bigger images than necessary.</p>
+<p>But let&rsquo;s review together how Docker works to understand what I just said.</p>
+
+<h2 class="relative group">Docker Image Layers
+    <div id="docker-image-layers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#docker-image-layers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>As you surely know, any Docker image consists of overlapping layers</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/docker-images-and-files-chown/00-0_7afKkmuMtuOGywTq.jpg"
+    ></figure>
+<p>In the Docker official documentation, you can find</p>
+<blockquote><p><em>A Docker image is built up from a series of layers. Each layer represents an instruction in the image&rsquo;s Dockerfile. Each layer except the very last one is read-only. \[…\] Each layer is only a set of differences from the layer before it.</em></p>
+</blockquote><p>For any instruction contained in your Dockerfile (and in all the FROM images) you get an additional layer. You can check by running the <strong>history</strong> command on it:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker <span class="nb">history</span> mmornati/docker-ghostblog:1.16.0 /bin/sh -c <span class="c1">#(nop) CMD [&#34;/bin/sh&#34; &#34;/ghost/... 0B /bin/sh -c #(nop) VOLUME [/ghost-override] 0B /bin/sh -c #(nop) HEALTHCHECK &amp;{[&#34;CMD-SHE... 0B /bin/sh -c #(nop) EXPOSE 2368 0B /bin/sh -c #(nop) ENV NODE_ENV=production 0B /bin/sh -c #(nop) WORKDIR /ghost 0B /bin/sh -c #(nop) ENV HOME=/ghost 0B /bin/sh -c #(nop) USER ghost 0B /bin/sh -c chown -R ghost:ghost /ghost &amp;&amp; ... 108MB /bin/sh -c #(nop) COPY dir:ec27a30893731c0... 108MB /bin/sh -c addgroup -S -g 1276 ghost &amp;&amp; ... 5.13kB /bin/sh -c #(nop) LABEL maintainer=Marco ... 0B /bin/sh -c #(nop) CMD [&#34;node&#34;] 0B /bin/sh -c apk add --no-cache --virtual .b... 3.91MB /bin/sh -c #(nop) ENV YARN_VERSION=0.27.5 0B /bin/sh -c addgroup -g 1000 node &amp;&amp; ad... 45.6MB /bin/sh -c #(nop) ENV NODE_VERSION=6.11.3 0B /bin/sh -c #(nop) ENV NPM_CONFIG_LOGLEVEL... 0B /bin/sh -c #(nop) CMD [&#34;/bin/sh&#34;] 0B /bin/sh -c #(nop) ADD file:89e72bfc19e8162... 4.81MB</span></span></span></code></pre></div></div>
+<p>In the output, you can see the list of commands and the disk space consumed by each one. The result should be read bottom-up: the lower layer is the first one.</p>
+
+<h2 class="relative group">Copy-on-Write
+    <div id="copy-on-write" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#copy-on-write" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To manage the files in the multiple layers, Docker is using the copy on write strategy.</p>
+<blockquote><p><em>Copy-on-write is a strategy of sharing and copying files for maximum efficiency. If a file or directory exists in a lower layer within the image, and another layer (including the writable layer) needs read access to it, it just uses the existing file. The first time another layer needs to modify the file (when building the image or running the container), the file is copied into that layer and modified. This minimizes I/O and the size of each of the subsequent layers. These advantages are explained in more depth below.</em></p>
+</blockquote><p>So, simply put, when you need to change a file contained in another layer, Docker copies the file in the layer where you are modifying it, so in your final image, the file appears twice and takes up twice the disk space (one per layer).</p>
+<p><strong>What about if you need to delete a file present in another layer?</strong> Following what we just see, the file is &ldquo;hidden&rdquo; in the final layer because you delete it, but the disk space is taken because the file is still present in the previous layer! So it is &ldquo;useless&rdquo; to remove a file.</p>
+<p>This is the reason why, for example, the <strong>clean all</strong> in the following command is useless if your target is to prevent waste of disk space:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">RUN yum -y install php RUN yum clean all</span></span></code></pre></div></div>
+<p>This other one instead will produce a single layer with the PHP package installed and with the yum cache correctly cleaned.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">RUN yum -y install php <span class="o">&amp;&amp;</span> yum clean all</span></span></code></pre></div></div>
+
+<h2 class="relative group">The Chown Problem
+    <div id="the-chown-problem" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-chown-problem" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>What about the chown? It is following the same rules: applying change ownership to a file, for Docker means copy that file in the new layer and change the ownership. Every time you use it, you&rsquo;re taking up more disk space than you need. In the history I pasted before there is the example about the image I was using for this blog:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">/bin/sh -c chown -R ghost:ghost /ghost <span class="o">&amp;&amp;</span> ... 108MB /bin/sh -c <span class="c1">#(nop) COPY dir:ec27a30893731c0... 108MB</span></span></span></code></pre></div></div>
+<p>The first line (reading bottom-top) COPY a folder into the container (1 layer) the second one is changing the ownership of the file (1 layer). Result: 108Mb the copy <strong>+</strong> 108Mb to chown. <strong>I was wasting 108Mb of space because of the chown!!</strong></p>
+
+<h2 class="relative group">The Fix
+    <div id="the-fix" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-fix" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To prevent waste of disk space we have always to think <strong>how we can reduce the number of layers</strong>. Specifically for the chown problem, in the recent versions of Docker, you can add the ownership of the files as a parameter of the COPY command ( <strong>— chown=-user-</strong>):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">COPY --from<span class="o">=</span>plugin-builder --chown<span class="o">=</span>node /builder/cloudinary-store</span></span></code></pre></div></div>
+<p>which is producing the copy and the ownership in the same command and so in a single layer.</p>
+<p>The result refactoring this blog image (~270Mb-108Mb):</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/docker-images-and-files-chown/02-0_pPmGpr6TAHkvELrU.png"
+    ></figure>
+<p>In the end, when you are building images for the production it is important to think of the disk space and to keep in mind that your goal is to reduce the number of layers.</p>
+<p><em>Originally published at</em> <a href="https://blog.mornati.net/docker-images-and-chown/"  target="_blank" rel="noreferrer"><em>https://blog.mornati.net</em></a> <em>on November 6, 2017.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/docker-images-and-files-chown/cover.jpg"/></item></channel></rss>

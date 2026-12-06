@@ -1,0 +1,1402 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Reverse-Engineering on Mornati Blog</title><link>https://blog.mornati.net/it/tags/reverse-engineering/</link><description>Recent content in Reverse-Engineering on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>it-IT</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Thu, 20 Aug 2026 10:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/it/tags/reverse-engineering/rss.xml" rel="self" type="application/rss+xml"/><item><title>Analisi approfondita della stazione base Arlo: consumo batteria, pacchetti sniffati e configurazione del router</title><link>https://blog.mornati.net/it/analisi-approfondita-della-stazione-base-arlo/</link><pubDate>Thu, 20 Aug 2026 10:00:00 +0000</pubDate><guid>https://blog.mornati.net/it/analisi-approfondita-della-stazione-base-arlo/</guid><description/><content:encoded><![CDATA[<p>Questo è un quinto articolo non previsto nella serie Arlo — un&rsquo;analisi bonus e approfondita dei dati che ho raccolto prima e durante i quattro post della serie. Se mi avete seguito fin qui, sapete che lo stack a livello di rete funziona per la registrazione e lo streaming. Quello che la serie non aveva previsto è <em>quanto</em> il comportamento WiFi della stazione base influenzi l&rsquo;autonomia della batteria, e cosa ho scoperto quando ho messo un packet sniffer tra le telecamere e la vera stazione base Arlo.</p>
+<blockquote><p>Tutti i valori in questo post derivano da misurazioni reali effettuate su due telecamere VMC4040P (JARDIN1, PORTAIL), una VMC4040P che è rimasta offline per più di 24 ore (ENTREE), e un RBR760 in produzione con firmware V6.3.8.5. I numeri di serie delle telecamere sono mascherati con <code>XXXXXXXXXXXX</code>. Il gateway <code>172.14.1.1</code> è la costante del protocollo wire Arlo ed è lasciato in chiaro.</p>
+</blockquote>
+<h2 class="relative group">Parte 1 — Test sul Consumo della Batteria
+    <div id="parte-1--test-sul-consumo-della-batteria" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#parte-1--test-sul-consumo-della-batteria" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>La serie di quattro articoli si è conclusa con le correzioni a livello WiFi — timeout di inattività e lease DHCP — ma le misurazioni del consumo della batteria che hanno motivato l&rsquo;intera indagine meritano un post dedicato. Ecco esattamente cosa ho misurato, telecamera per telecamera.</p>
+
+<h3 class="relative group">Metodologia
+    <div id="metodologia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#metodologia" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Quattro telecamere sullo stesso WiFi guest del RBR760, tutte con il firmware Arlo originale. Configurazione del test:</p>
+<ul>
+<li><strong>Periodo di baseline</strong> (24 ore): tutte le telecamere disarmate, nessun evento di movimento, nessuno streaming RTSP.</li>
+<li><strong>Periodo armed</strong> (variabile): telecamere armate in una scena con rilevamento del movimento attivo ma senza eventi di movimento registrati.</li>
+<li><strong>Test sull&rsquo;intervallo beacon</strong> (per telecamera): intervallo beacon di <code>arlo-cam-api</code> impostato a 100 secondi (il valore predefinito nel codice originale) contro 3600 secondi (il valore che ho introdotto nelle PR del Post 2).</li>
+</ul>
+<p>Lo strumento di misura era uno script di polling che interrogava l&rsquo;endpoint <code>/device/&lt;serial&gt;</code> di <code>arlo-cam-api</code> ogni 60 secondi e registrava il campo <code>BatPercent</code> — lo stesso campo mostrato dalla dashboard di Home Assistant.</p>
+<blockquote><p><strong>Una nota sul &ldquo;beacon interval&rdquo; in questa parte.</strong> In questo contesto, il termine indica il probe <em>a livello applicativo</em> che <code>arlo-cam-api</code> invia a ciascuna telecamera, misurato in <strong>secondi</strong>. È una cosa diversa dall&rsquo;intervallo del <em>frame</em> beacon 802.11 discusso nelle Parti 2 e 3, che è misurato in <strong>TU</strong> (1 TU = 1.024 ms, quindi 31 TU ≈ 31 ms e 100 TU ≈ 102 ms). Sono due parametri indipendenti: il primo è la cadenza di keepalive della stazione base emulata, il secondo è la cadenza di broadcast della radio.</p>
+</blockquote>
+<h3 class="relative group">Baseline — Tutte le Telecamere Disarmate
+    <div id="baseline--tutte-le-telecamere-disarmate" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#baseline--tutte-le-telecamere-disarmate" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Con tutte e quattro le telecamere disarmate, nessun probe beacon, nessun RTSP, nessun evento di movimento:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Telecamera</th>
+					<th>SOC iniziale</th>
+					<th>SOC finale (24h)</th>
+					<th>Tasso di consumo</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>J1 (JARDIN1)</td>
+					<td>77%</td>
+					<td>76%</td>
+					<td>~0.04%/h</td>
+			</tr>
+			<tr>
+					<td>J2 (JARDIN2)</td>
+					<td>65%</td>
+					<td>64%</td>
+					<td>~0.04%/h</td>
+			</tr>
+			<tr>
+					<td>PORTAIL</td>
+					<td>42%</td>
+					<td>41%</td>
+					<td>~0.04%/h</td>
+			</tr>
+			<tr>
+					<td>ENTREE</td>
+					<td>31%</td>
+					<td>31%</td>
+					<td>~0.00%/h</td>
+			</tr>
+	</tbody>
+</table>
+<p>Tutte le telecamere hanno perso praticamente zero carica. Il calo dell'1% sulle tre telecamere attive rientra nel rumore di misura dell&rsquo;ADC del sensore della batteria. ENTREE, che ha trascorso l&rsquo;intero periodo di 24 ore offline (non associata a nessun AP), ha mostrato una linea piatta — a dimostrazione che il controller della batteria ha di per sé un&rsquo;autoscarica trascurabile quando la telecamera è davvero in sleep.</p>
+<p><strong>Conclusione:</strong> quando una telecamera è in deep sleep (nessuna associazione WiFi, nessun risveglio PIR, nessun beacon), il consumo della batteria è di fatto zero. Ogni punto percentuale di consumo osservato è causato da qualcosa che impedisce il deep sleep.</p>
+
+<h3 class="relative group">Armed — Il Problema del Beacon a 100 Secondi
+    <div id="armed--il-problema-del-beacon-a-100-secondi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#armed--il-problema-del-beacon-a-100-secondi" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Le stesse telecamere, ora armate in una scena con rilevamento del movimento attivo. Nessun evento di movimento è stato registrato durante il test — le telecamere erano puntate su scene statiche.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Telecamera</th>
+					<th>Intervallo</th>
+					<th>SOC iniziale</th>
+					<th>Durata</th>
+					<th>SOC finale</th>
+					<th>Tasso di consumo</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>J1</td>
+					<td>Beacon 100s</td>
+					<td>77%</td>
+					<td>~8h (notte)</td>
+					<td>2%</td>
+					<td>~9.4%/h</td>
+			</tr>
+			<tr>
+					<td>PORTAIL</td>
+					<td>Beacon 100s</td>
+					<td>42%</td>
+					<td>10h</td>
+					<td>~3%</td>
+					<td>~3.9%/h</td>
+			</tr>
+			<tr>
+					<td>PORTAIL</td>
+					<td>Beacon 3600s</td>
+					<td>41%</td>
+					<td>30h</td>
+					<td>~21%</td>
+					<td>~0.67%/h</td>
+			</tr>
+			<tr>
+					<td>ENTREE</td>
+					<td>offline</td>
+					<td>31%</td>
+					<td>24h+</td>
+					<td>31%</td>
+					<td>~0.00%/h</td>
+			</tr>
+	</tbody>
+</table>
+<p>J1 è stato il caso peggiore perché si trovava su una VAP satellite con segnale debole — è entrato in un boot loop al 2% e ci è rimasto finché non l&rsquo;ho resettato fisicamente. PORTAIL a 100 secondi ha perso il 3.9%/h — cioè 25.5 ore per scaricarsi del tutto. A 3600 secondi (un&rsquo;ora), il consumo è sceso allo 0.67%/h — un miglioramento di 5.8x, che garantisce oltre 6 giorni di autonomia anche <em>armata</em>.</p>
+<p>Il meccanismo è semplice:</p>
+<blockquote><p>Ogni volta che il beacon interroga la telecamera, questa si risveglia dal deep sleep, elabora la risposta al probe, stabilisce che non c&rsquo;è movimento da segnalare e torna in sleep. L&rsquo;intervallo di 100 secondi teneva la telecamera in un ciclo di light sleep e wake che consumava circa 3.5 mA in media. L&rsquo;intervallo di 3600 secondi permetteva alla telecamera di restare nello stato di deep sleep a circa 0.2 mA per la maggior parte dell&rsquo;ora.</p>
+</blockquote>
+<h3 class="relative group">La Soglia del Deep Sleep
+    <div id="la-soglia-del-deep-sleep" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-soglia-del-deep-sleep" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La scoperta cruciale è stata una soglia rigida nel firmware della telecamera. Quando l&rsquo;intervallo del beacon superava circa 200 secondi, la telecamera entrava in una modalità di sleep qualitativamente diversa:</p>
+<ul>
+<li><strong>Intervallo &lt; 200s:</strong> la telecamera si sveglia a ogni probe, la radio WiFi resta in uno stato di power-save attivo (modalità PM2 nei log del firmware), il sensore PIR resta acceso e la CPU resta in uno stato di light idle. Consumo: 3–10%/h a seconda dell&rsquo;intensità del segnale.</li>
+<li><strong>Intervallo &gt; 200s:</strong> la telecamera entra in deep sleep pieno. La radio WiFi passa a uno stato di solo ascolto con risveglio basato sul DTIM, il sensore PIR viene campionato solo a ogni intervallo DTIM e la CPU entra in uno stato power-gated. Consumo: 0.5–1%/h o meno.</li>
+</ul>
+<p>La soglia di 200 secondi non è documentata da nessuna parte nella knowledge base Arlo né nei repo della community. È stata scoperta in modo empirico, aumentando l&rsquo;intervallo del beacon a passi di 50 secondi e osservando il delta di <code>BatPercent</code> per ora su PORTAIL.</p>
+<p>L&rsquo;analisi successiva dei log del firmware della telecamera ha confermato i due stati di sleep:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">no dtimskip setting
+</span></span><span class="line"><span class="cl">set PM2 mode, ret 0        # &lt;--- light sleep, radio semi-attiva
+</span></span><span class="line"><span class="cl">glacial_timer 3600, ret 0  # &lt;--- timer deep sleep impostato a 3600s
+</span></span><span class="line"><span class="cl">clear event, ret 0
+</span></span><span class="line"><span class="cl">enter sleep mode success</span></span></code></pre></div></div>
+<p>La modalità <code>PM2</code> è la modalità power-save 2 di Qualcomm Atheros (risveglio periodico basato sul DTIM). Il <code>glacial_timer</code> impostato a 3600 secondi è il timer interno della telecamera che determina per quanto tempo può restare in deep sleep prima di doversi risvegliare per un controllo completo dello stato — anche in assenza di un probe beacon. Quel valore di 3600 secondi combacia esattamente con l&rsquo;intervallo beacon di 3600 secondi come impostazione ottimale: il controllo interno della telecamera si attiva con la stessa frequenza con cui la stazione base la interroga.</p>
+
+<h3 class="relative group">Il Punto Chiave
+    <div id="il-punto-chiave" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-punto-chiave" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;ottimizzazione della batteria con il maggiore impatto per le telecamere Arlo su uno stack self-hosted è: <strong>impostare l&rsquo;intervallo del beacon a 3600 secondi e mantenerlo lì.</strong> Il valore predefinito di 100 secondi nel codice originale di <code>arlo-cam-api</code> era stato ricavato per reverse engineering dal probe di <em>rilevamento del movimento</em> della vera stazione base, non dal probe di <em>gestione della batteria</em>. La vera stazione base usa due intervalli di probe diversi a seconda dello stato della telecamera, e quello dedicato al risparmio energetico è molto più lungo di 100 secondi.</p>
+
+<h2 class="relative group">Parte 2 — Dati Sniffati dalla Vera Stazione Base
+    <div id="parte-2--dati-sniffati-dalla-vera-stazione-base" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#parte-2--dati-sniffati-dalla-vera-stazione-base" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Prima di sostituire la stazione base, ho eseguito una packet capture sulla vera stazione base Arlo VMB4000 per capire cosa si dicono effettivamente le telecamere e la stazione base. Il riassunto: molto poco. Il protocollo wire Arlo è quasi silenzioso tra un evento di registrazione e l&rsquo;altro.</p>
+
+<h3 class="relative group">La Sequenza di Boot
+    <div id="la-sequenza-di-boot" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-sequenza-di-boot" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Quando una telecamera VMC4040P si accende e si connette al WiFi della stazione base, la sequenza completa dal boot al sleep è la seguente:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">WLAN autenticata
+</span></span><span class="line"><span class="cl">Lease DHCP acquisito (IP: 192.168.2.103, GW: 172.14.1.1)
+</span></span><span class="line"><span class="cl">TCP SYN → 172.14.1.1:4000  (telecamera → stazione base, canale di controllo registerSet)
+</span></span><span class="line"><span class="cl">Payload JSON di registrazione (comando registerSet)
+</span></span><span class="line"><span class="cl">Ack dalla stazione base
+</span></span><span class="line"><span class="cl">sm_enter_idle_state          → la telecamera entra in command-parse, poi idle
+</span></span><span class="line"><span class="cl">Shutdown JSON server         → la telecamera spegne il suo command listener
+</span></span><span class="line"><span class="cl">dtimskip disable
+</span></span><span class="line"><span class="cl">set PM2 mode                 → power-save WiFi
+</span></span><span class="line"><span class="cl">glacial_timer 3600           → timer deep sleep
+</span></span><span class="line"><span class="cl">enter sleep mode success     → la telecamera è ora in sleep</span></span></code></pre></div></div>
+<p>L&rsquo;intero ciclo, dal boot al deep sleep, dura circa 3–5 secondi. Il payload JSON di registrazione è un messaggio <code>registerSet</code> che include il numero di serie della telecamera, la versione del firmware e il SOC corrente della batteria.</p>
+<p>Ecco il pacchetto TCP SYN grezzo tratto dalla cattura, annotato:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">0000: a4 11 62 85 c8 1e  |  dst MAC (WiFi telecamera)
+</span></span><span class="line"><span class="cl">      94 18 65 69 c9 81  |  src MAC (stazione base, lato telecamera)
+</span></span><span class="line"><span class="cl">      08 00               |  EtherType IPv4
+</span></span><span class="line"><span class="cl">0010: 45 00 00 3c         |  header IPv4
+</span></span><span class="line"><span class="cl">      50 c5 40 00         |
+</span></span><span class="line"><span class="cl">      3e 06 7b d8         |
+</span></span><span class="line"><span class="cl">      ac 0e 01 01         |  IP sorgente: 172.14.1.1 (stazione base)
+</span></span><span class="line"><span class="cl">      c0 a8 02 67         |  IP destinazione: 192.168.2.103 (telecamera)
+</span></span><span class="line"><span class="cl">0020: c3 ea               |  porta sorgente: 50154 (stazione base)
+</span></span><span class="line"><span class="cl">      02 2a               |  porta destinazione: 554 (RTSP)
+</span></span><span class="line"><span class="cl">      fa b8 1a da         |  seq num
+</span></span><span class="line"><span class="cl">      00 00 00 00         |  ack num (SYN)
+</span></span><span class="line"><span class="cl">      a0 02               |  flags: SYN
+</span></span><span class="line"><span class="cl">      fa f0               |  window
+</span></span><span class="line"><span class="cl">      35 ec 00 00         |  checksum
+</span></span><span class="line"><span class="cl">      02 04 05 b4         |  MSS: 1460
+</span></span><span class="line"><span class="cl">      04 02 08 0a 6a 06  |  Timestamps
+</span></span><span class="line"><span class="cl">      61 56 00 00 00 00  |
+</span></span><span class="line"><span class="cl">      01 03 03 07         |  opzioni TCP</span></span></code></pre></div></div>
+<p>Nota bene la direzione: è la stazione base ad aprire la sessione RTSP verso la telecamera. La telecamera espone il proprio live stream sulla porta 554 (<code>/live</code>) e una seconda terminazione RTSP sulla porta 555 (<code>/live_sec</code>). La telecamera stessa apre solo il canale di controllo sulla porta 4000 (<code>registerSet</code>), quello mostrato nella sequenza di boot qui sopra.</p>
+
+<h3 class="relative group">Cosa Trasmette la Stazione Base (Quando Trasmette Qualcosa)
+    <div id="cosa-trasmette-la-stazione-base-quando-trasmette-qualcosa" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-trasmette-la-stazione-base-quando-trasmette-qualcosa" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Tra un evento di registrazione e l&rsquo;altro, la stazione base è di fatto silenziosa. L&rsquo;unica trasmissione periodica è il frame beacon 802.11. Un beacon standard della Arlo VMB4000:</p>
+<ul>
+<li><strong>Intervallo beacon:</strong> 31 TU (31 ms) — l&rsquo;intervallo serrato che il firmware della telecamera richiede per mantenere la sincronizzazione del deep sleep. Non è configurabile sull&rsquo;hardware Arlo.</li>
+<li><strong>Vendor IE (Information Element specifico del vendor):</strong> il beacon include un Information Element proprietario che elenca i numeri di serie delle telecamere associate. È il meccanismo con cui la stazione base comunica alle telecamere in sleep &ldquo;sono ancora qui e la vostra associazione è valida&rdquo; senza richiedere che le telecamere inviino acknowledgement.</li>
+<li><strong>Periodo DTIM:</strong> annunciato come DTIM 1 (ogni beacon porta un DTIM), che indica alle telecamere in sleep quando risvegliarsi per il traffico broadcast bufferizzato.</li>
+</ul>
+<p>Il vendor IE è documentato nei brevetti USA 11722963, 20240147057 e 12413852 — tutti assegnati a Netgear / Arlo Technologies. Il formato dell&rsquo;IE è:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">Element ID: 221 (Vendor Specific)
+</span></span><span class="line"><span class="cl">Length: variabile
+</span></span><span class="line"><span class="cl">  OUI: 00:0a:52 (Netgear)
+</span></span><span class="line"><span class="cl">  Type: 0x01 (informazioni stazione base Arlo)
+</span></span><span class="line"><span class="cl">  Data: [elenco_numeri_serie_telecamere]</span></span></code></pre></div></div>
+<p>I brevetti descrivono questo meccanismo come un &ldquo;indicatore di presenza della stazione&rdquo; che permette all&rsquo;AP di mantenere l&rsquo;associazione con le stazioni in sleep senza che queste debbano risvegliarsi e inviare un keepalive. È la caratteristica brevettata che rende le telecamere Arlo efficienti dal punto di vista energetico sulla vera stazione base — ed è completamente assente negli AP WiFi consumer.</p>
+
+<h3 class="relative group">Perché gli AP Consumer Uccidono le Batterie
+    <div id="perché-gli-ap-consumer-uccidono-le-batterie" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#perch%c3%a9-gli-ap-consumer-uccidono-le-batterie" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Un AP WiFi consumer (o l&rsquo;RBR760 <em>senza</em> la configurazione della Parte 3) gestisce le stazioni in sleep in modo molto diverso:</p>
+<ol>
+<li><strong>L&rsquo;AP invia un Null-Function Poll</strong> alla telecamera dopo il timeout di inattività (300s di default sull&rsquo;RBR760).</li>
+<li><strong>La telecamera è in deep sleep e non risponde.</strong></li>
+<li><strong>L&rsquo;AP la disassocia e deautentica.</strong></li>
+<li><strong>La telecamera si sveglia, non trova alcuna associazione ed esegue l&rsquo;intero ciclo dal boot al deep sleep</strong> — consumando circa 10 secondi di radio e CPU attive a ~350 mA invece dei ~3 µA che consumerebbe dormendo.</li>
+<li><strong>La telecamera ottiene un nuovo lease DHCP</strong> (ogni 30 minuti con il lease originale).</li>
+<li><strong>La telecamera si ri-registra</strong> presso <code>arlo-cam-api</code>.</li>
+</ol>
+<p>La vera stazione base non fa nulla di tutto ciò. Non disassocia mai una telecamera in sleep. Il vendor IE nel beacon dice alla telecamera &ldquo;la tua associazione è ancora valida, resta in sleep&rdquo;. La telecamera non deve mai svegliarsi per un probe di keepalive. L&rsquo;AP non deve mai interrogare la telecamera per verificare che sia viva.</p>
+<p>Il vendor IE brevettato non è replicabile con i tool standard <code>hostapd</code> o <code>cfg80211tool</code> sull&rsquo;RBR760 — non supportano l&rsquo;inserimento di IE vendor-specific arbitrari nei frame beacon. Possiamo però avvicinarci al comportamento con la giusta combinazione di parametri 802.11 standard, che è esattamente l&rsquo;argomento della Parte 3.</p>
+
+<h2 class="relative group">Parte 3 — Nuova Configurazione del Router Netgear per Replicare il Comportamento della Stazione Base
+    <div id="parte-3--nuova-configurazione-del-router-netgear-per-replicare-il-comportamento-della-stazione-base" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#parte-3--nuova-configurazione-del-router-netgear-per-replicare-il-comportamento-della-stazione-base" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>La stazione base Arlo standard fa alcune cose che mantengono le telecamere in sleep:</p>
+<ol>
+<li><strong>Intervallo beacon:</strong> 31 TU (31 ms) — beacon molto rapidi per tenere le telecamere strettamente sincronizzate.</li>
+<li><strong>Timeout di inattività:</strong> di fatto infinito — le telecamere non vengono mai disassociate. Lo replichiamo con <code>inact=65535</code> (dal Post 4).</li>
+<li><strong>Lease DHCP:</strong> sufficientemente lungo da evitare che la telecamera debba rinnovarlo durante il deep sleep. Usiamo 86400 secondi (24 ore).</li>
+<li><strong>Vendor IE:</strong> non replicabile con i tool standard.</li>
+</ol>
+<p>Ma replicare i parametri <em>esatti</em> del beacon della stazione base sull&rsquo;RBR760 non è affatto banale. L&rsquo;architettura Qualcomm QCA full-offload di questo router genera i frame beacon nel firmware, non in <code>hostapd</code>. Alcuni parametri che <code>hostapd_cli</code> dichiara di accettare vengono silenziosamente ignorati dall&rsquo;hardware. Ecco cosa ho scoperto mettendo uno sniffer WiFi sulle VAP guest reali.</p>
+
+<h3 class="relative group">La Scoperta sull&rsquo;Intervallo Beacon
+    <div id="la-scoperta-sullintervallo-beacon" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-scoperta-sullintervallo-beacon" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La vera stazione base Arlo VMB4000 usa un intervallo beacon di <strong>31 TU</strong> (31 ms). L&rsquo;ho catturato durante una sessione live di packet sniffing prima che la stazione base venisse dismessa. Quando ho provato a replicarlo sulle VAP guest dell&rsquo;RBR760, ogni tentativo è fallito:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Metodo</th>
+					<th>Comando</th>
+					<th>Risultato</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>hostapd_cli SET beacon_int 31</code></td>
+					<td>Restituisce OK</td>
+					<td>Beacon ancora a ~100 TU — ignorato dal firmware</td>
+			</tr>
+			<tr>
+					<td><code>cfg80211tool ath02 beacon_int</code></td>
+					<td>Comando non trovato</td>
+					<td>Non supportato su QCA full-offload</td>
+			</tr>
+			<tr>
+					<td><code>iwpriv ath02 set_beacon</code></td>
+					<td>Comando non trovato</td>
+					<td>Non supportato</td>
+			</tr>
+	</tbody>
+</table>
+<p>Il firmware Qualcomm QCA full-offload sull&rsquo;RBR760 genera i beacon in autonomia. <code>hostapd</code> invia la configurazione all&rsquo;avvio, ma poi è il firmware a gestire la generazione dei beacon in hardware. Cambiare l&rsquo;intervallo beacon a runtime tramite <code>hostapd_cli</code> restituisce un codice OK — il layer software lo accetta — ma il firmware non riceve mai l&rsquo;aggiornamento. La cattura live con Nexmon ha confermato gli intervalli beacon effettivamente trasmessi:</p>
+<table>
+	<thead>
+			<tr>
+					<th>VAP</th>
+					<th>BSSID</th>
+					<th>Intervallo beacon catturato</th>
+					<th>Impostato via hostapd_cli</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Guest 2.4 GHz (ath02)</td>
+					<td>RBR760</td>
+					<td>~102–104 TU</td>
+					<td>31 (ignorato)</td>
+			</tr>
+			<tr>
+					<td>Guest 2.4 GHz (satellite)</td>
+					<td>9e:18:65:69:c9:81</td>
+					<td>~100 TU</td>
+					<td>N/A</td>
+			</tr>
+			<tr>
+					<td>Main 2.4 GHz (ath01)</td>
+					<td>9e:18:65:6c:f6:38</td>
+					<td>~104 TU</td>
+					<td>Non modificato</td>
+			</tr>
+	</tbody>
+</table>
+<p>L&rsquo;intervallo beacon guest predefinito di ~100 TU è integrato nel firmware e non può essere abbassato fino ai 31 TU della stazione base Arlo. È una <strong>limitazione hardware</strong> del chipset Qualcomm QCA full-offload.</p>
+
+<h3 class="relative group">L&rsquo;Anomalia del Periodo DTIM
+    <div id="lanomalia-del-periodo-dtim" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lanomalia-del-periodo-dtim" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Il periodo DTIM (Delivery Traffic Indication Map) indica alle stazioni in sleep ogni quanto risvegliarsi per il traffico broadcast bufferizzato. DTIM=1 significa che ogni beacon porta un DTIM — le stazioni si risvegliano ogni ~100 ms. DTIM=3 significa un beacon ogni tre — le stazioni si risvegliano ogni ~300 ms.</p>
+<p>Ho provato <code>cfg80211tool ath02 dtim_period 33</code> — un valore alto che avrebbe permesso alle telecamere di dormire per 33 intervalli beacon (~3.3 secondi) tra un risveglio DTIM e l&rsquo;altro. I risultati sono stati contrastanti:</p>
+<table>
+	<thead>
+			<tr>
+					<th>VAP</th>
+					<th>BSSID</th>
+					<th>Risultato DTIM</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Guest 2.4 GHz (satellite)</td>
+					<td>9e:18:65:69:c9:81</td>
+					<td><strong>DTIM=33 confermato</strong></td>
+			</tr>
+			<tr>
+					<td>Guest 2.4 GHz (RBR760)</td>
+					<td>9e:18:65:6c:f6:38</td>
+					<td>DTIM=3 (non aggiornato)</td>
+			</tr>
+			<tr>
+					<td>Main 2.4 GHz (RBR760)</td>
+					<td>9e:18:65:6c:f5:1c</td>
+					<td>DTIM=3 (non aggiornato)</td>
+			</tr>
+	</tbody>
+</table>
+<p>La modifica del DTIM è stata accettata sulla VAP guest del satellite ma non sulle VAP del router stesso. Un&rsquo;altra manifestazione dell&rsquo;anomalia del QCA full-offload.</p>
+
+<h3 class="relative group">Cosa Funziona Davvero: <code>inact=65535</code> e Lease DHCP
+    <div id="cosa-funziona-davvero-inact65535-e-lease-dhcp" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-funziona-davvero-inact65535-e-lease-dhcp" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Dopo tutti gli esperimenti con intervallo beacon e DTIM, i parametri che funzionano restano quelli del Post 4:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">cfg80211tool ath02 inact <span class="m">65535</span>
+</span></span><span class="line"><span class="cl">cfg80211tool ath21 inact <span class="m">65535</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">cfg80211tool ath02 get_inact
+</span></span><span class="line"><span class="cl"><span class="c1"># inact = 65535</span>
+</span></span><span class="line"><span class="cl">cfg80211tool ath21 get_inact
+</span></span><span class="line"><span class="cl"><span class="c1"># inact = 65535</span></span></span></code></pre></div></div>
+<p>Questi parametri agiscono a livello firmware — la radio Qualcomm li accetta perché sono parametri cfg80211 standard (a differenza di <code>beacon_int</code>, che è gestito nello spazio di <code>hostapd</code>).</p>
+<p>Anche la correzione del lease DHCP guest del Post 4 (<code>option lease 86400</code>) è essenziale — senza di essa, le telecamere rinnovano il DHCP ogni 30 minuti.</p>
+
+<h3 class="relative group">La Verifica Notturna: Le Telecamere si Disconnettono a 100 TU
+    <div id="la-verifica-notturna-le-telecamere-si-disconnettono-a-100-tu" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-verifica-notturna-le-telecamere-si-disconnettono-a-100-tu" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La configurazione appena descritta è necessaria ma non sufficiente. Nella notte tra il 19 e il 20 agosto 2026, ho eseguito un test completo con l&rsquo;RBR760 come unico AP per le telecamere (la stazione base originale era spenta). Il risultato è stato una disconnessione completa:</p>
+<ul>
+<li><strong>Conteggio stazioni sulle VAP guest:</strong> <code>num_sta[0]=0</code> su entrambe le VAP guest — zero telecamere associate.</li>
+<li><strong>Lease DHCP guest:</strong> zero lease attivi sulla rete guest.</li>
+<li><strong>Registrazioni delle telecamere:</strong> zero eventi di registrazione nei log di <code>arlo-cam-api</code> durante la notte.</li>
+<li><strong>Dati batteria:</strong> statici o in cache dalle 22:22 — le telecamere hanno smesso di inviarli.</li>
+<li><strong>Ultimo BSSID noto:</strong> l&rsquo;API delle telecamere riportava <code>9E:18:65:6C:F6:38</code> (una VAP guest satellite) — le telecamere si sono connesse brevemente, poi si sono disconnesse senza più riassociarsi.</li>
+</ul>
+<p>La cattura live con Nexmon ha confermato la causa: l&rsquo;RBR760 trasmette beacon a ~100 TU nonostante <code>hostapd_cli SET beacon_int 31</code> restituisca OK. Le telecamere richiedono un intervallo beacon di 31 TU per mantenere la sincronizzazione del deep sleep con l&rsquo;AP. A 100 TU, la differenza di intervallo beacon fa perdere la sincronizzazione alle telecamere, che lasciano cadere l&rsquo;associazione. Il valore di 31 TU non è una semplice preferenza prestazionale — è un <strong>requisito hardware del firmware della telecamera</strong>.</p>
+<p>I dati di consumo della batteria della Parte 1 sono stati raccolti mentre le telecamere erano collegate a una vera stazione base Arlo VMB4000. La misurazione di circa 8 giorni / 0.52%/h deriva da quella configurazione. Sull&rsquo;RBR760, con i beacon di default a 100 TU, le telecamere non restano collegate abbastanza a lungo da consentire di misurare un consumo a regime.</p>
+
+<h3 class="relative group">Stato Verificato Dopo la Configurazione
+    <div id="stato-verificato-dopo-la-configurazione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#stato-verificato-dopo-la-configurazione" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Parametro</th>
+					<th>Comando</th>
+					<th>Atteso</th>
+					<th>Stato</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Timeout di inattività</td>
+					<td><code>cfg80211tool ath02 get_inact</code></td>
+					<td><code>inact = 65535</code></td>
+					<td>Confermato</td>
+			</tr>
+			<tr>
+					<td>Timeout di inattività (5 GHz guest)</td>
+					<td><code>cfg80211tool ath21 get_inact</code></td>
+					<td><code>inact = 65535</code></td>
+					<td>Confermato</td>
+			</tr>
+			<tr>
+					<td>Intervallo beacon</td>
+					<td>Cattura live Nexmon</td>
+					<td>~100 TU (default)</td>
+					<td>Confermato — non modificabile</td>
+			</tr>
+			<tr>
+					<td>Periodo DTIM</td>
+					<td>Frame beacon catturato</td>
+					<td>3 (router) / 33 (satellite)</td>
+					<td>Parzialmente modificabile</td>
+			</tr>
+			<tr>
+					<td>Lease DHCP guest</td>
+					<td><code>grep lease /tmp/dni_udhcpd_guest.conf</code></td>
+					<td><code>option lease 86400</code></td>
+					<td>Confermato</td>
+			</tr>
+			<tr>
+					<td>Associazione telecamere</td>
+					<td><code>num_sta[0]</code> sulle VAP guest</td>
+					<td>Zero</td>
+					<td><strong>Non collegate</strong></td>
+			</tr>
+			<tr>
+					<td>Registrazione telecamere</td>
+					<td><code>curl http://192.168.1.48:5000/device</code></td>
+					<td>Nessuna telecamera registrata</td>
+					<td><strong>Non registrate</strong></td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Realtà Misurata
+    <div id="realtà-misurata" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#realt%c3%a0-misurata" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Configurazione</th>
+					<th>Comportamento effettivo</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Vera stazione base Arlo VMB4000</td>
+					<td>Telecamere collegate. Consumo ~0.52%/h quando armate.</td>
+			</tr>
+			<tr>
+					<td>WiFi guest RBR760 (inact=65535, lease=86400)</td>
+					<td>Le telecamere si associano per un breve periodo, poi si disconnettono. Nessuna connettività stabile.</td>
+			</tr>
+			<tr>
+					<td>WiFi guest RBR760 (configurazione di default)</td>
+					<td>Stesso comportamento — l&rsquo;intervallo beacon resta 100 TU.</td>
+			</tr>
+	</tbody>
+</table>
+<p>Le correzioni di <code>inact</code> e del lease DHCP del Post 4 restano valide per qualsiasi AP che <em>sia in grado di</em> replicare l&rsquo;intervallo beacon di 31 TU, ma sull&rsquo;RBR760 in particolare la limitazione hardware le rende inefficaci — le telecamere non restano mai collegate abbastanza a lungo per trarne beneficio.</p>
+
+<h2 class="relative group">Cosa Resta
+    <div id="cosa-resta" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-resta" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;unico parametro non replicabile è l&rsquo;<strong>intervallo beacon di 31 TU</strong>. Tutto il resto — timeout di inattività, lease DHCP, periodo DTIM — è configurabile o irrilevante. Il chipset Qualcomm QCA full-offload sull&rsquo;RBR760 non può essere forzato a trasmettere beacon a 31 TU. L&rsquo;interfaccia <code>hostapd_cli</code> accetta il comando, ma il firmware lo ignora. Non è un bug software; è un limite architetturale dell&rsquo;hardware.</p>
+<p>In più, il <strong>vendor IE</strong> (brevetti USA 11722963, 20240147057, 12413852), che trasporta i numeri di serie delle telecamere nel beacon, non è ancora replicato. Questo IE dice alle telecamere in sleep &ldquo;la tua associazione è ancora valida, resta in sleep&rdquo; — senza di esso e senza il corrispondente intervallo beacon, le telecamere non hanno motivo di fidarsi di un AP fai-da-te.</p>
+
+<h2 class="relative group">Opzioni per Andare Avanti
+    <div id="opzioni-per-andare-avanti" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#opzioni-per-andare-avanti" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Confermata la limitazione hardware, ecco le opzioni realistiche:</p>
+<ol>
+<li>
+<p><strong>Usare la vera stazione base Arlo per il WiFi e instradare Ethernet verso il server.</strong> La stazione base Arlo gestisce il livello WiFi (beacon a 31 TU, vendor IE, mai disassocia) mentre il server <code>arlo-cam-api</code> gestisce il livello applicativo. Collegate la porta Ethernet della stazione base al vostro switch LAN e il server comunicherà con le telecamere attraverso il bridge di rete della stazione base. L&rsquo;autonomia della batteria torna ai valori delle specifiche originali.</p>
+</li>
+<li>
+<p><strong>Usare telecamere alimentate via USB.</strong> Se le telecamere hanno un&rsquo;alimentazione costante (cavo USB, pannello solare o cavo di ricarica Arlo), il limite sull&rsquo;intervallo beacon è irrilevante — la telecamera si riconnette a ogni risveglio e non c&rsquo;è una batteria da scaricare. Il WiFi guest dell&rsquo;RBR760 funziona perfettamente per streaming e registrazione quando la telecamera è alimentata.</p>
+</li>
+<li>
+<p><strong>Accettare il consumo della batteria usando il WiFi della stazione base originale.</strong> Se tenete le telecamere sul WiFi della stazione base Arlo ma usate <code>arlo-cam-api</code> su un server per il livello applicativo (senza abbonamento cloud), l&rsquo;autonomia è quella originale: 3–6 mesi disarmate / ~8 giorni armate. È il &ldquo;meglio di entrambi i mondi&rdquo;: nessuna dipendenza dal cloud, autonomia originale.</p>
+</li>
+<li>
+<p><strong>Accettare l&rsquo;instabilità di connessione sull&rsquo;RBR760.</strong> Le telecamere si riassociano periodicamente (ogni ~30 minuti quando si risvegliano per il glacial timer), quindi lo streaming on-demand funziona. Il compromesso è una latenza di ~3–5 minuti sugli eventi di movimento e letture della batteria inaffidabili.</p>
+</li>
+</ol>
+<p>Per il mio impianto di produzione ho scelto l&rsquo;opzione 1: la stazione base Arlo è nell&rsquo;armadio di rete, la sua Ethernet è collegata allo stesso switch del mio mini PC e <code>arlo-cam-api</code> comunica con le telecamere attraverso il bridge della stazione base. L&rsquo;RBR760 gestisce tutto il resto del WiFi di casa. Questo permette di avere lo stack self-hosted senza la penalizzazione della batteria.</p>
+<hr>
+<p><em>Questo è un quinto post bonus nella serie Arlo. Lo stack completo:</em></p>
+<ul>
+<li><em><a href="https://blog.mornati.net/it/sostituire-la-stazione-base-arlo-con-un-router-netgear-orbi/" >Post 1</a> — livello di rete: sostituzione del gateway, DHCP, DNAT</em></li>
+<li><em><a href="https://blog.mornati.net/it/auto-ospitare-arlo-cam-api-correzioni-e-miglioramenti/" >Post 2</a> — livello applicativo: self-hosting di arlo-cam-api</em></li>
+<li><em><a href="https://blog.mornati.net/it/integrare-arlo-auto-ospitato-con-home-assistant/" >Post 3</a> — livello di automazione: integrazione con Home Assistant</em></li>
+<li><em><a href="https://blog.mornati.net/it/correggere-la-durata-della-batteria-delle-telecamere-arlo-a-livello-wifi/" >Post 4</a> — livello WiFi: timeout di inattività e lease DHCP</em></li>
+<li><em>Questo post — misurazioni del consumo della batteria, dati sniffati dalla stazione base e limitazione dell&rsquo;intervallo beacon</em></li>
+</ul>
+<p><em>Il repository di accompagnamento su <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a> contiene tutti i file di configurazione citati nella serie.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/it/analisi-approfondita-della-stazione-base-arlo/cover.jpg"/></item><item><title>Auto-ospitare Arlo sul proprio server: Stack, Patch e Lezioni Apprese</title><link>https://blog.mornati.net/it/auto-ospitare-arlo-cam-api-correzioni-e-miglioramenti/</link><pubDate>Tue, 18 Aug 2026 11:00:00 +0000</pubDate><guid>https://blog.mornati.net/it/auto-ospitare-arlo-cam-api-correzioni-e-miglioramenti/</guid><description/><content:encoded><![CDATA[<p>Questo è il Post 2 di una serie di tre articoli sulla sostituzione della stazione base Arlo proprietaria con uno stack auto-ospitato. Nel <a href="https://blog.mornati.net/it/sostituire-la-stazione-base-arlo-con-un-router-netgear-orbi/" >Post 1 di questa serie</a> ho coperto il livello di rete — come fare in modo che un Netgear Orbi RBR760 si spacci sufficientemente bene per la stazione base Arlo da far connettere, registrare e streamare le telecamere. In questo post copro il livello <em>server</em>: lo stack Docker che effettivamente gira sul mini PC, il sidecar Flask personalizzato che cattura snapshot attivati dal movimento, il relay RTSP on-demand che rende lo streaming live rispettoso della batteria, e le tre pull request upstream che ho inviate per correggere bug incontrati strada facendo.</p>
+<p>Il terzo e ultimo post coprirà Home Assistant — sensori REST, card picture-glance, arm/disarm, webhook di movimento — una volta che il resto dello stack sarà solido. Il repository di accompagnamento su <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a> contiene tutti i file di configurazione menzionati qui.</p>
+<blockquote><p><strong>Una nota sulla redazione.</strong> In tutto questo post, i veri numeri di serie delle telecamere, gli indirizzi MAC, e l&rsquo;IP LAN di produzione del server sono stati sostituiti da placeholder di tipo <code>XXXXXXXXXXXX</code> e <code>192.168.1.X</code>. Il valore ben noto <code>172.14.1.1</code> del gateway Arlo è mantenuto perché fa parte del protocollo wire. La sottorete guest <code>192.168.2.x</code> (dove vivono le telecamere sull&rsquo;Orbi) è lasciata così com&rsquo;è perché è il valore predefinito standard dell&rsquo;Orbi e non rivela nulla di specifico.</p>
+</blockquote>
+<h2 class="relative group">Perché <code>arlo-cam-api</code> (e non il Cloud Arlo Ufficiale)
+    <div id="perché-arlo-cam-api-e-non-il-cloud-arlo-ufficiale" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#perch%c3%a9-arlo-cam-api-e-non-il-cloud-arlo-ufficiale" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il cloud Arlo funziona. L&rsquo;app Arlo funziona. L&rsquo;abbonamento Arlo sblocca CVR, alert intelligenti, zone di attività, e una UI mobile rifinita che ha richiesto anni a un vero team di prodotto. C&rsquo;è in realtà pochissimo di sbagliato nell&rsquo;acquistare un abbonamento Arlo e fermarsi lì.</p>
+<p>Il motivo per cui ho finito per auto-ospitare è un insieme di vincoli molto più ristretto:</p>
+<ul>
+<li><strong>Nessun abbonamento.</strong> Le telecamere sono VMC4040P (Arlo Pro 3), quindi continuano a funzionare senza abbonamento — ma il livello gratuito è limitato: le zone di attività (restringere il rilevamento del movimento a una parte del campo visivo) sono riservate all&rsquo;abbonamento, quindi quando armate una telecamera, il movimento viene rilevato su tutto il fotogramma. Le registrazioni sono solo locali (serve una chiave USB nella stazione base) e non potete facilmente controllare cosa è successo mentre eravate via. E il giorno in cui Arlo deciderà di ritirare il livello gratuito, le telecamere diventeranno costosi fermacarte. Il local-only elimina quel rischio.</li>
+<li><strong>RTSP completo.</strong> Il supporto RTSP di Arlo è opt-in e per telecamera. L&rsquo;emulazione locale vi dà un URL RTSP per ogni telecamera senza condizioni.</li>
+<li><strong>Nessun rischio di disattivazione remota.</strong> Arlo può, a livello cloud, deprecare un modello o bloccare un seriale. Se avete mai avuto una stampante diventata inutilizzabile perché HP ha deciso che era obsoleta, capite.</li>
+<li><strong>È, francamente, divertente.</strong> Far girare il proprio emulatore di stazione base su un Raspberry Pi e guardare quattro telecamere registrarsi su di esso è uno di quei progetti che vi ricordano perché vi ci siete messi all&rsquo;inizio.</li>
+</ul>
+<p>Il lavoro iniziale di reverse-engineering è <a href="https://github.com/Meatballs1/arlo-cam-api"  target="_blank" rel="noreferrer">Meatballs1/arlo-cam-api</a>. Non è stato attivamente mantenuto per un po&rsquo;. Il fork attivamente mantenuto è <a href="https://github.com/brianschrameck/arlo-cam-api"  target="_blank" rel="noreferrer">brianschrameck/arlo-cam-api</a>, che pubblica un&rsquo;immagine Docker (<code>bschrameck/arlo-cam-api:latest</code>) che uso come base per tutto in questo post. Tutte le patch di produzione che descrivo sotto sono state inviate come PR a quel fork.</p>
+
+<h2 class="relative group">Lo Stack Docker <code>arlo-cam-api</code>
+    <div id="lo-stack-docker-arlo-cam-api" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lo-stack-docker-arlo-cam-api" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Tutto il lato server vive in tre container, più alcuni file di configurazione bind-mountati. Ecco il <code>docker-compose.yaml</code> di produzione dal repository di accompagnamento:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">services</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo-cam-api</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">bschrameck/arlo-cam-api:latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">container_name</span><span class="p">:</span><span class="w"> </span><span class="l">arlo-cam-api</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l">unless-stopped</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;4000:4000&#34;</span><span class="w">   </span><span class="c"># Protocollo di registrazione telecamere (DNAT RBR760 -&gt; qui)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;5000:5000&#34;</span><span class="w">   </span><span class="c"># API REST (usata da Home Assistant)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">arlo-recordings:/recordings</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">./server.py:/opt/arlo-cam-api/server.py:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">./api/api.py:/opt/arlo-cam-api/api/api.py:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">./config.yaml:/opt/arlo-cam-api/config.yaml:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">environment</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">HOST=0.0.0.0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">PORT=4000</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">API_PORT=5000</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">RECORDINGS_PATH=/recordings</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo-snapshot</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">build</span><span class="p">:</span><span class="w"> </span><span class="l">./arlo-snapshot</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">arlo-snapshot:local</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">container_name</span><span class="p">:</span><span class="w"> </span><span class="l">arlo-snapshot</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l">unless-stopped</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">depends_on</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">arlo-cam-api</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;8000:8000&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">environment</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">ARLO_API=http://arlo-cam-api:5000</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">USERSTREAM_TTL=60</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">STREAM_WARMUP_SEC=6</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">RTSP_RETRIES=3</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">RTSP_RETRY_DELAY=2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">MAX_WIDTH=1280</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">JPEG_QUALITY=75</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mediamtx</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">bluenviron/mediamtx:latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">container_name</span><span class="p">:</span><span class="w"> </span><span class="l">mediamtx</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l">unless-stopped</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;8554:8554&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">./mediamtx.yml:/mediamtx.yml:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="l">arlo-recordings:</span></span></span></code></pre></div></div>
+<p>Tre servizi, tre lavori diversi:</p>
+<ul>
+<li><strong><code>arlo-cam-api</code></strong> — l&rsquo;emulatore di stazione base. Ascolta su <code>4000</code> (il protocollo di registrazione che parlano le telecamere) e su <code>5000</code> (una piccola API REST Flask che Home Assistant e il servizio snapshot consumano). Questo è l&rsquo;unico container a cui parlano le telecamere.</li>
+<li><strong><code>arlo-snapshot</code></strong> — il proxy di immagini fisse on-demand. Ascolta su <code>8000</code>. È una minuscola app Flask il cui compito è prendere un JPEG dal flusso RTSP di una telecamera, memorizzarlo in memoria, e restituirlo su un successivo <code>GET</code>. Nessun polling, nessuna TTL di cache.</li>
+<li><strong><code>mediamtx</code></strong> — il relay RTSP on-demand. Ascolta su <code>8554</code>. Traduce <code>rtsp://192.168.1.X:8554/cam1</code> in <code>rtsp://192.168.2.x:554/live</code> per Home Assistant. Si connette a una telecamera solo quando un client sta effettivamente guardando.</li>
+</ul>
+<p>Notate le righe di bind-mount su <code>arlo-cam-api</code> che caricano <code>./server.py</code>, <code>./api/api.py</code>, e <code>./config.yaml</code> sopra le copie dell&rsquo;immagine upstream — più il modulo <code>device_db_patched.py</code> e il file di database <code>arlo.db</code>. Il database sqlite <code>DeviceDB</code> vive <em>dentro</em> il container per impostazione predefinita e viene cancellato a ogni ricreazione del container, il che azzera le registrazioni e rimuove tutte le telecamere da <code>known_devices</code>. Il bind-mount di <code>arlo.db</code> fa sopravvivere l&rsquo;elenco dei dispositivi ai riavvii. Questo è il workaround delle patch di produzione che mi permette di rilasciare i fix delle PR #29, #30, e #31 senza dover forkare l&rsquo;immagine. Tornerò su questo nella sezione &ldquo;Patch di produzione&rdquo; più sotto.</p>
+<p>Lato rete, le telecamere sono sulla WiFi guest Orbi (<code>192.168.2.x</code>, isolata dalla LAN) e il server è sulla LAN (<code>192.168.1.x</code>). Il RBR760 fa DNAT del traffico telecamera-verso-server su TCP/4000 attraverso. MediaMTX vive sul server perché il server può raggiungere <em>entrambe</em> le reti; HA su <code>192.168.1.Y</code> non può raggiungere le telecamere direttamente.</p>
+
+<h2 class="relative group"><code>arlo-snapshot</code> — Il Proxy di Immagini Fisse On-Demand
+    <div id="arlo-snapshot--il-proxy-di-immagini-fisse-on-demand" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#arlo-snapshot--il-proxy-di-immagini-fisse-on-demand" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Out of the box, <code>arlo-cam-api</code> espone <code>GET /snapshot/&lt;serial&gt;</code>, ma con un caveat fatale: l&rsquo;endpoint restituisce 200 solo se uno snapshot è stato <em>spinto</em> su di esso dalla telecamera — e le telecamere VMC4040P <strong>non spingono mai</strong>. Chiamare l&rsquo;URL <code>snapshot_request()</code> della telecamera tramite il protocollo della stazione base restituisce un ACK dalla telecamera, poi chiude la connessione in modo pulito senza caricare un singolo byte. Quindi <code>SnapshotCount</code> resta a 0 per sempre e Home Assistant mostra una card telecamera vuota.</p>
+<p>Il fix è prendere il JPEG dal flusso RTSP invece. È esattamente ciò che fa <code>arlo-snapshot</code>.</p>
+
+<h3 class="relative group">Il flusso
+    <div id="il-flusso" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-flusso" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<pre class="not-prose mermaid">flowchart TD
+    A["Trigger PIR"] --> B["La telecamera invia pirMotionAlert su TCP/4000"]
+    B --> C["L'handler server.py si attiva"]
+    C --> D["POST http://arlo-snapshot:8000/snapshot/&lt;serial&gt;"]
+    D --> E["arlo-snapshot chiama POST /device/&lt;serial&gt;/userstreamactive {active:true}"]
+    E --> F["Dorme STREAM_WARMUP_SEC (6s) per far aprire il server RTSP"]
+    F --> G["Apre rtsp://&lt;cam-ip&gt;:555 o 554 con PyAV, decodifica un frame"]
+    G --> H["Ridimensiona a MAX_WIDTH=1280, codifica JPEG quality 75"]
+    H --> I["Memorizza in un dict in memoria indicizzato per serial"]
+    I --> J["HA still_image_url GET http://&lt;server&gt;:8000/snapshot/&lt;serial&gt;"]
+    J --> K["Restituisce il JPEG memorizzato (nessun RTSP, nessuna interazione con la telecamera)"]</pre><p>Lo split in due endpoint è deliberato. <code>POST /snapshot/&lt;serial&gt;</code> fa il lavoro costoso (svegliare la telecamera, aprire un socket TCP verso la sua porta RTSP, decodificare un frame H.264). <code>GET /snapshot/&lt;serial&gt;</code> è una lookup di dict più una Flask <code>Response</code>. HA può martellare <code>GET</code> da una card Lovelace senza mai svegliare la telecamera.</p>
+
+<h3 class="relative group">I bit interessanti
+    <div id="i-bit-interessanti" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#i-bit-interessanti" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Variabili d&rsquo;ambiente (tutte impostate in <code>docker-compose.yaml</code>):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="n">ARLO_API</span>          <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;ARLO_API&#34;</span><span class="p">,</span> <span class="s2">&#34;http://arlo-cam-api:5000&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl"><span class="n">SNAPSHOT_PORT</span>     <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;SNAPSHOT_PORT&#34;</span><span class="p">,</span> <span class="s2">&#34;8000&#34;</span><span class="p">))</span>
+</span></span><span class="line"><span class="cl"><span class="n">RTSP_TIMEOUT_US</span>   <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;RTSP_TIMEOUT_US&#34;</span><span class="p">,</span> <span class="s2">&#34;8000000&#34;</span><span class="p">))</span>  <span class="c1"># 8s</span>
+</span></span><span class="line"><span class="cl"><span class="n">DEVICE_CACHE_TTL</span>  <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;DEVICE_CACHE_TTL&#34;</span><span class="p">,</span> <span class="s2">&#34;60&#34;</span><span class="p">))</span>      <span class="c1"># mette in cache la lista /device per 60s</span>
+</span></span><span class="line"><span class="cl"><span class="n">MAX_WIDTH</span>         <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;MAX_WIDTH&#34;</span><span class="p">,</span> <span class="s2">&#34;1280&#34;</span><span class="p">))</span>
+</span></span><span class="line"><span class="cl"><span class="n">JPEG_QUALITY</span>      <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;JPEG_QUALITY&#34;</span><span class="p">,</span> <span class="s2">&#34;75&#34;</span><span class="p">))</span>
+</span></span><span class="line"><span class="cl"><span class="n">USERSTREAM_TTL</span>    <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;USERSTREAM_TTL&#34;</span><span class="p">,</span> <span class="s2">&#34;30&#34;</span><span class="p">))</span>        <span class="c1"># ri-sveglia ogni 30s</span>
+</span></span><span class="line"><span class="cl"><span class="n">STREAM_WARMUP_SEC</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;STREAM_WARMUP_SEC&#34;</span><span class="p">,</span> <span class="s2">&#34;6&#34;</span><span class="p">))</span>    <span class="c1"># attesa porta RTSP</span>
+</span></span><span class="line"><span class="cl"><span class="n">RTSP_RETRIES</span>      <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;RTSP_RETRIES&#34;</span><span class="p">,</span> <span class="s2">&#34;3&#34;</span><span class="p">))</span>
+</span></span><span class="line"><span class="cl"><span class="n">RTSP_RETRY_DELAY</span>  <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;RTSP_RETRY_DELAY&#34;</span><span class="p">,</span> <span class="s2">&#34;2&#34;</span><span class="p">))</span></span></span></code></pre></div></div>
+<p>L&rsquo;helper <code>activate_stream</code> è ciò che chiama l&rsquo;emulatore di stazione base per svegliare la telecamera:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="k">def</span> <span class="nf">activate_stream</span><span class="p">(</span><span class="n">serial</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">    <span class="k">try</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="n">r</span> <span class="o">=</span> <span class="n">requests</span><span class="o">.</span><span class="n">post</span><span class="p">(</span>
+</span></span><span class="line"><span class="cl">            <span class="sa">f</span><span class="s2">&#34;</span><span class="si">{</span><span class="n">ARLO_API</span><span class="si">}</span><span class="s2">/device/</span><span class="si">{</span><span class="n">serial</span><span class="si">}</span><span class="s2">/userstreamactive&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">            <span class="n">json</span><span class="o">=</span><span class="p">{</span><span class="s2">&#34;active&#34;</span><span class="p">:</span> <span class="kc">True</span><span class="p">},</span>
+</span></span><span class="line"><span class="cl">            <span class="n">timeout</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="p">)</span>
+</span></span><span class="line"><span class="cl">        <span class="k">return</span> <span class="n">r</span><span class="o">.</span><span class="n">json</span><span class="p">()</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;result&#34;</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="n">log</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;Failed to activate stream for </span><span class="si">{</span><span class="n">serial</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">        <span class="k">return</span> <span class="kc">False</span></span></span></code></pre></div></div>
+<p>Ecco perché il fix &ldquo;restore <code>userstreamactive</code>&rdquo; della PR #31 è importante: l&rsquo;<code>arlo-cam-api</code> stock accetta il POST ma il corpo del suo handler è commentato e restituisce sempre <code>{&quot;result&quot;: true}</code> senza fare nulla. La porta RTSP non si apre mai, la cattura dello snapshot va in timeout, e lo snapshot non viene mai memorizzato. La PR #31 fa sì che <code>userstreamactive</code> chiami effettivamente <code>device.set_user_stream_active(int(active))</code>. Senza questo, l&rsquo;intero servizio non funziona.</p>
+<p>L&rsquo;helper <code>grab_frame</code> è l&rsquo;unico pezzo di codice RTSP del progetto:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="k">def</span> <span class="nf">grab_frame</span><span class="p">(</span><span class="n">ip</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">    <span class="n">last_err</span> <span class="o">=</span> <span class="kc">None</span>
+</span></span><span class="line"><span class="cl">    <span class="k">for</span> <span class="n">port</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">555</span><span class="p">,</span> <span class="mi">554</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">        <span class="k">try</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">            <span class="n">container</span> <span class="o">=</span> <span class="n">av</span><span class="o">.</span><span class="n">open</span><span class="p">(</span>
+</span></span><span class="line"><span class="cl">                <span class="sa">f</span><span class="s2">&#34;rtsp://</span><span class="si">{</span><span class="n">ip</span><span class="si">}</span><span class="s2">:</span><span class="si">{</span><span class="n">port</span><span class="si">}</span><span class="s2">/live&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">                <span class="n">options</span><span class="o">=</span><span class="p">{</span><span class="s2">&#34;rtsp_transport&#34;</span><span class="p">:</span> <span class="s2">&#34;tcp&#34;</span><span class="p">,</span> <span class="s2">&#34;stimeout&#34;</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">RTSP_TIMEOUT_US</span><span class="p">)},</span>
+</span></span><span class="line"><span class="cl">            <span class="p">)</span>
+</span></span><span class="line"><span class="cl">            <span class="k">for</span> <span class="n">stream</span> <span class="ow">in</span> <span class="n">container</span><span class="o">.</span><span class="n">streams</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">                <span class="k">if</span> <span class="n">stream</span><span class="o">.</span><span class="n">type</span> <span class="o">!=</span> <span class="s2">&#34;video&#34;</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">                    <span class="k">continue</span>
+</span></span><span class="line"><span class="cl">                <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="n">container</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">stream</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">                    <span class="n">container</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</span></span><span class="line"><span class="cl">                    <span class="k">return</span> <span class="n">frame</span><span class="o">.</span><span class="n">to_image</span><span class="p">()</span>
+</span></span><span class="line"><span class="cl">            <span class="n">container</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</span></span><span class="line"><span class="cl">        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">            <span class="n">last_err</span> <span class="o">=</span> <span class="n">e</span>
+</span></span><span class="line"><span class="cl">            <span class="n">log</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;[</span><span class="si">{</span><span class="n">ip</span><span class="si">}</span><span class="s2">] RTSP :</span><span class="si">{</span><span class="n">port</span><span class="si">}</span><span class="s2"> failed: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">            <span class="k">continue</span>
+</span></span><span class="line"><span class="cl">    <span class="k">raise</span> <span class="n">last_err</span> <span class="ow">or</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">&#34;no RTSP port worked&#34;</span><span class="p">)</span></span></span></code></pre></div></div>
+<p>Notate il fallback prova-555-poi-554. I modelli Arlo più vecchi espongono RTSP su TCP/555. Il VMC4040P lo espone su TCP/554. La documentazione della community si contraddice su quale sia quale, quindi il servizio prova entrambi con un timeout di 8 secondi per porta.</p>
+<p>Il resizer <code>make_jpeg</code> limita l&rsquo;immagine a <code>MAX_WIDTH=1280</code> (il flusso RTSP nativo del VMC4040P è 2560x1440 — molti più pixel di quelli di cui Home Assistant ha bisogno per una thumbnail di card 200x150) e usa <code>JPEG_QUALITY=75</code> che è il punto dolce tra dimensione del file e nitidezza per una thumbnail di telecamera di sicurezza.</p>
+<p>Le route Flask sono minuscole:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="nd">@app.route</span><span class="p">(</span><span class="s2">&#34;/snapshot/&lt;serial&gt;&#34;</span><span class="p">,</span> <span class="n">methods</span><span class="o">=</span><span class="p">[</span><span class="s2">&#34;POST&#34;</span><span class="p">])</span>
+</span></span><span class="line"><span class="cl"><span class="k">def</span> <span class="nf">trigger_snapshot</span><span class="p">(</span><span class="n">serial</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">    <span class="n">ok</span><span class="p">,</span> <span class="n">result</span> <span class="o">=</span> <span class="n">grab_and_store</span><span class="p">(</span><span class="n">serial</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="ow">not</span> <span class="n">ok</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="k">return</span> <span class="n">jsonify</span><span class="p">({</span><span class="s2">&#34;ok&#34;</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span> <span class="s2">&#34;error&#34;</span><span class="p">:</span> <span class="n">result</span><span class="p">}),</span> <span class="mi">502</span>
+</span></span><span class="line"><span class="cl">    <span class="k">return</span> <span class="n">jsonify</span><span class="p">({</span><span class="s2">&#34;ok&#34;</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s2">&#34;serial&#34;</span><span class="p">:</span> <span class="n">serial</span><span class="p">,</span> <span class="s2">&#34;bytes&#34;</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">result</span><span class="p">)})</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nd">@app.route</span><span class="p">(</span><span class="s2">&#34;/snapshot/&lt;serial&gt;&#34;</span><span class="p">,</span> <span class="n">methods</span><span class="o">=</span><span class="p">[</span><span class="s2">&#34;GET&#34;</span><span class="p">])</span>
+</span></span><span class="line"><span class="cl"><span class="k">def</span> <span class="nf">get_snapshot</span><span class="p">(</span><span class="n">serial</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">    <span class="k">with</span> <span class="n">store_lock</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="n">data</span> <span class="o">=</span> <span class="n">store</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">serial</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="n">data</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="n">abort</span><span class="p">(</span><span class="mi">404</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="sa">f</span><span class="s2">&#34;No snapshot available for </span><span class="si">{</span><span class="n">serial</span><span class="si">}</span><span class="s2">&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">return</span> <span class="n">Response</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="s2">&#34;data&#34;</span><span class="p">],</span> <span class="n">mimetype</span><span class="o">=</span><span class="s2">&#34;image/jpeg&#34;</span><span class="p">)</span></span></span></code></pre></div></div>
+<p><code>POST</code> fa il lavoro; <code>GET</code> serve il frame memorizzato. La contesa sul lock è un dict sotto un singolo <code>threading.Lock()</code> — l&rsquo;intero servizio è Flask single-process con <code>threaded=True</code>, quindi non vi serve niente di più sofisticato per quattro telecamere.</p>
+
+<h3 class="relative group">Il Dockerfile
+    <div id="il-dockerfile" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-dockerfile" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Dodici righe, senza fronzoli:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-dockerfile" data-lang="dockerfile"><span class="line"><span class="cl"><span class="k">FROM</span><span class="w"> </span><span class="s">python:3.12-slim</span><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="k">WORKDIR</span><span class="w"> </span><span class="s">/app</span><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="k">COPY</span> requirements.txt .<span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="k">RUN</span> pip install --no-cache-dir -r requirements.txt<span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="k">COPY</span> app.py .<span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="k">EXPOSE</span><span class="w"> </span><span class="s">8000</span><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="k">CMD</span> <span class="p">[</span><span class="s2">&#34;python&#34;</span><span class="p">,</span> <span class="s2">&#34;app.py&#34;</span><span class="p">]</span></span></span></code></pre></div></div>
+<p><code>requirements.txt</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">flask==3.0.3
+</span></span><span class="line"><span class="cl">av==18.0.0
+</span></span><span class="line"><span class="cl">pillow==12.3.0
+</span></span><span class="line"><span class="cl">requests==2.32.3</span></span></code></pre></div></div>
+<p>Questo è tutto il sidecar. La dimensione totale dell&rsquo;immagine su disco è circa 200 MB (PyAV porta con sé una libav bundled). Il cold start è sotto un secondo.</p>
+
+<h2 class="relative group">MediaMTX — Relay RTSP On-Demand
+    <div id="mediamtx--relay-rtsp-on-demand" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#mediamtx--relay-rtsp-on-demand" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Le telecamere stanno su <code>192.168.2.x</code> (rete guest, isolata dalla LAN). Home Assistant sta su <code>192.168.1.Y</code> (LAN). HA non può raggiungere le telecamere direttamente. Il server sta su entrambe e fa girare MediaMTX come relay RTSP on-demand: quando HA apre <code>rtsp://192.168.1.X:8554/cam1</code>, MediaMTX apre <code>rtsp://192.168.2.x:554/live</code> a monte. Quando HA chiude la connessione, MediaMTX chiude il monte dopo una grazia di 1 secondo.</p>
+<p>Questo è il singolo pezzo più importante per la durata della batteria. Con il relaying on-demand, il flusso RTSP gira solo quando qualcuno sta effettivamente guardando la telecamera.</p>
+
+<h3 class="relative group"><code>mediamtx.yml</code>
+    <div id="mediamtxyml" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#mediamtxyml" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">logLevel</span><span class="p">:</span><span class="w"> </span><span class="l">info</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">api</span><span class="p">:</span><span class="w"> </span><span class="kc">yes</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">apiAddress</span><span class="p">:</span><span class="w"> </span><span class="m">0.0.0.0</span><span class="p">:</span><span class="m">9997</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">rtspAddress</span><span class="p">:</span><span class="w"> </span><span class="p">:</span><span class="m">8554</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">rtspTransports</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">tcp]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">paths</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">cam1</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="l">rtsp://192.168.2.3:554/live</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemand</span><span class="p">:</span><span class="w"> </span><span class="kc">yes</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemandStartTimeout</span><span class="p">:</span><span class="w"> </span><span class="l">30s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemandCloseAfter</span><span class="p">:</span><span class="w"> </span><span class="l">1s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">maxReaders</span><span class="p">:</span><span class="w"> </span><span class="m">5</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">cam2</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="l">rtsp://192.168.2.2:554/live</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemand</span><span class="p">:</span><span class="w"> </span><span class="kc">yes</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemandStartTimeout</span><span class="p">:</span><span class="w"> </span><span class="l">30s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemandCloseAfter</span><span class="p">:</span><span class="w"> </span><span class="l">1s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">maxReaders</span><span class="p">:</span><span class="w"> </span><span class="m">5</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">cam3</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="l">rtsp://192.168.2.103:554/live</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemand</span><span class="p">:</span><span class="w"> </span><span class="kc">yes</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemandStartTimeout</span><span class="p">:</span><span class="w"> </span><span class="l">30s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemandCloseAfter</span><span class="p">:</span><span class="w"> </span><span class="l">1s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">maxReaders</span><span class="p">:</span><span class="w"> </span><span class="m">5</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">cam4</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="l">rtsp://192.168.2.4:554/live</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemand</span><span class="p">:</span><span class="w"> </span><span class="kc">yes</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemandStartTimeout</span><span class="p">:</span><span class="w"> </span><span class="l">30s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sourceOnDemandCloseAfter</span><span class="p">:</span><span class="w"> </span><span class="l">1s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">maxReaders</span><span class="p">:</span><span class="w"> </span><span class="m">5</span></span></span></code></pre></div></div>
+<p>Alcune scelte che vale la pena spiegare:</p>
+<ul>
+<li><strong><code>rtspTransports: [tcp]</code></strong> — UDP non è affidabile sul WiFi, specialmente su reti guest 2.4 GHz dietro un mesh. TCP scambia un po&rsquo; di latenza in cambio del non dover gestire un constant jitter buffering. Le telecamere di sicurezza non sono giochi twitch.</li>
+<li><strong><code>sourceOnDemand: yes</code></strong> — la porta RTSP della telecamera si apre solo quando un client si connette. Dopo <code>sourceOnDemandCloseAfter: 1s</code> senza client, MediaMTX chiude il monte e la telecamera torna a dormire.</li>
+<li><strong><code>sourceOnDemandStartTimeout: 30s</code></strong> — dà alla telecamera fino a 30 secondi per svegliarsi e aprire la sua porta RTSP. Il VMC4040P impiega 10-14 secondi per alzarsi dopo una chiamata <code>userstreamactive</code>, più c&rsquo;è il costo di ristabilire il WiFi dal deep sleep, quindi 30s è il tetto giusto.</li>
+<li><strong><code>maxReaders: 5</code></strong> — Home Assistant apre multiple connessioni RTSP per telecamera (preview + flusso principale + rilevatore Frigate se capita di usarlo). Il default di MediaMTX è 2, troppo basso e si ottengono errori <code>maximum reader count reached</code>. Cinque è comodo per HA + uno o due viewer esterni.</li>
+</ul>
+<p>Non impostate hook <code>runOnInit</code> o <code>runOnDemand</code>. L&rsquo;immagine <code>bluenviron/mediamtx</code> è basata su scratch senza shell, senza <code>curl</code>, senza <code>wget</code>. Gli hook sono documentati come eseguibili ma in pratica non possono eseguire nulla su questa immagine. Il risveglio della telecamera è gestito interamente da <code>arlo-snapshot</code> tramite il suo POST <code>userstreamactive</code>.</p>
+
+<h2 class="relative group">Le Tre PR Upstream
+    <div id="le-tre-pr-upstream" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-tre-pr-upstream" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Questo è il cuore del post. Dopo aver distribuito <code>arlo-cam-api</code> contro le telecamere reali, tre bug distinti sono apparsi in meno di una settimana. Tutti e tre sono ora pull request upstream contro <a href="https://github.com/brianschrameck/arlo-cam-api"  target="_blank" rel="noreferrer">brianschrameck/arlo-cam-api</a>:</p>
+<blockquote><p>Se volete semplicemente una copia funzionante con tutte e tre le patch applicate, il codice completo corretto è nel mio fork <a href="https://github.com/mmornati/arlo-cam-api"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-cam-api</a> — costruite la vostra immagine da quel repository invece di assemblare le patch a mano. Il fork porta anche la configurazione di produzione che è l&rsquo;oggetto del resto di questa serie — in particolare <code>DefaultPIRTargetState</code>, l&rsquo;interruttore che imposta la <em>politica di risposta</em> di una telecamera quando il suo PIR rileva un movimento (armata = svegliarsi e trasmettere circa 10 secondi di video ; disarmata = ignorare l&rsquo;evento). L&rsquo;elemento PIR stesso è un rilevatore IR passivo, sempre acceso in entrambi gli stati — quindi è molto più delle tre PR upstream.</p>
+</blockquote><ul>
+<li><a href="https://github.com/brianschrameck/arlo-cam-api/pull/29"  target="_blank" rel="noreferrer">PR #29</a> — <code>fix(api): do not evaluate app.run eagerly when constructing Flask thread</code></li>
+<li><a href="https://github.com/brianschrameck/arlo-cam-api/pull/30"  target="_blank" rel="noreferrer">PR #30</a> — <code>feat(server): add periodic keepalive beacon to prevent camera WiFi drops</code></li>
+<li><a href="https://github.com/brianschrameck/arlo-cam-api/pull/31"  target="_blank" rel="noreferrer">PR #31</a> — <code>feat: auto-register cameras on status, restore userstreamactive, snapshot-on-motion</code></li>
+</ul>
+<p>Le patch per tutte e tre sono anche nel repository di accompagnamento sotto <code>server/patches/</code>:</p>
+<ul>
+<li><a href="https://github.com/mmornati/arlo-base-station/blob/main/server/patches/pr-29-api-thread-fix.patch"  target="_blank" rel="noreferrer">pr-29-api-thread-fix.patch</a></li>
+<li><a href="https://github.com/mmornati/arlo-base-station/blob/main/server/patches/pr-30-beacon-keepalive.patch"  target="_blank" rel="noreferrer">pr-30-beacon-keepalive.patch</a></li>
+<li><a href="https://github.com/mmornati/arlo-base-station/blob/main/server/patches/pr-31-auto-register-snapshot.patch"  target="_blank" rel="noreferrer">pr-31-auto-register-snapshot.patch</a></li>
+</ul>
+<p>Trattatele in ordine. PR #29 è un prerequisito per #30. PR #31 è indipendente ma risolve tre problemi che quasi certamente incontrerete il primo giorno.</p>
+
+<h3 class="relative group">PR #29: Non Valutare <code>app.run</code> Eagerly in <code>Thread(target=…)</code>
+    <div id="pr-29-non-valutare-apprun-eagerly-in-threadtarget" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#pr-29-non-valutare-apprun-eagerly-in-threadtarget" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+
+<h4 class="relative group">Problema
+    <div id="problema" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#problema" aria-label="Ancora">#</a>
+    </span>
+    
+</h4>
+<p><code>api.api.get_thread()</code> restituiva:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="k">return</span> <span class="n">threading</span><span class="o">.</span><span class="n">Thread</span><span class="p">(</span><span class="n">target</span><span class="o">=</span><span class="n">app</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">host</span><span class="o">=</span><span class="s1">&#39;0.0.0.0&#39;</span><span class="p">))</span></span></span></code></pre></div></div>
+<p>In Python, l&rsquo;argomento <code>target=</code> viene valutato prima di essere passato a <code>Thread</code>. Quindi <code>app.run(host='0.0.0.0')</code> viene eseguito sul <strong>thread chiamante</strong> (il thread principale di <code>server.py</code>) — il werkzeug di Flask si avvia, si lega alla porta 5000, e si blocca nel suo loop <code>select()</code>. Qualsiasi cosa segua la chiamata a <code>get_thread()</code> è irraggiungibile, incluso qualsiasi futuro <code>flask_thread.start()</code> o <code>beacon_thread.start()</code>.</p>
+<p>Perché questo non ha rotto nulla per nessuno fino ad ora? Perché nulla nel blocco principale esistente avvia un secondo thread dopo <code>flask_thread = api.api.get_thread()</code>. Il bug era <em>latente</em> — presente nel codice, innocuo in pratica, e sarebbe rimasto tale per sempre senza PR #30, che aggiunge un secondo thread.</p>
+
+<h4 class="relative group">Fix
+    <div id="fix" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#fix" aria-label="Ancora">#</a>
+    </span>
+    
+</h4>
+<p>Una riga:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-diff" data-lang="diff"><span class="line"><span class="cl"><span class="gd">--- a/api/api.py
+</span></span></span><span class="line"><span class="cl"><span class="gi">+++ b/api/api.py
+</span></span></span><span class="line"><span class="cl"><span class="gu">@@ -224,4 +224,4 @@ def register_set(serial, req_body, device: Device):
+</span></span></span><span class="line"><span class="cl"><span class="gd">-    return threading.Thread(target=app.run(host=&#39;0.0.0.0&#39;))
+</span></span></span><span class="line"><span class="cl"><span class="gi">+    return threading.Thread(target=app.run, kwargs={&#39;host&#39;: &#39;0.0.0.0&#39;})
+</span></span></span></code></pre></div></div>
+<p>Passate <code>app.run</code> stesso (un callable) più <code>kwargs={'host': '0.0.0.0'}</code>. Il thread avvia il server solo quando <code>.start()</code> viene chiamato.</p>
+
+<h4 class="relative group">Evidenza in produzione
+    <div id="evidenza-in-produzione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#evidenza-in-produzione" aria-label="Ancora">#</a>
+    </span>
+    
+</h4>
+<p>Ho incontrato questo immediatamente dopo aver rebasato PR #30 sullo stock <code>arlo-cam-api</code>. Il container si avviava, la porta 5000 era raggiungibile, e il blocco principale si bloccava prima di raggiungere <code>beacon_thread.start()</code>. Con il fix, il blocco principale scorre pulito, Flask gira sul suo thread, il thread beacon si avvia su un terzo thread, e potete verificare con <code>docker exec arlo-cam-api ps -eLf</code> che avete tre thread Python attivi (main, Flask, beacon) più un thread per connessione telecamera attiva.</p>
+<p>Il diff di una riga è fuorviante — senza di esso, non potete impilare alcun nuovo thread accanto a Flask, che è esattamente il cambiamento strutturale che PR #30 introduce.</p>
+
+<h3 class="relative group">PR #30: <code>BeaconThread</code> Periodico per Prevenire i Drop WiFi delle Telecamere
+    <div id="pr-30-beaconthread-periodico-per-prevenire-i-drop-wifi-delle-telecamere" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#pr-30-beaconthread-periodico-per-prevenire-i-drop-wifi-delle-telecamere" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+
+<h4 class="relative group">Problema
+    <div id="problema-1" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#problema-1" aria-label="Ancora">#</a>
+    </span>
+    
+</h4>
+<p>Le telecamere Arlo contano il numero di beacon che hanno perso dalla stazione base. La soglia è il valore <code>MaxMissedBeaconTime</code> inviato nella risposta <code>registerSet</code> iniziale (default 30). Quando il conteggio supera la soglia, la telecamera presume che la stazione base sia sparita e si stacca completamente dal WiFi — ibernazione completa. La telecamera poi resta in ibernazione fino a quando il suo stesso ciclo firmware decide di riprovare, cosa che può richiedere ore o giorni.</p>
+<p><code>arlo-cam-api</code> non invia nulla di periodico. Dopo l&rsquo;handshake iniziale, la connessione diventa silenziosa dal lato stazione base fino a quando la telecamera invia qualcosa (un aggiornamento di stato, un alert di movimento) o la stazione base prova a spingere qualcosa. Durante i lunghi periodi di inattività della telecamera, nulla fluisce.</p>
+<p>Il sintomo visibile all&rsquo;utente:</p>
+<blockquote><p><em>Le telecamere funzionano bene per 1–2 ore dopo un risveglio manuale. Poi si staccano dal WiFi. L&rsquo;unica cosa che le riporta è il ciclo di riconnessione del firmware della telecamera stessa, che è imprevedibile — a volte 30 minuti, a volte la mattina dopo.</em></p>
+</blockquote><p>Questo è un bug davvero brutto da debuggare perché le telecamere <em>sembrano</em> funzionare, l&rsquo;emulatore di stazione base non ha errori nei suoi log, e non c&rsquo;è nessun evento su nessuno dei due lati che indichi cosa è successo. Vi accorgete solo a un certo punto che <code>curl http://192.168.1.X:5000/device</code> restituisce tre telecamere invece di quattro.</p>
+
+<h4 class="relative group">Fix
+    <div id="fix-1" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#fix-1" aria-label="Ancora">#</a>
+    </span>
+    
+</h4>
+<p>Un nuovo <code>BeaconThread</code> che, ogni <code>BeaconIntervalSeconds</code> (default 60s), invia una leggera <code>statusRequest</code> a ogni telecamera vista tramite traffico in ingresso. La <code>statusRequest</code> restituisce un ACK + una risposta di stato, che funge anche da probe di liveness.</p>
+<p><code>config.yaml</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># Intervallo (secondi) tra i beacon statusRequest di keepalive inviati a ogni</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># telecamera conosciuta. Imita il beacon della stazione base Arlo così che</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># le telecamere non presumano che la stazione base sia sparita</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># (MaxMissedBeaconTime) e molli il WiFi.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">BeaconIntervalSeconds</span><span class="p">:</span><span class="w"> </span><span class="m">60</span></span></span></code></pre></div></div>
+<p><code>server.py</code> — la nuova classe di thread:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="k">class</span> <span class="nc">BeaconThread</span><span class="p">(</span><span class="n">threading</span><span class="o">.</span><span class="n">Thread</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">    <span class="s2">&#34;&#34;&#34;Invia periodicamente una statusRequest di keepalive a ogni telecamera conosciuta.
+</span></span></span><span class="line"><span class="cl"><span class="s2">
+</span></span></span><span class="line"><span class="cl"><span class="s2">    Le telecamere Arlo tollerano solo un numero limitato di beacon persi dalla
+</span></span></span><span class="line"><span class="cl"><span class="s2">    stazione base (MaxMissedBeaconTime nel registerSet iniziale) prima di
+</span></span></span><span class="line"><span class="cl"><span class="s2">    presumere che la stazione base sia sparita e staccarsi dal WiFi (ibernazione).
+</span></span></span><span class="line"><span class="cl"><span class="s2">    &#34;&#34;&#34;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="k">def</span> <span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">        <span class="n">threading</span><span class="o">.</span><span class="n">Thread</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">        <span class="bp">self</span><span class="o">.</span><span class="n">daemon</span> <span class="o">=</span> <span class="kc">True</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="k">def</span> <span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">        <span class="n">s_print</span><span class="p">(</span><span class="sa">f</span><span class="s1">&#39;[beacon] Started (interval=</span><span class="si">{</span><span class="n">BEACON_INTERVAL_SECONDS</span><span class="si">}</span><span class="s1">s)&#39;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">            <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">BEACON_INTERVAL_SECONDS</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">            <span class="k">with</span> <span class="n">devices_lock</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">                <span class="n">devices</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">known_devices</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+</span></span><span class="line"><span class="cl">            <span class="k">for</span> <span class="n">device</span> <span class="ow">in</span> <span class="n">devices</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">                <span class="k">try</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">                    <span class="k">if</span> <span class="n">device</span><span class="o">.</span><span class="n">status_request</span><span class="p">():</span>
+</span></span><span class="line"><span class="cl">                        <span class="n">s_print</span><span class="p">(</span><span class="sa">f</span><span class="s1">&#39;[beacon] </span><span class="si">{</span><span class="n">device</span><span class="o">.</span><span class="n">serial_number</span><span class="si">}</span><span class="s1"> OK&#39;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">                    <span class="k">else</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">                        <span class="n">s_print</span><span class="p">(</span><span class="sa">f</span><span class="s1">&#39;[beacon] </span><span class="si">{</span><span class="n">device</span><span class="o">.</span><span class="n">serial_number</span><span class="si">}</span><span class="s1"> no response (offline)&#39;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">                <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">                    <span class="n">s_print</span><span class="p">(</span><span class="sa">f</span><span class="s1">&#39;[beacon] </span><span class="si">{</span><span class="n">device</span><span class="o">.</span><span class="n">serial_number</span><span class="si">}</span><span class="s1"> error: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s1">&#39;</span><span class="p">)</span></span></span></code></pre></div></div>
+<p>Più un dict <code>known_devices</code> popolato dagli handler in ingresso <code>registerSet</code> e <code>status</code>, e una guardia nell&rsquo;handler di stato così che un serial sconosciuto non crasha più il <code>ConnectionThread</code> con <code>AttributeError</code> su <code>device.ip = ...</code>.</p>
+<p>C&rsquo;è un&rsquo;altra fonte per <code>known_devices</code>, e conta più di quanto sembri. Dopo un riavvio del container il dict è vuoto finché ogni telecamera non invia un messaggio in ingresso — cosa che una telecamera addormentata non farà per ore. Il loop di beacon quindi non sonda <em>niente</em> in quella finestra, le telecamere continuano a cadere dal WiFi e si torna al punto di partenza. Il fork inizializza <code>known_devices</code> all&rsquo;avvio dal <code>DeviceDB</code> persistito tramite un nuovo metodo <code>DeviceDB.get_all_devices()</code>, saltando le righe con <code>ip = 'UNKNOWN'</code> (dispositivi persistiti alla registrazione prima che il loro indirizzo reale sia noto). Il beacon può così riprendere a sondare ogni telecamera conosciuta immediatamente dopo un riavvio, senza aspettare il traffico in ingresso.</p>
+<p>La guardia merita di essere segnalata separatamente perché è il genere di bug che si manifesta solo sotto specifiche race condition:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="k">elif</span> <span class="p">(</span><span class="n">msg</span><span class="p">[</span><span class="s1">&#39;Type&#39;</span><span class="p">]</span> <span class="o">==</span> <span class="s2">&#34;status&#34;</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">    <span class="n">s_print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;&lt;[</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">ip</span><span class="si">}</span><span class="s2">][</span><span class="si">{</span><span class="n">msg</span><span class="p">[</span><span class="s1">&#39;ID&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">] Status from </span><span class="si">{</span><span class="n">msg</span><span class="p">[</span><span class="s1">&#39;SystemSerialNumber&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="n">device</span> <span class="o">=</span> <span class="n">DeviceDB</span><span class="o">.</span><span class="n">from_db_serial</span><span class="p">(</span><span class="n">msg</span><span class="p">[</span><span class="s1">&#39;SystemSerialNumber&#39;</span><span class="p">])</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="n">device</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="n">s_print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;&lt;[</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">ip</span><span class="si">}</span><span class="s2">][</span><span class="si">{</span><span class="n">msg</span><span class="p">[</span><span class="s1">&#39;ID&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">] Status from unknown device </span><span class="si">{</span><span class="n">msg</span><span class="p">[</span><span class="s1">&#39;SystemSerialNumber&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">, ignoring&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">        <span class="bp">self</span><span class="o">.</span><span class="n">connection</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+</span></span><span class="line"><span class="cl">        <span class="k">break</span>
+</span></span><span class="line"><span class="cl">    <span class="n">device</span><span class="o">.</span><span class="n">ip</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ip</span>
+</span></span><span class="line"><span class="cl">    <span class="o">...</span></span></span></code></pre></div></div>
+<p>Prima di questa guardia, un messaggio di stato da un serial sconosciuto crashava l&rsquo;intero <code>ConnectionThread</code> con <code>AttributeError: 'NoneType' object has no attribute 'ip'</code>. Dopo un riavvio del container, quando le telecamere si riconnettono su un socket TCP sopravvissuto, a volte inviano uno <code>status</code> prima di un <code>registerSet</code> fresco. Il crash uccideva il thread, la connessione non veniva mai ripulita, e la telecamera restava registrata in <code>DeviceDB</code> ma irraggiungibile sul filo. Ve ne accorgevate solo quando <code>curl /device</code> mostrava la telecamera e <code>curl /device/&lt;serial&gt;</code> restituiva vuoto.</p>
+
+<h4 class="relative group">Evidenza in produzione
+    <div id="evidenza-in-produzione-1" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#evidenza-in-produzione-1" aria-label="Ancora">#</a>
+    </span>
+    
+</h4>
+<p>Prima della patch, le mie quattro telecamere VMC4040P mollavano il WiFi ogni 1-2 ore. Dopo la patch:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">[beacon] Started (interval=60s)
+</span></span><span class="line"><span class="cl">[beacon] XXXXXXXXXXXX OK
+</span></span><span class="line"><span class="cl">[beacon] XXXXXXXXXXXX OK
+</span></span><span class="line"><span class="cl">[beacon] XXXXXXXXXXXX OK
+</span></span><span class="line"><span class="cl">[beacon] XXXXXXXXXXXX OK</span></span></code></pre></div></div>
+<p><code>CameraOnline</code> si incrementa regolarmente. <code>CameraOffline</code> non si muove. Ho lasciato le telecamere girare per una settimana di fila e non si sono disconnesse una sola volta.</p>
+<p>Il valore predefinito di 60 secondi è un buon punto di partenza, ma <strong>non è gratis</strong>. Un <code>statusRequest</code> TCP non è la stessa cosa di un vero beacon WiFi della stazione base: la vera stazione base Arlo tiene la CPU della telecamera addormentata in power-save 802.11 PS-Poll, mentre il nostro beacon forza un risveglio completo della CPU più un&rsquo;elaborazione JSON su ogni telecamera, a ogni tick — 60 volte all&rsquo;ora. Quello che mi ha sorpreso, però, è che il costo in batteria <strong>non è</strong> una funzione dell&rsquo;intervallo del beacon. L&rsquo;ho misurato in produzione: con un beacon a 60 s e le telecamere <em>disarmate</em>, il consumo era di <strong>~2%/h</strong>; con un beacon a 100 s e le telecamere <em>armate ma senza movimento nel campo visivo</em>, era <strong>0%</strong>; e con un beacon a 100 s e le telecamere <em>armate con movimento attivo</em>, arrivava a <strong>~5,8%/h</strong> (Jardin 1, 30 eventi di movimento in meno di 3 ore). In altre parole, il consumo segue la <strong>frequenza dei movimenti nel campo visivo di ogni telecamera</strong> — ogni evento PIR sveglia la telecamera e trasmette circa 10 secondi di video — e non l&rsquo;intervallo del beacon. L&rsquo;intervallo conta per una sola cosa: la <strong>raggiungibilità</strong>. Salendo a 200 s, le telecamere sono entrate in deep sleep (radio spenta, porta 4000 chiusa) e solo un ciclo firmware o la pressione fisica del pulsante di sincronizzazione le ha risvegliate. <code>BeaconIntervalSeconds</code> è quindi un quadrante di raggiungibilità, non di batteria: tenetelo a 60–100 s e non spingetelo mai a 200 s. La metodologia completa e le tabelle delle misurazioni sono nel capitolo sull&rsquo;autonomia del <a href="https://blog.mornati.net/it/integrare-arlo-auto-ospitato-con-home-assistant/#autonomia-misurata--i-numeri-veri" >Post 3</a>.</p>
+
+<h3 class="relative group">PR #31: Auto-Register su Status, Restore <code>userstreamactive</code>, SnapshotOnMotion
+    <div id="pr-31-auto-register-su-status-restore-userstreamactive-snapshotonmotion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#pr-31-auto-register-su-status-restore-userstreamactive-snapshotonmotion" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Tre piccole funzionalità raggruppate perché toccano tutte la stessa area di codice (l&rsquo;handler di messaggi in ingresso e un paio di endpoint REST). Ciascuna è indipendente; avevano semplicemente senso in una sola PR.</p>
+
+<h4 class="relative group">6.3.1 — Auto-register su status
+    <div id="631--auto-register-su-status" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#631--auto-register-su-status" aria-label="Ancora">#</a>
+    </span>
+    
+</h4>
+<p>La stessa race condition della guardia dell&rsquo;handler di status della PR #30, ma in una direzione diversa: le telecamere VMC4040P <em>a volte</em> inviano un messaggio di status prima di inviare un <code>registerSet</code> completo. L&rsquo;handler stock chiamava <code>DeviceDB.from_db_serial(msg['SystemSerialNumber'])</code>, che restituiva <code>None</code>, poi provava <code>device.ip = self.ip</code> e crashava.</p>
+<p>PR #31 aggiunge un percorso di auto-register: se il device non è in <code>DeviceDB</code>, crea una nuova istanza <code>Camera</code> al volo, di default <code>SystemModelNumber</code> a <code>'VMC4040P'</code> (il caso più comune) quando il messaggio di status non lo ha, e continua con il flusso originale persist + notify:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="k">if</span> <span class="n">device</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">from</span> <span class="nn">arlo.camera</span> <span class="kn">import</span> <span class="n">Camera</span>
+</span></span><span class="line"><span class="cl">    <span class="n">cam_msg</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">msg</span><span class="o">.</span><span class="n">dictionary</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="s1">&#39;SystemModelNumber&#39;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">cam_msg</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="n">cam_msg</span><span class="p">[</span><span class="s1">&#39;SystemModelNumber&#39;</span><span class="p">]</span> <span class="o">=</span> <span class="s1">&#39;VMC4040P&#39;</span>
+</span></span><span class="line"><span class="cl">    <span class="n">device</span> <span class="o">=</span> <span class="n">Camera</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ip</span><span class="p">,</span> <span class="n">Message</span><span class="p">(</span><span class="n">cam_msg</span><span class="p">))</span>
+</span></span><span class="line"><span class="cl">    <span class="n">device</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="p">{}</span>
+</span></span><span class="line"><span class="cl">    <span class="n">device</span><span class="o">.</span><span class="n">friendly_name</span> <span class="o">=</span> <span class="n">msg</span><span class="p">[</span><span class="s1">&#39;SystemSerialNumber&#39;</span><span class="p">]</span>
+</span></span><span class="line"><span class="cl">    <span class="n">s_print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;&lt;[</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">ip</span><span class="si">}</span><span class="s2">][</span><span class="si">{</span><span class="n">msg</span><span class="p">[</span><span class="s1">&#39;ID&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">] Auto-registered </span><span class="si">{</span><span class="n">device</span><span class="o">.</span><span class="n">serial_number</span><span class="si">}</span><span class="s2"> on status (forced Camera)&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl"><span class="n">device</span><span class="o">.</span><span class="n">ip</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ip</span>
+</span></span><span class="line"><span class="cl"><span class="n">device</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">msg</span>
+</span></span><span class="line"><span class="cl"><span class="n">DeviceDB</span><span class="o">.</span><span class="n">persist</span><span class="p">(</span><span class="n">device</span><span class="p">)</span></span></span></code></pre></div></div>
+<p>Il risultato: le telecamere che si risvegliano dal deep sleep e inviano immediatamente un messaggio di status (che fanno i VMC4040P) ora si registrano pulite e finiscono in <code>known_devices</code> così che il loop di beacon le veda al ciclo successivo. Prima crashavano il thread e sparivano dalla stazione base fino a un reboot manuale.</p>
+
+<h4 class="relative group">6.3.2 — Restore <code>POST /device/{serial}/userstreamactive</code>
+    <div id="632--restore-post-deviceserialuserstreamactive" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#632--restore-post-deviceserialuserstreamactive" aria-label="Ancora">#</a>
+    </span>
+    
+</h4>
+<p>Il corpo dell&rsquo;endpoint stock:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="nd">@app.route</span><span class="p">(</span><span class="s1">&#39;/device/&lt;serial&gt;/userstreamactive&#39;</span><span class="p">,</span> <span class="n">methods</span><span class="o">=</span><span class="p">[</span><span class="s1">&#39;POST&#39;</span><span class="p">])</span>
+</span></span><span class="line"><span class="cl"><span class="k">def</span> <span class="nf">userstream_active</span><span class="p">(</span><span class="n">serial</span><span class="p">,</span> <span class="n">req_body</span><span class="p">,</span> <span class="n">device</span><span class="p">:</span> <span class="n">Device</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">    <span class="c1"># active = req_body[&#34;active&#34;]</span>
+</span></span><span class="line"><span class="cl">    <span class="c1"># if active is None:</span>
+</span></span><span class="line"><span class="cl">    <span class="c1">#     flask.abort(400)</span>
+</span></span><span class="line"><span class="cl">    <span class="c1">#</span>
+</span></span><span class="line"><span class="cl">    <span class="c1"># result = device.set_user_stream_active(int(active))</span>
+</span></span><span class="line"><span class="cl">    <span class="k">return</span> <span class="n">flask</span><span class="o">.</span><span class="n">jsonify</span><span class="p">({</span><span class="s2">&#34;result&#34;</span><span class="p">:</span> <span class="kc">True</span><span class="p">})</span></span></span></code></pre></div></div>
+<p>Tutto commentato. Restituisce sempre <code>{&quot;result&quot;: true}</code>. La porta RTSP della telecamera non si apre mai.</p>
+<p>Il fix:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="nd">@app.route</span><span class="p">(</span><span class="s1">&#39;/device/&lt;serial&gt;/userstreamactive&#39;</span><span class="p">,</span> <span class="n">methods</span><span class="o">=</span><span class="p">[</span><span class="s1">&#39;POST&#39;</span><span class="p">])</span>
+</span></span><span class="line"><span class="cl"><span class="k">def</span> <span class="nf">userstream_active</span><span class="p">(</span><span class="n">serial</span><span class="p">,</span> <span class="n">req_body</span><span class="p">,</span> <span class="n">device</span><span class="p">:</span> <span class="n">Device</span><span class="p">):</span>
+</span></span><span class="line"><span class="cl">    <span class="n">active</span> <span class="o">=</span> <span class="n">req_body</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&#34;active&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="n">active</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="n">flask</span><span class="o">.</span><span class="n">abort</span><span class="p">(</span><span class="mi">400</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="n">result</span> <span class="o">=</span> <span class="n">device</span><span class="o">.</span><span class="n">set_user_stream_active</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">active</span><span class="p">))</span>
+</span></span><span class="line"><span class="cl">    <span class="k">return</span> <span class="n">flask</span><span class="o">.</span><span class="n">jsonify</span><span class="p">({</span><span class="s2">&#34;result&#34;</span><span class="p">:</span> <span class="n">result</span><span class="p">})</span></span></span></code></pre></div></div>
+<p>Questo è il fix che fa funzionare l&rsquo;intero servizio <code>arlo-snapshot</code>. Senza di esso, la chiamata <code>activate_stream()</code> del sidecar restituisce <code>true</code> (una bugia), il server RTSP della telecamera resta chiuso, la cattura dello snapshot va in timeout 8 secondi dopo, e Home Assistant mostra una card telecamera vuota a ogni evento di movimento. Con esso, la telecamera apre effettivamente la sua porta RTSP in ~10 secondi, il sidecar cattura un frame, e Home Assistant vede una thumbnail fresca.</p>
+
+<h4 class="relative group">6.3.3 — Nuova opzione di config <code>SnapshotOnMotion</code>
+    <div id="633--nuova-opzione-di-config-snapshotonmotion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#633--nuova-opzione-di-config-snapshotonmotion" aria-label="Ancora">#</a>
+    </span>
+    
+</h4>
+<p>L&rsquo;idea originale era dare a <code>arlo-cam-api</code> un modo di spingere snapshot attivati dal movimento out of the box, senza richiedere all&rsquo;operatore di cablare il sidecar <code>arlo-snapshot</code>. PR #31 aggiunge un flag di config:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># Quando true, gli alert di movimento PIR fanno POST al sidecar arlo-snapshot</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># per attivare la cattura di un singolo frame. Rispettoso della batteria: nessun</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># polling, nessun RTSP continuo.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># Disabilitato di default per i deployment senza il servizio sidecar.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">SnapshotOnMotion</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span></span></span></code></pre></div></div>
+<p>Quando abilitato, l&rsquo;handler <code>pirMotionAlert</code> in <code>ConnectionThread.run()</code> fa POST al sidecar:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="k">if</span> <span class="n">alert_type</span> <span class="o">==</span> <span class="s2">&#34;pirMotionAlert&#34;</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="n">NOTIFY_ON_MOTION_ALERT</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="c1"># ... fanout webhook esistente</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="n">SNAPSHOT_ON_MOTION</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">import</span> <span class="nn">requests</span>
+</span></span><span class="line"><span class="cl">        <span class="k">try</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">            <span class="n">snap_url</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&#34;http://arlo-snapshot:8000/snapshot/</span><span class="si">{</span><span class="n">device</span><span class="o">.</span><span class="n">serial_number</span><span class="si">}</span><span class="s2">&#34;</span>
+</span></span><span class="line"><span class="cl">            <span class="n">requests</span><span class="o">.</span><span class="n">post</span><span class="p">(</span><span class="n">snap_url</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">35</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">            <span class="n">s_print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;&lt;[</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">ip</span><span class="si">}</span><span class="s2">][</span><span class="si">{</span><span class="n">msg</span><span class="p">[</span><span class="s1">&#39;ID&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">] Triggered snapshot for </span><span class="si">{</span><span class="n">device</span><span class="o">.</span><span class="n">serial_number</span><span class="si">}</span><span class="s2">&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">            <span class="n">s_print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;&lt;[</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">ip</span><span class="si">}</span><span class="s2">][</span><span class="si">{</span><span class="n">msg</span><span class="p">[</span><span class="s1">&#39;ID&#39;</span><span class="p">]</span><span class="si">}</span><span class="s2">] Snapshot trigger failed: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">&#34;</span><span class="p">)</span></span></span></code></pre></div></div>
+<p>Il valore predefinito è <code>false</code> così che i deployment senza <code>arlo-snapshot</code> che gira non siano influenzati. Sul mio deployment di produzione è <code>true</code>, e i trigger PIR risultano in un JPEG <code>&lt;serial&gt;</code> fresco che arriva nello store in memoria di <code>arlo-snapshot</code> in ~10 secondi.</p>
+<p>Rispettoso della batteria è la proprietà chiave. L&rsquo;alternativa — Home Assistant che fa polling RTSP ogni pochi secondi per mantenere fresca l&rsquo;immagine fissa — scaricherebbe le telecamere in pochi giorni. <code>SnapshotOnMotion</code> è push-based: la telecamera si sveglia sul movimento, scatta l&rsquo;alert, la stazione base attiva la cattura dello snapshot, la telecamera torna a dormire. L&rsquo;intera pipeline usa zero banda RTSP eccetto che per la cattura di un singolo frame.</p>
+
+<h2 class="relative group">Patch di Produzione: Rilasciare i Fix Prima che Vengano Mergeati
+    <div id="patch-di-produzione-rilasciare-i-fix-prima-che-vengano-mergeati" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#patch-di-produzione-rilasciare-i-fix-prima-che-vengano-mergeati" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ho distribuito questo stack in produzione a inizio agosto 2026. Nessuna delle tre PR è mergiata upstream al momento in cui scrivo. Mi servivano i fix <em>adesso</em>, non quando upstream avrà tempo di revisionarle.</p>
+<p>Il workaround è il bind-mount. Il container <code>arlo-cam-api</code> espone <code>/opt/arlo-cam-api/</code> con i file sorgente. Alcune righe in <code>docker-compose.yaml</code> sovrappongono le mie copie patchate sopra l&rsquo;immagine upstream — incluso il modulo <code>device_db.py</code> e il file di database <code>arlo.db</code>, così che l&rsquo;elenco dei dispositivi sopravviva alle ricreazioni del container:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">arlo-recordings:/recordings</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">./server.py:/opt/arlo-cam-api/server.py:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">./api/api.py:/opt/arlo-cam-api/api/api.py:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">./config.yaml:/opt/arlo-cam-api/config.yaml:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">./device_db_patched.py:/opt/arlo-cam-api/arlo/device_db.py:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">./arlo.db:/opt/arlo-cam-api/arlo.db</span></span></span></code></pre></div></div>
+<p>Il repository di accompagnamento su <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a> ha le copie di produzione sotto <code>server/server.py</code>, <code>server/api/api.py</code>, e <code>server/config.yaml</code>, più i file diff standalone sotto <code>server/patches/</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">server/
+</span></span><span class="line"><span class="cl">  patches/
+</span></span><span class="line"><span class="cl">    pr-29-api-thread-fix.patch
+</span></span><span class="line"><span class="cl">    pr-30-beacon-keepalive.patch
+</span></span><span class="line"><span class="cl">    pr-31-auto-register-snapshot.patch
+</span></span><span class="line"><span class="cl">  api/
+</span></span><span class="line"><span class="cl">    api.py            # patchata (PR #29 + #31)
+</span></span><span class="line"><span class="cl">  server.py           # patchato (PR #30 + #31)
+</span></span><span class="line"><span class="cl">  config.yaml         # patchato (BeaconIntervalSeconds, SnapshotOnMotion, DefaultPIRTargetState, soppressione webhook)
+</span></span><span class="line"><span class="cl">  mediamtx.yml
+</span></span><span class="line"><span class="cl">  arlo-snapshot/
+</span></span><span class="line"><span class="cl">    Dockerfile
+</span></span><span class="line"><span class="cl">    app.py
+</span></span><span class="line"><span class="cl">    requirements.txt</span></span></code></pre></div></div>
+<p>Una volta che le tre PR sono mergiate upstream, i bind mount spariscono e <code>bschrameck/arlo-cam-api:latest</code> funziona così com&rsquo;è. Nel frattempo, i bind mount sono il deployment.</p>
+<p>I file <code>.patch</code> sono il vero output di <code>git format-patch</code> contro l&rsquo;HEAD upstream <code>brianschrameck/arlo-cam-api</code> al momento in cui ho iniziato il lavoro. Per rigenerarli:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">git clone https://github.com/brianschrameck/arlo-cam-api.git
+</span></span><span class="line"><span class="cl"><span class="nb">cd</span> arlo-cam-api
+</span></span><span class="line"><span class="cl">git checkout &lt;commit-al-momento-della-PR&gt;
+</span></span><span class="line"><span class="cl">git am /percorso/a/server/patches/pr-*.patch</span></span></code></pre></div></div>
+<p>Per applicarli alle copie standalone in <code>server/server.py</code> e <code>server/api/api.py</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nb">cd</span> server
+</span></span><span class="line"><span class="cl"><span class="k">for</span> p in patches/pr-*.patch<span class="p">;</span> <span class="k">do</span> patch -p1 &lt; <span class="s2">&#34;</span><span class="nv">$p</span><span class="s2">&#34;</span><span class="p">;</span> <span class="k">done</span></span></span></code></pre></div></div>
+
+<h2 class="relative group">Diagnostica e Riferimento Campi
+    <div id="diagnostica-e-riferimento-campi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#diagnostica-e-riferimento-campi" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Una volta che lo stack è in piedi, ogni telecamera espone un ricco documento di stato su <code>GET /device/&lt;serial&gt;</code> sulla porta 5000. I nomi dei campi <em>non</em> sono quelli che indovinereste — vengono direttamente dal protocollo wire Arlo, con la convenzione camel case originale preservata. Ecco la tabella canonica dei campi che tengo appuntata accanto al mio editor di template Home Assistant:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Campo</th>
+					<th>Significato</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>BatPercent</code></td>
+					<td>Percentuale batteria (0–100)</td>
+			</tr>
+			<tr>
+					<td><code>Bat1Volt</code></td>
+					<td>Tensione batteria (V)</td>
+			</tr>
+			<tr>
+					<td><code>ChargingState</code></td>
+					<td><code>&quot;Off&quot;</code> / <code>&quot;On&quot;</code> / <code>&quot;Critical&quot;</code> / <code>&quot;Full&quot;</code></td>
+			</tr>
+			<tr>
+					<td><code>ChargingMode</code></td>
+					<td><code>&quot;Charging&quot;</code> / <code>&quot;NotCharging&quot;</code></td>
+			</tr>
+			<tr>
+					<td><code>SignalStrengthIndicator</code></td>
+					<td>Barre WiFi (0–5)</td>
+			</tr>
+			<tr>
+					<td><code>WifiRSSI</code></td>
+					<td>RSSI WiFi (dBm, negativo; es. <code>-46</code>)</td>
+			</tr>
+			<tr>
+					<td><code>Temperature</code></td>
+					<td>Temperatura telecamera (°C)</td>
+			</tr>
+			<tr>
+					<td><code>ActiveState</code></td>
+					<td><code>&quot;Active&quot;</code> / <code>&quot;Idle&quot;</code> / <code>&quot;Offline&quot;</code></td>
+			</tr>
+			<tr>
+					<td><code>PIRTargetState</code></td>
+					<td><code>&quot;Armed&quot;</code> / <code>&quot;Disarmed&quot;</code> / <code>&quot;NotSupported&quot;</code></td>
+			</tr>
+			<tr>
+					<td><code>PIRLEDState</code></td>
+					<td><code>{ &quot;enabled&quot;: bool, &quot;sensitivity&quot;: 0–4 }</code></td>
+			</tr>
+			<tr>
+					<td><code>Uptime</code></td>
+					<td>Secondi dall&rsquo;ultima registrazione</td>
+			</tr>
+			<tr>
+					<td><code>PIREvents</code></td>
+					<td>Totale eventi PIR visti</td>
+			</tr>
+			<tr>
+					<td><code>PIRTriggers</code></td>
+					<td>Trigger PIR che hanno svegliato la telecamera</td>
+			</tr>
+			<tr>
+					<td><code>MotionStreamed</code></td>
+					<td>Stream RTSP attivati da movimento</td>
+			</tr>
+			<tr>
+					<td><code>UserStreamed</code></td>
+					<td>Stream RTSP richiesti dall&rsquo;utente</td>
+			</tr>
+			<tr>
+					<td><code>Streamed</code></td>
+					<td>Totale stream RTSP</td>
+			</tr>
+			<tr>
+					<td><code>FailedStreams</code></td>
+					<td>Tentativi di stream RTSP falliti</td>
+			</tr>
+			<tr>
+					<td><code>CameraOnline</code></td>
+					<td>Tempo totale online (s)</td>
+			</tr>
+			<tr>
+					<td><code>CameraOffline</code></td>
+					<td>Tempo totale offline (s)</td>
+			</tr>
+			<tr>
+					<td><code>IRLEDsOn</code></td>
+					<td>Tempo con LED IR accesi (s)</td>
+			</tr>
+			<tr>
+					<td><code>SpotlightEnabled</code></td>
+					<td>Stato del faretto (<code>true</code> / <code>false</code>)</td>
+			</tr>
+			<tr>
+					<td><code>WifiConnectionCount</code></td>
+					<td>Riconnessioni WiFi</td>
+			</tr>
+			<tr>
+					<td><code>WifiChannel</code></td>
+					<td>Canale 2.4 GHz attuale</td>
+			</tr>
+			<tr>
+					<td><code>SystemFirmwareVersion</code></td>
+					<td>Versione firmware telecamera (string)</td>
+			</tr>
+			<tr>
+					<td><code>HardwareRevision</code></td>
+					<td>Stringa di revisione hardware (es. <code>&quot;VMC4040P-XXXXX&quot;</code>)</td>
+			</tr>
+			<tr>
+					<td><code>PoweredOn</code></td>
+					<td>Tempo accesa (s)</td>
+			</tr>
+			<tr>
+					<td><code>CriticalBatStatus</code></td>
+					<td><code>0</code> = OK, <code>&gt;0</code> = critico</td>
+			</tr>
+			<tr>
+					<td><code>ChargerTech</code></td>
+					<td><code>&quot;None&quot;</code> / <code>&quot;Solar&quot;</code> / <code>&quot;AC&quot;</code></td>
+			</tr>
+			<tr>
+					<td><code>BatTech</code></td>
+					<td><code>&quot;Rechargeable&quot;</code> / <code>&quot;NonRechargeable&quot;</code></td>
+			</tr>
+			<tr>
+					<td><code>SMState</code></td>
+					<td>Stato della macchina a stati (interno al vendor)</td>
+			</tr>
+			<tr>
+					<td><code>PirMode</code></td>
+					<td>Modalità PIR</td>
+			</tr>
+			<tr>
+					<td><code>PirLedMode</code></td>
+					<td>Modalità LED PIR</td>
+			</tr>
+	</tbody>
+</table>
+<p>Alcuni non sono ovvi:</p>
+<ul>
+<li><code>BatPercent</code> (non <code>battery_level</code>), <code>SignalStrengthIndicator</code> (non <code>signal_strength</code>), <code>WifiRSSI</code> è in dBm. La casse è significativa — l&rsquo;API li restituisce così come sono.</li>
+<li><code>CameraOnline</code> e <code>CameraOffline</code> sono totali progressivi in secondi, <em>non</em> booleani di stato attuale. Per ottenere lo stato attuale online/offline, usate <code>ActiveState</code>.</li>
+<li><code>Streamed</code> = <code>MotionStreamed</code> + <code>UserStreamed</code>. <code>FailedStreams</code> è il conteggio delle chiamate <code>userstreamactive</code> che non hanno portato a una sessione RTSP — utile per diagnosticare i fallimenti di <code>arlo-snapshot</code>.</li>
+<li><code>HardwareRevision</code> per VMC4040P appare come <code>&quot;VMC4040P-XXXXX&quot;</code> dove <code>XXXXX</code> è un suffisso per unità; <em>non</em> è un seriale redatto.</li>
+</ul>
+<p>Per ispezione ad-hoc, il repository <code>arlo-snapshot</code> distribuisce un helper <code>status.py</code> che stampa i campi canonici per ogni telecamera:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="kn">import</span> <span class="nn">sys</span>
+</span></span><span class="line"><span class="cl"><span class="kn">import</span> <span class="nn">json</span>
+</span></span><span class="line"><span class="cl"><span class="kn">import</span> <span class="nn">urllib.request</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="k">for</span> <span class="n">serial</span><span class="p">,</span> <span class="n">ip</span> <span class="ow">in</span> <span class="p">[(</span><span class="s2">&#34;SERIAL_1&#34;</span><span class="p">,</span> <span class="s2">&#34;192.168.2.x&#34;</span><span class="p">),</span> <span class="p">(</span><span class="s2">&#34;SERIAL_2&#34;</span><span class="p">,</span> <span class="s2">&#34;192.168.2.x&#34;</span><span class="p">)]:</span>
+</span></span><span class="line"><span class="cl">    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;=== </span><span class="si">{</span><span class="n">serial</span><span class="si">}</span><span class="s2"> @ </span><span class="si">{</span><span class="n">ip</span><span class="si">}</span><span class="s2"> ===&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">try</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="k">with</span> <span class="n">urllib</span><span class="o">.</span><span class="n">request</span><span class="o">.</span><span class="n">urlopen</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;http://localhost:5000/device/</span><span class="si">{</span><span class="n">serial</span><span class="si">}</span><span class="s2">&#34;</span><span class="p">,</span> <span class="n">timeout</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span> <span class="k">as</span> <span class="n">r</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">            <span class="n">d</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">read</span><span class="p">())</span>
+</span></span><span class="line"><span class="cl">            <span class="k">if</span> <span class="ow">not</span> <span class="n">d</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">                <span class="nb">print</span><span class="p">(</span><span class="s2">&#34;  (no status data)&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">                <span class="k">continue</span>
+</span></span><span class="line"><span class="cl">            <span class="n">keys</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&#34;BatPercent&#34;</span><span class="p">,</span> <span class="s2">&#34;Bat1Volt&#34;</span><span class="p">,</span> <span class="s2">&#34;ChargingState&#34;</span><span class="p">,</span> <span class="s2">&#34;ChargingMode&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">                    <span class="s2">&#34;SignalStrengthIndicator&#34;</span><span class="p">,</span> <span class="s2">&#34;WifiRSSI&#34;</span><span class="p">,</span> <span class="s2">&#34;Temperature&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">                    <span class="s2">&#34;PirMode&#34;</span><span class="p">,</span> <span class="s2">&#34;PirLedMode&#34;</span><span class="p">,</span> <span class="s2">&#34;SystemFirmwareVersion&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">                    <span class="s2">&#34;HardwareRevision&#34;</span><span class="p">,</span> <span class="s2">&#34;WifiChannel&#34;</span><span class="p">,</span> <span class="s2">&#34;SMState&#34;</span><span class="p">]</span>
+</span></span><span class="line"><span class="cl">            <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">keys</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">                <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">d</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">                    <span class="n">v</span> <span class="o">=</span> <span class="n">d</span><span class="p">[</span><span class="n">k</span><span class="p">]</span>
+</span></span><span class="line"><span class="cl">                    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;  </span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">v</span><span class="si">}</span><span class="s2">&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&#34;  ERROR: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">&#34;</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="nb">print</span><span class="p">()</span></span></span></code></pre></div></div>
+<p>Lo eseguo una volta a settimana per uno spot-check della salute di batteria e WiFi. Se <code>BatPercent</code> inizia a scendere su una telecamera che dovrebbe essere stabile, so che il pannello solare sta cedendo o che la telecamera si sta svegliando troppo spesso. Se <code>WifiRSSI</code> salta da <code>-46</code> a <code>-78</code>, so che il mesh Orbi è scontento.</p>
+
+<h2 class="relative group">Cosa Costruirei dopo
+    <div id="cosa-costruirei-dopo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-costruirei-dopo" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Restano alcune asperità che vorrei affrontare ma per le quali non ho avuto tempo:</p>
+<ul>
+<li><strong><code>userstreamactive</code> non persiste tra i riavvii della stazione base.</strong> Quando <code>arlo-cam-api</code> si riavvia, lo stato in memoria di quali telecamere avevano un user stream attivo va perso. Le telecamere recuperano da sole (rilevano la disconnessione TCP e si re-registrano), ma la prima chiamata <code>userstreamactive</code> dopo un riavvio è più lenta perché il server RTSP deve alzarsi da zero.</li>
+<li><strong>Nessun proxy di thumbnail integrato per le registrazioni.</strong> Le registrazioni sono salvate in <code>/recordings</code> come segmenti video grezzi; non c&rsquo;è API per fare il fetch di una thumbnail a <code>t=10s</code> per una data registrazione. Per ora prendo semplicemente uno snapshot fresco via <code>arlo-snapshot</code> quando voglio un fermo immagine.</li>
+<li><strong>Nessuna configurazione di zona di movimento via API.</strong> Le zone di attività sono una feature cloud-only sul firmware Arlo ufficiale. Configurarle richiede l&rsquo;app Arlo, il che vanifica lo scopo dell&rsquo;auto-hosting. Un&rsquo;implementazione custom di stazione base potrebbe in principio spingere definizioni di zone verso la telecamera, ma il protocollo non è documentato.</li>
+<li><strong>Nessun supporto POST <code>device.snapshot_request()</code> su VMC4040P.</strong> Questa è una limitazione firmware — la telecamera accetta il comando e fa ACK ma non carica mai. PR #31 lo aggira via la cattura del sidecar. Una PR futura potrebbe esporre un endpoint <code>/camera/&lt;serial&gt;/snapshot</code> su <code>arlo-cam-api</code> che avvolge il sidecar e restituisce il JPEG in modo sincrono, semplificando l&rsquo;integrazione.</li>
+</ul>
+<p>Nessuno di questi è bloccante. Sono nice-to-have a cui arriverò quando arriverò.</p>
+
+<h2 class="relative group">Cosa Viene Dopo
+    <div id="cosa-viene-dopo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-viene-dopo" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Questo post ha coperto il livello server: lo stack Docker, il sidecar snapshot personalizzato, il relay RTSP on-demand, e le tre patch upstream. Il prossimo — e ultimo — post della serie copre il lato Home Assistant: sensori REST per batteria e segnale, card picture-glance per il dashboard, controlli di arm/disarm, webhook di movimento, e il layout Lovelace. Sarà nel <a href="https://blog.mornati.net/it/integrare-arlo-auto-ospitato-con-home-assistant/" >Post 3 di questa serie</a>.</p>
+<p>Per il lato networking, vedi il <a href="https://blog.mornati.net/it/sostituire-la-stazione-base-arlo-con-un-router-netgear-orbi/" >Post 1 di questa serie</a>.</p>
+<p>Il repository di accompagnamento è <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a>. Le PR upstream sono <a href="https://github.com/brianschrameck/arlo-cam-api/pull/29"  target="_blank" rel="noreferrer">PR #29</a>, <a href="https://github.com/brianschrameck/arlo-cam-api/pull/30"  target="_blank" rel="noreferrer">PR #30</a>, e <a href="https://github.com/brianschrameck/arlo-cam-api/pull/31"  target="_blank" rel="noreferrer">PR #31</a>.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/it/auto-ospitare-arlo-cam-api-correzioni-e-miglioramenti/cover.jpg"/></item></channel></rss>

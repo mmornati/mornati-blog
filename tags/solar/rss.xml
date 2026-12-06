@@ -1,0 +1,578 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Solar on Mornati Blog</title><link>https://blog.mornati.net/tags/solar/</link><description>Recent content in Solar on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Mon, 24 Aug 2026 09:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/solar/rss.xml" rel="self" type="application/rss+xml"/><item><title>The Smart Water Heater, 4 Years Later: Solar + Off-Peak Orchestration (v2)</title><link>https://blog.mornati.net/smart-water-heater-orchestration-solar-off-peak-v2/</link><pubDate>Mon, 24 Aug 2026 09:00:00 +0000</pubDate><guid>https://blog.mornati.net/smart-water-heater-orchestration-solar-off-peak-v2/</guid><description>Two water heaters on a Heures Creuses tariff, 12 panels and no battery - the v2 of my water heater orchestration, with real YAML and real numbers.</description><content:encoded><![CDATA[<p>Four years ago I <a href="https://blog.mornati.net/smart-water-heater-with-home-assistant-and-shelly-device/" >replaced the dumb night timers on my two water heaters with a Shelly Plus 1 and Home Assistant</a>. It was a solid first step: turn the heaters on when the off-peak (&ldquo;Heures Creuses&rdquo;, HC) window opens, and skip them when we are away. When the solar panels arrived, I described the whole midday-window dance inside the <a href="https://blog.mornati.net/two-years-of-solar-the-real-numbers-and-roi/" >two-years-of-solar post</a>.</p>
+<p>Since then the system has quietly evolved. Not a rewrite, an orchestration. This post is the <strong>v2, four years later</strong>: what I changed, the actual YAML, and the real numbers.</p>
+<blockquote><p><strong>Honest rollout note first.</strong> The v2 logic below is in my config and being rolled in. My live instance still runs the v1 flag-based automations - I checked before writing, and I will tell you exactly what is live and what is on the way.</p>
+</blockquote><p><strong>Disclaimer:</strong> I am not an installer or an electrician. Water heaters and electrical work can be dangerous; these are field notes from my own house, not instructions for yours.</p>
+
+<h2 class="relative group">TL;DR - what changed vs. the 2022 version
+    <div id="tldr---what-changed-vs-the-2022-version" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#tldr---what-changed-vs-the-2022-version" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Capability</th>
+					<th>v1 (2022)</th>
+					<th>v2 (now)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>End-of-cycle detection</td>
+					<td>Guessed at 14:09 (&ldquo;still drawing power?&rdquo;)</td>
+					<td>Thermostat detection: power to 0 -&gt; cycle complete</td>
+			</tr>
+			<tr>
+					<td>Peak-hour (HP) behaviour</td>
+					<td>Always off during HP</td>
+					<td>Solar-first: resume in HP only if surplus covers the heater</td>
+			</tr>
+			<tr>
+					<td>Night cycle</td>
+					<td>Fixed 2 h completion</td>
+					<td>Smart night with a cap (heating minutes capped)</td>
+			</tr>
+			<tr>
+					<td>Forcing a full night</td>
+					<td>Vacation boolean only</td>
+					<td><code>force_cumulus_hc</code> toggle + <code>force_cumulus_nigh</code> automation</td>
+			</tr>
+			<tr>
+					<td>Notifications</td>
+					<td>Basic</td>
+					<td>Cycle finished, HP-solar resume/abort, night reports</td>
+			</tr>
+	</tbody>
+</table>
+<hr>
+
+<h2 class="relative group">Context: two heaters, one relay, a tariff, solar
+    <div id="context-two-heaters-one-relay-a-tariff-solar" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#context-two-heaters-one-relay-a-tariff-solar" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Two electric water heaters (cumulus)</strong>: one in the cellar (larger tank), one in the garage (smaller). Each is switched by its own <strong>Shelly Plus 1</strong> relay and metered through a <strong>Shelly EM</strong> energy meter, each heater on its own CT channel (<code>sensor.energy_meter_cumulus_cave_power</code>, <code>sensor.energy_meter_cumulus_garage_power</code>).</li>
+<li><strong>HC tariff (EDF-ish, northern France)</strong>: a midday window (12:09 to 14:09) and a night window. Electricity is cheaper in HC — that is when the heaters should run.</li>
+<li><strong>Solar</strong>: 12 panels, 3 APS DS3 micro-inverters, <strong>no battery</strong>. The water heaters are the only elastic load big enough to absorb the surplus.</li>
+<li><strong>The tension</strong>: the midday HC window (12:00–14:00) is the only time HC and solar overlap. Everything else is scheduling plus watching.</li>
+</ul>
+<hr>
+
+<h2 class="relative group">v1 recap (the short version)
+    <div id="v1-recap-the-short-version" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#v1-recap-the-short-version" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The 2022 version was simple and effective:</p>
+<ol>
+<li><strong>Schedule</strong> — <code>automation.cumulus_cave_actives_en_hc</code> turns the heaters on when the HC window opens (12:09 cave, 13:00 garage, still live today).</li>
+<li><strong>Vacation detection</strong> — skip heating when the <code>input_boolean.vacation</code> toggle is on.</li>
+<li><strong>Night completion</strong> — a fixed 2 h night run if the day window &ldquo;probably&rdquo; wasn&rsquo;t enough.</li>
+</ol>
+<p>The weakness was step 3: &ldquo;probably&rdquo; is a guess. The old <code>set_heating_incomplete_flag_cave</code> / <code>set_heating_incomplete_flag_garage</code> automations fired at 14:09 and set the <code>water_heating_incomplete_*</code> flag whenever the heater was <em>still drawing power</em> at that moment. It says nothing about the tank&rsquo;s real state — a heater can be almost done or barely started, and it behaves the same. This guesswork was acceptable for 4 years, but once solar entered the picture the crude assumption started costing money. So this summer I replaced the guesses with the tank&rsquo;s own thermostat.</p>
+<hr>
+
+<h2 class="relative group">New in v2 — 1. Thermostat-based completion detection
+    <div id="new-in-v2--1-thermostat-based-completion-detection" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#new-in-v2--1-thermostat-based-completion-detection" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The biggest change. Instead of guessing at 14:09, the automations now <strong>watch the power draw</strong> and let the heater&rsquo;s own thermostat declare the end of the cycle: when the tank reaches its target temperature, the power collapses to near zero.</p>
+<p>This is <code>cumulus_cave_thermostat_complete</code> (the garage twin, <code>cumulus_garage_thermostat_complete</code>, is identical except for entity IDs):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">cumulus_cave_thermostat_complete</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Cumulus Cave - Detection thermostatique fin de chauffe&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">parallel</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">max_exceeded</span><span class="p">:</span><span class="w"> </span><span class="l">silent</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.energy_meter_cumulus_cave_power</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">below</span><span class="p">:</span><span class="w"> </span><span class="m">50</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">for</span><span class="p">:</span><span class="w"> </span><span class="m">00</span><span class="p">:</span><span class="m">05</span><span class="p">:</span><span class="m">00</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.energy_meter_cumulus_cave_power</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">to</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;unavailable&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">for</span><span class="p">:</span><span class="w"> </span><span class="m">00</span><span class="p">:</span><span class="m">10</span><span class="p">:</span><span class="m">00</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.shellyplus1_a8032abcd060_switch_0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_incomplete_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_solar_extend_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Chauffe Eau Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Cycle termine (thermostat). ON cumule aujourd&#39;hui: {{ states(&#39;sensor.cumulus_cave_daily_on_time&#39;) }}h&#34;</span></span></span></code></pre></div></div>
+<p>What happens on each trigger:</p>
+<ul>
+<li><strong><code>power &lt; 50 W</code> for 5 minutes</strong> — the thermostat has stopped the heating. The relay is cut, the &ldquo;incomplete&rdquo; flag and the &ldquo;solar extend&rdquo; flag are cleared, and a notification tells us the cycle actually finished.</li>
+<li><strong><code>power</code> becomes <code>unavailable</code> for 10 minutes</strong> — the meter stopped reporting. A safety valve: end the cycle cleanly instead of waiting forever.</li>
+</ul>
+<p>The old heuristic flag automations are now <strong>disabled in the config</strong>, with an explicit note in their alias:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">set_heating_incomplete_flag_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Set Heating Incomplete Flag - Cave [DISABLED - replaced by thermostat detection]&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">time</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">at</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;14:09:00&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.energy_meter_cumulus_cave_power</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">above</span><span class="p">:</span><span class="w"> </span><span class="m">100</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.turn_on</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_incomplete_cave</span></span></span></code></pre></div></div>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Energy draw collapsing to 0 W at the end of a heating cycle"
+    src="https://blog.mornati.net/images/smart-water-heater-orchestration-solar-off-peak-v2/01-thermostat-detection.png"
+    ></figure>
+<hr>
+
+<h2 class="relative group">New in v2 — 2. Solar-first HP (peak-price) heating
+    <div id="new-in-v2--2-solar-first-hp-peak-price-heating" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#new-in-v2--2-solar-first-hp-peak-price-heating" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>At 14:09 the midday HC window closes and the tariff switches to <strong>Heures Pleines</strong> (HP) — the expensive rate. Normally the heaters must be off during HP. But when the sun is out and the house isn&rsquo;t consuming much, heating with solar power in HP is cheaper than importing electricity from the grid at night.</p>
+<p>So this summer I added a second pair of automations: a <strong>switch</strong> that starts a HP heating run when there&rsquo;s surplus, and a <strong>watch</strong> that stops it as soon as the sun goes down or the house load spikes.</p>
+
+<h3 class="relative group">The switch — <code>cumulus_cave_hp_solar_switch</code>
+    <div id="the-switch--cumulus_cave_hp_solar_switch" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-switch--cumulus_cave_hp_solar_switch" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">cumulus_cave_hp_solar_switch</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Cumulus Cave - Bascule HP solaire si incomplet&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">time</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">at</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;14:09:00&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_incomplete_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.vacation</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">binary_sensor.solar_hi_production</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.evse_10_0_0_120_house_power</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">below</span><span class="p">:</span><span class="w"> </span><span class="m">1500</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">template</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">value_template</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">      {% set solar = states(&#39;sensor.ecu_current_power&#39;) | float(0) %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">      {% set house = states(&#39;sensor.evse_10_0_0_120_house_power&#39;) | float(0) %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">      {{ (solar - house) &gt;= (2900 * 1.1) }}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_on</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.shellyplus1_a8032abcd060_switch_0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.turn_on</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_solar_extend_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Chauffe Eau Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;-</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Reprise chauffe en HP solaire.
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Surplus: {{ ((states(&#39;sensor.ecu_current_power&#39;)|float(0) -
+</span></span></span><span class="line"><span class="cl"><span class="sd">        states(&#39;sensor.evse_10_0_0_120_house_power&#39;)|float(0))) | round(0) }}W</span></span></span></code></pre></div></div>
+<p>The conditions encode the whole strategy:</p>
+<ul>
+<li><strong><code>water_heating_incomplete_cave</code> is on</strong> — the midday HC window wasn&rsquo;t enough (we only extend if we actually need to).</li>
+<li><strong><code>solar_hi_production</code> is on and the house draws less than 1500 W</strong> — there is sun, and the rest of the house isn&rsquo;t eating it all.</li>
+<li><strong>The surplus rule</strong>: <code>solar − house ≥ 2900 × 1.1</code>. The cave heater draws about 2.9 kW; the ×1.1 factor is my margin of safety so the house never ends up importing energy at HP price while pretending to use solar. The garage heater, drawing ~1.1 kW, uses <code>1100 * 1.1</code>.</li>
+</ul>
+<p>When those conditions hold, the heater turns on and the <code>water_heating_solar_extend_cave</code> flag is raised to tell the rest of the system &ldquo;there&rsquo;s a solar HP run in progress&rdquo;.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Solar production curve with the 14:09 HP run visible"
+    src="https://blog.mornati.net/images/smart-water-heater-orchestration-solar-off-peak-v2/02-solar-surplus.png"
+    ></figure>
+
+<h3 class="relative group">The watch — <code>cumulus_cave_hp_solar_watch</code>
+    <div id="the-watch--cumulus_cave_hp_solar_watch" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-watch--cumulus_cave_hp_solar_watch" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>While a HP-solar run is in progress, <code>cumulus_cave_hp_solar_watch</code> stands guard and decides between two outcomes: let the cycle finish cleanly, or abort and leave the rest to the night cycle.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">cumulus_cave_hp_solar_watch</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Cumulus Cave - Veille solaire HP&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">max_exceeded</span><span class="p">:</span><span class="w"> </span><span class="l">silent</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">binary_sensor.solar_hi_production</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">from</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">to</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.evse_10_0_0_120_house_power</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">above</span><span class="p">:</span><span class="w"> </span><span class="m">1500</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">for</span><span class="p">:</span><span class="w"> </span><span class="m">00</span><span class="p">:</span><span class="m">02</span><span class="p">:</span><span class="m">00</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.energy_meter_cumulus_cave_power</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">below</span><span class="p">:</span><span class="w"> </span><span class="m">50</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">for</span><span class="p">:</span><span class="w"> </span><span class="m">00</span><span class="p">:</span><span class="m">05</span><span class="p">:</span><span class="m">00</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_solar_extend_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">choose</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.energy_meter_cumulus_cave_power</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">below</span><span class="p">:</span><span class="w"> </span><span class="m">50</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">sequence</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_solar_extend_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_incomplete_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.shellyplus1_a8032abcd060_switch_0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Chauffe Eau Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Cycle HP solaire termine (thermostat).&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sequence</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.shellyplus1_a8032abcd060_switch_0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_solar_extend_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Chauffe Eau Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arret HP solaire (soleil ou maison). Cycle de nuit prevu si incomplet.&#34;</span></span></span></code></pre></div></div>
+<p>Three triggers, one guard:</p>
+<ul>
+<li><strong>Sun gone</strong> (<code>solar_hi_production</code> on → off) — the surplus ended. Stop the HP run and fall back to the night cycle.</li>
+<li><strong>House load above 1500 W for 2 minutes</strong> — a spike (oven, kettle, EV). We must not import at HP price to feed the heater.</li>
+<li><strong>Power below 50 W for 5 minutes</strong> — the thermostat finished the job.</li>
+</ul>
+<p>The <code>water_heating_solar_extend_cave</code> guard ensures this watch only manages HP-solar runs — it never interferes with a normal HC run or the night cycle.</p>
+<p>The <code>choose</code> branch: if the low-power trigger fired, the run genuinely completed, so both flags are cleared («Cycle HP solaire terminé (thermostat)»). Otherwise (first two triggers) we cut the relay and clear <code>solar_extend</code>, but <strong>keep <code>incomplete</code> on</strong> — so the 02:00 smart night cycle knows the tank still needs heat.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="The watch guard aborting a solar HP run when the house spikes"
+    src="https://blog.mornati.net/images/smart-water-heater-orchestration-solar-off-peak-v2/03-watch.jpg"
+    ></figure>
+<hr>
+
+<h2 class="relative group">New in v2 — 3. The &ldquo;smart night&rdquo; with a cap
+    <div id="new-in-v2--3-the-smart-night-with-a-cap" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#new-in-v2--3-the-smart-night-with-a-cap" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">cumulus_cave_smart_night</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Cumulus Cave - Cycle de nuit intelligent&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">time</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">at</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;02:00:00&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_incomplete_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.vacation</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_solar_extend_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">variables</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">cap_min</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ states(&#39;sensor.cumulus_cave_typical_heat_min&#39;) | int(90) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Chauffe Eau Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Cycle de nuit (max {{ cap_min }}min, thermostat prioritaire).&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_on</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.shellyplus1_a8032abcd060_switch_0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">wait_for_trigger</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.energy_meter_cumulus_cave_power</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">below</span><span class="p">:</span><span class="w"> </span><span class="m">50</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">for</span><span class="p">:</span><span class="w"> </span><span class="m">00</span><span class="p">:</span><span class="m">05</span><span class="p">:</span><span class="m">00</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.energy_meter_cumulus_cave_power</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">to</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;unavailable&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">minutes</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ cap_min }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">continue_on_timeout</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.shellyplus1_a8032abcd060_switch_0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.water_heating_incomplete_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Chauffe Eau Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Cycle de nuit termine (cap {{ cap_min }}min atteint ou thermostat).&#34;</span></span></span></code></pre></div></div>
+<p>The old night completion ran a fixed 2 hours. The new one <strong>waits</strong> for one of two things: the thermostat finishing (power below 50 W for 5 minutes), or the tank going <code>unavailable</code> — whichever happens <strong>first</strong>, bounded by a cap. <code>cap_min</code> comes from the template sensor <code>sensor.cumulus_cave_typical_heat_min</code> and is set at 90 minutes (garage 60), so I can tune a single <code>input_number</code> per heater from the dashboard without touching YAML:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># components/input_number.yaml</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">cumulus_cave_max_night_heat_min</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">Cumulus Cave - Max Night Heat (min)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">min</span><span class="p">:</span><span class="w"> </span><span class="m">30</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">max</span><span class="p">:</span><span class="w"> </span><span class="m">180</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">step</span><span class="p">:</span><span class="w"> </span><span class="m">5</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">initial</span><span class="p">:</span><span class="w"> </span><span class="m">90</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">unit_of_measurement</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;min&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:timer-sand</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">slider</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># templates/sensors.yaml</span><span class="w">
+</span></span></span><span class="line"><span class="cl">- <span class="nt">sensor</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">cumulus_cave_typical_heat_min</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">unit_of_measurement</span><span class="p">:</span><span class="w"> </span><span class="l">min</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Cumulus Cave Typical Heat Duration&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:timer-sand</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">        {% set raw = states(&#39;input_number.cumulus_cave_max_night_heat_min&#39;) | float(90) %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">        {{ [120, [45, raw] | max] | min | round(0) }}</span></span></span></code></pre></div></div>
+<p>That completes the flow. If a night is ever interrupted or guests need more hot water than the cap allows, there is still a manual override: the <code>force_cumulus_hc</code> toggle on the dashboard. When it is on, <code>force_cumulus_nigh</code> runs at 01:24 and turns on both heaters without any cap:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">force_cumulus_nigh</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="l">Forcer Cumulus la nuit</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">parallel</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">time</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">at</span><span class="p">:</span><span class="w"> </span><span class="m">01</span><span class="p">:</span><span class="m">24</span><span class="p">:</span><span class="m">00</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">and</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.vacation</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.force_cumulus_hc</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_on</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.shellyplus1_7c87ce637064_switch_0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_on</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.shellyplus1_a8032abcd060_switch_0</span></span></span></code></pre></div></div>
+<hr>
+
+<h2 class="relative group">Real numbers (from my live instance)
+    <div id="real-numbers-from-my-live-instance" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#real-numbers-from-my-live-instance" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Rather than showing a marketing-style waterfall, here are actual values from this summer:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Metric</th>
+					<th>Cave</th>
+					<th>Garage</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>ON time last 7 days (mean)</td>
+					<td>1.28 h/day</td>
+					<td>0.59 h/day</td>
+			</tr>
+			<tr>
+					<td>ON time last 7 days (median)</td>
+					<td>1.15 h</td>
+					<td>0.58 h</td>
+			</tr>
+			<tr>
+					<td>Daily energy that day</td>
+					<td>5.93 kWh</td>
+					<td>2.33 kWh</td>
+			</tr>
+			<tr>
+					<td>Total energy since install</td>
+					<td>1181.74 kWh</td>
+					<td>447.72 kWh</td>
+			</tr>
+			<tr>
+					<td><code>typical_heat_min</code> (input)</td>
+					<td>90 min</td>
+					<td>60 min</td>
+			</tr>
+	</tbody>
+</table>
+<p>The 7-day maxes were cave 4.0 h and garage 3.15 h — the days both morning requirements and the guard-heavy evening ran long.</p>
+<p>I pulled these figures from the statistics API in the evening, when the panels were already off (<code>solar_hi_production</code> off, <code>ecu_current_power</code> 0 W) — so the &ldquo;that day&rdquo; values describe the complete day, not a work-in-progress.</p>
+<hr>
+
+<h2 class="relative group">What did not change
+    <div id="what-did-not-change" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-did-not-change" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>The original Shelly Plus 1 relay + Shelly EM metering</strong> from the <a href="https://blog.mornati.net/smart-water-heater-with-home-assistant-and-shelly-device/" >2022 post</a> — still the physical base.</li>
+<li>The <strong>vacation toggle</strong> and the <strong>HC-window schedule</strong> — still the front-door of the house.</li>
+<li><strong>The garage is a twin of the cave</strong>: every automation described here exists in a <code>cumulus_garage_*</code> version (<code>cumulus_garage_thermostat_complete</code>, <code>cumulus_garage_hp_solar_switch</code>, <code>cumulus_garage_hp_solar_watch</code>, <code>cumulus_garage_smart_night</code>) with its own entity IDs, thresholds (garage uses <code>1100 * 1.1</code>) and a 60-minute night cap.</li>
+<li><strong>The boiler configs themselves</strong> (temperature setpoint, ECO mode on the tank) — untouched; the automation layer only switches the relay.</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Honest rollout note, repeated
+    <div id="honest-rollout-note-repeated" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#honest-rollout-note-repeated" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>As flagged at the top: all v2 automations in this post are <strong>in my config and being rolled out</strong>. I verified via the API before writing that my live instance still runs the v1 machinery — <code>automation.cumulus_cave_actives_en_hc</code> (last triggered today at 12:09), <code>automation.comulus_desactives_en_hp</code> (14:09), <code>automation.cumulus_garage_actives_en_hc</code> (13:00), plus the old <code>set_heating_incomplete_flag_cave</code> still firing. The disabled <code>enabled: false</code> entries above describe the config state in the repo; the live switch-over happens once the v2 pairs prove themselves across a few sunny and cloudy days. Config first, live second — that&rsquo;s the rollout of a real home.</p>
+<hr>
+
+<h2 class="relative group">Do the same at home, with your AI assistant
+    <div id="do-the-same-at-home-with-your-ai-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#do-the-same-at-home-with-your-ai-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The YAML above is specific to my house: my two tanks, my Shelly relays, my tariff windows, my entity names. Copying it would not get you far. What travels from one home to another is the intent, the rules, the safeguards and the cases to test, so I wrote them down as a recipe you can hand to your own assistant (Claude, ChatGPT, whichever you use), ideally one that can see your Home Assistant.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: electric water heater on solar surplus and off-peak hours (Home Assistant)
+Source: https://blog.mornati.net/smart-water-heater-orchestration-solar-off-peak-v2/
+
+Help me build this automation in MY Home Assistant. Start from my devices, not from someone else&#39;s code.
+
+BEFORE WRITING ANYTHING
+1. Find my water heaters: the relay switching each one and its power sensor.
+2. Find my solar production and house consumption sensors, and check whether house consumption includes the heater.
+3. List the automations that already switch the heaters.
+4. Ask me, then wait for my answers: power of each heater, my off-peak windows, how I flag that we are away, how to notify me.
+No access to my Home Assistant? Ask instead of assuming.
+
+THE PROBLEM
+A heater on a fixed off-peak schedule does not know whether the tank is really hot, nor whether the sun could finish the job for free. Guessing costs money once there is solar.
+
+WHAT I WANT (for each heater)
+A. End of cycle: the heater&#39;s own thermostat declares it. When power collapses, cut the relay, mark the tank finished, notify me.
+B. Solar run: if the tank is not finished when the daytime off-peak window closes, keep heating at peak rate only if the solar surplus covers the whole heater.
+C. Watch: during a solar run, stop when the sun drops or the house load spikes. The tank stays &#34;not finished&#34;.
+D. Night: a tank still not finished gets a night cycle, ended by the thermostat or by a time cap, whichever comes first.
+
+STARTING THRESHOLDS (calibrate them at my home)
+- Finished: power below 50 W for 5 minutes.
+- Surplus: production minus house &gt;= heater power x 1.1, with house below 1500 W.
+- Abort: house above 1500 W for 2 minutes.
+- Night: 02:00, cap of 90 minutes (large tank) or 60 (small).
+
+SAFEGUARDS
+- Never import at peak rate to heat water.
+- Heater meter unavailable for 10 minutes: cut the relay and end the cycle.
+- Solar or house sensor unavailable: no solar run.
+- Away mode on: nothing starts.
+- The watch only touches solar runs.
+- Only switch the relay, never the tank&#39;s setpoint.
+
+TEST CASES (from the article)
+1. Heater under 50 W for 5 minutes -&gt; relay off, tank finished, notification.
+2. Meter unavailable for 10 minutes -&gt; relay off, cycle ended.
+3. 14:09, tank not finished, 2.9 kW heater, surplus &gt;= 3190 W, house under 1500 W -&gt; solar run starts.
+4. Same with a smaller surplus -&gt; nothing, the night handles it.
+5. Solar run, house above 1500 W for 2 minutes (oven, kettle) -&gt; relay off, tank still &#34;not finished&#34;.
+6. 02:00, tank not finished, thermostat never cuts -&gt; stop at 90 minutes.
+7. Away mode on -&gt; no solar run, no night cycle.
+
+METHOD
+First a short plan and your questions. Then the automations with my entities, each threshold explained, and a way to test before enabling. Start with end-of-cycle detection alone.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/smart-water-heater-orchestration-solar-off-peak-v2/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+<hr>
+
+<h2 class="relative group">Disclaimers
+    <div id="disclaimers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#disclaimers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>This is France-specific (Heures Creuses / Heures Pleines)</strong>. A tariff with a single midday + night window doesn&rsquo;t exist everywhere; the 1.1x margin and 1500 W are my constants, not yours.</li>
+<li><strong>I am not an electrician.</strong> Water-heater wiring (30 mA RCD, oversized cable, earthing) is done by a certified installer; I describe Home Assistant logic, not wiring.</li>
+<li><strong>No battery yet.</strong> If a battery existed, the calculus would differ.</li>
+<li><strong>The EV charger is a separate project</strong> (the <code>house_power</code> sensor is the V2C EVSE&rsquo;s house-side meter, not the car&rsquo;s own consumption).</li>
+<li><strong>A big heater is a key elastic load</strong> — treat the water heater as a top consumer.</li>
+</ul>
+<p>If I were to build this again from zero, the pair I&rsquo;d keep the same is: thermostat-completion + the watchdog&rsquo;s 「abort vs finish」 logic. They are what turned an oscillating guess into a dependable marginal-load system.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/smart-water-heater-orchestration-solar-off-peak-v2/cover.jpg"/></item></channel></rss>

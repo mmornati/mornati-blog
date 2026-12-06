@@ -1,0 +1,463 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Mcp-Client on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/mcp-client/</link><description>Recent content in Mcp-Client on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 11 Jan 2026 21:42:27 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/mcp-client/rss.xml" rel="self" type="application/rss+xml"/><item><title>Résoudre l'explosion d'outils MCP : Une approche par passerelle pour les agents de codage IA</title><link>https://blog.mornati.net/fr/solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents/</link><pubDate>Sun, 11 Jan 2026 21:42:27 +0000</pubDate><guid>https://blog.mornati.net/fr/solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents/</guid><description/><content:encoded><![CDATA[<p>Si vous utilisez des serveurs MCP avec Cursor, VS Code ou d&rsquo;autres IDE alimentés par IA, vous avez probablement rencontré cet avertissement redouté :</p>
+<blockquote><p>⚠️ &ldquo;Vous avez configuré plus de 50 outils. Cela peut dégrader les performances.&rdquo;</p>
+</blockquote><p>Les agents de codage IA modernes se connectent à plusieurs serveurs MCP (Model Context Protocol) : GitHub, PostgreSQL, Filesystem, Slack, Jira&hellip; Chaque serveur expose plusieurs outils. Avant que vous ne vous en rendiez compte, vous êtes à 50+ outils, et votre agent IA commence à peiner.</p>
+<p>Dans cet article, je vais expliquer pourquoi cela se produit et comment <a href="https://github.com/mmornati/nexus-dev"  target="_blank" rel="noreferrer">Nexus-Dev</a> le résout avec une architecture <strong>Gateway</strong> qui réduit le nombre d&rsquo;outils de 50+ à seulement 11.</p>
+
+<h2 class="relative group">Contexte rapide : Qu&rsquo;est-ce que MCP ?
+    <div id="contexte-rapide--quest-ce-que-mcp-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#contexte-rapide--quest-ce-que-mcp-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p><strong>MCP (Model Context Protocol)</strong> est un standard introduit par Anthropic en novembre 2024 qui permet aux assistants IA de se connecter à des outils et sources de données externes. Quand vous installez un serveur MCP GitHub, votre IA peut créer des issues, ouvrir des PRs et gérer des dépôts.</p>
+<p>Le problème ? Chaque serveur MCP ajoute plus d&rsquo;outils au contexte de votre IA, et il y a une limite au nombre d&rsquo;outils qui fonctionnent bien ensemble.</p>
+
+<h2 class="relative group">Le problème : Explosion d&rsquo;outils
+    <div id="le-problème--explosion-doutils" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-probl%c3%a8me--explosion-doutils" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Comment les outils consomment le contexte
+    <div id="comment-les-outils-consomment-le-contexte" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-les-outils-consomment-le-contexte" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Quand vous configurez des serveurs MCP, la définition de chaque outil (nom, description, paramètres) est injectée dans la fenêtre de contexte de l&rsquo;IA :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Serveur MCP</th>
+					<th>Outils typiques</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>GitHub</td>
+					<td>15-20 (issues, PRs, repos&hellip;)</td>
+			</tr>
+			<tr>
+					<td>PostgreSQL</td>
+					<td>5-10 (query, tables&hellip;)</td>
+			</tr>
+			<tr>
+					<td>Filesystem</td>
+					<td>8-12 (read, write, list&hellip;)</td>
+			</tr>
+			<tr>
+					<td>Slack</td>
+					<td>10-15 (messages, channels&hellip;)</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>5 serveurs × 10 outils = 50 outils</strong> consommant un contexte précieux.</p>
+
+<h3 class="relative group">Pourquoi les performances se dégradent
+    <div id="pourquoi-les-performances-se-dégradent" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#pourquoi-les-performances-se-d%c3%a9gradent" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Des recherches montrent que la précision de l&rsquo;IA peut chuter de 87% à 54% avec une surcharge de contexte. Chaque définition d&rsquo;outil prend des tokens away de votre code actuel et de votre conversation. Des plateformes comme Cursor imposent une limite stricte autour de 40-50 outils pour éviter cela.</p>
+
+<h3 class="relative group">Mais qu&rsquo;en est-il de la configuration par projet ?
+    <div id="mais-quen-est-il-de-la-configuration-par-projet-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#mais-quen-est-il-de-la-configuration-par-projet-" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Les IDEs modernes supportent maintenant la configuration MCP au niveau du projet :</p>
+<ul>
+<li>
+<p><strong>VS Code</strong> : <code>.vscode/mcp.json</code></p>
+</li>
+<li>
+<p><strong>Cursor</strong> : <code>.cursor/mcp.json</code></p>
+</li>
+</ul>
+<p>C&rsquo;est mieux que la configuration globale : vous chargez uniquement les serveurs pertinents par projet. Mais même un projet full-stack typique pourrait avoir besoin de GitHub + Base de données + Cloud + Monitoring + Outils de communication. C&rsquo;est encore 40+ outils pour un seul projet.</p>
+
+<h2 class="relative group">La solution : Nexus-Dev comme passerelle
+    <div id="la-solution--nexus-dev-comme-passerelle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-solution--nexus-dev-comme-passerelle" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Au lieu d&rsquo;exposer tous les outils directement, Nexus-Dev agit comme une <strong>passerelle</strong> : un seul serveur MCP qui relaie les requêtes vers n&rsquo;importe quel nombre de serveurs backend.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents/00-8d26be15-c3f7-4ab5-961d-aac343c8df3d.png"
+    ></figure>
+<p>L&rsquo;idée clé : <strong>Votre agent IA ne voit que 11 outils, mais peut accéder à tous les 50+ via découverte dynamique.</strong></p>
+
+<h3 class="relative group">Comment ça fonctionne
+    <div id="comment-ça-fonctionne" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-%c3%a7a-fonctionne" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ol>
+<li>
+<p><strong>L&rsquo;IA demande</strong> : &ldquo;J&rsquo;ai besoin de créer une issue GitHub&rdquo;</p>
+</li>
+<li>
+<p><strong>Nexus-Dev recherche</strong> dans son index RAG : trouve <code>github.create_issue</code></p>
+</li>
+<li>
+<p><strong>L&rsquo;IA invoque</strong> : <code>invoke_tool(&quot;github&quot;, &quot;create_issue&quot;, {...})</code></p>
+</li>
+<li>
+<p><strong>Nexus-Dev relaie</strong> la requête vers le MCP GitHub</p>
+</li>
+<li>
+<p><strong>Le résultat</strong> est retourné à l&rsquo;IA</p>
+</li>
+</ol>
+<p>Le tout à travers seulement 11 outils gateway, pas 50+.</p>
+
+<h2 class="relative group">Les 11 outils gateway
+    <div id="les-11-outils-gateway" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-11-outils-gateway" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Au lieu d&rsquo;exposer 50+ outils directement, votre IA voit :</p>
+<p><strong>Outils RAG (7)</strong> : du <a href="https://blog.mornati.net/blog/nexus-dev-rag-blog-post" >précédent article</a> :</p>
+<ul>
+<li>
+<p><code>search_code</code>, <code>search_docs</code>, <code>search_lessons</code>, <code>search_knowledge</code></p>
+</li>
+<li>
+<p><code>index_file</code>, <code>record_lesson</code>, <code>get_project_context</code></p>
+</li>
+</ul>
+<p><strong>Outils Gateway (4)</strong> : pour accéder à n&rsquo;importe quel backend :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Outil</th>
+					<th>Ce qu&rsquo;il fait</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>list_servers</code></td>
+					<td>Afficher les MCP backends disponibles</td>
+			</tr>
+			<tr>
+					<td><code>search_tools</code></td>
+					<td>Trouver des outils via recherche sémantique</td>
+			</tr>
+			<tr>
+					<td><code>get_tool_schema</code></td>
+					<td>Obtenir le schéma complet des paramètres</td>
+			</tr>
+			<tr>
+					<td><code>invoke_tool</code></td>
+					<td>Exécuter un outil sur n&rsquo;importe quel backend</td>
+			</tr>
+	</tbody>
+</table>
+
+<h2 class="relative group">Implémentation : Comment ça fonctionne
+    <div id="implémentation--comment-ça-fonctionne" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#impl%c3%a9mentation--comment-%c3%a7a-fonctionne" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">1. Indexer la documentation des outils
+    <div id="1-indexer-la-documentation-des-outils" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-indexer-la-documentation-des-outils" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>D&rsquo;abord, indexer tous les outils de vos serveurs MCP dans la base de données RAG :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Indexer tous les serveurs configurés</span>
+</span></span><span class="line"><span class="cl">nexus-index-mcp --all
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Ou indexer un serveur spécifique</span>
+</span></span><span class="line"><span class="cl">nexus-index-mcp --server github</span></span></code></pre></div></div>
+<p>Cela stocke la description et le schéma de chaque outil pour la recherche sémantique.</p>
+
+<h3 class="relative group">2. Découverte d&rsquo;outils sémantique
+    <div id="2-découverte-doutils-sémantique" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-d%c3%a9couverte-doutils-s%c3%a9mantique" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Quand l&rsquo;IA demande &ldquo;comment créer une issue GitHub ?&rdquo;, elle appelle <code>search_tools</code> :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="c1"># search_tools(&#34;create github issue&#34;)</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># Retourne: github.create_issue - Crée une nouvelle issue</span>
+</span></span><span class="line"><span class="cl"><span class="c1">#          Paramètres: owner, repo, title, body...</span></span></span></code></pre></div></div>
+<p>L&rsquo;IA trouve le bon outil par le sens, pas en connaissant chaque nom d&rsquo;outil à l&rsquo;avance.</p>
+
+<h3 class="relative group">3. Invocation d&rsquo;outils avec gestion d&rsquo;erreurs
+    <div id="3-invocation-doutils-avec-gestion-derreurs" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-invocation-doutils-avec-gestion-derreurs" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="c1"># L&#39;IA invoque à travers la passerelle</span>
+</span></span><span class="line"><span class="cl"><span class="n">invoke_tool</span><span class="p">(</span><span class="s2">&#34;github&#34;</span><span class="p">,</span> <span class="s2">&#34;create_issue&#34;</span><span class="p">,</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="s2">&#34;owner&#34;</span><span class="p">:</span> <span class="s2">&#34;mmornati&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="s2">&#34;repo&#34;</span><span class="p">:</span> <span class="s2">&#34;nexus-dev&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="s2">&#34;title&#34;</span><span class="p">:</span> <span class="s2">&#34;Fix login bug&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="p">})</span></span></span></code></pre></div></div>
+<p>Nexus-Dev gère :</p>
+<ul>
+<li>
+<p>Le pool de connexions et leur réutilisation</p>
+</li>
+<li>
+<p>Les nouvelles tentatives automatiques avec backoff exponentiel</p>
+</li>
+<li>
+<p>Les délais d&rsquo;expiration configurables</p>
+</li>
+<li>
+<p>Les messages d&rsquo;erreur propres</p>
+</li>
+</ul>
+
+<h3 class="relative group">4. Configuration des serveurs
+    <div id="4-configuration-des-serveurs" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-configuration-des-serveurs" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Les serveurs sont configurés dans <code>.nexus/mcp_config.json</code> :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;version&#34;</span><span class="p">:</span> <span class="s2">&#34;1.0&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;servers&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;github&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">      <span class="nt">&#34;transport&#34;</span><span class="p">:</span> <span class="s2">&#34;stdio&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">      <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">      <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;-y&#34;</span><span class="p">,</span> <span class="s2">&#34;@modelcontextprotocol/server-github&#34;</span><span class="p">],</span>
+</span></span><span class="line"><span class="cl">      <span class="nt">&#34;env&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;GITHUB_PERSONAL_ACCESS_TOKEN&#34;</span><span class="p">:</span> <span class="s2">&#34;${GITHUB_TOKEN}&#34;</span>
+</span></span><span class="line"><span class="cl">      <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;postgres&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">      <span class="nt">&#34;transport&#34;</span><span class="p">:</span> <span class="s2">&#34;stdio&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">      <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">      <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;-y&#34;</span><span class="p">,</span> <span class="s2">&#34;@modelcontextprotocol/server-postgres&#34;</span><span class="p">,</span> <span class="s2">&#34;postgresql://...&#34;</span><span class="p">]</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>Deux types de transport supportés :</p>
+<ul>
+<li>
+<p><strong>stdio</strong> : Processus locaux (paquets npm, scripts python)</p>
+</li>
+<li>
+<p><strong>sse</strong> : Serveurs HTTP distants (endpoints MCP hébergés sur cloud)</p>
+</li>
+</ul>
+
+<h2 class="relative group">Configuration rapide
+    <div id="configuration-rapide" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuration-rapide" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Importer depuis votre configuration MCP globale existante</span>
+</span></span><span class="line"><span class="cl">nexus-mcp init --from-global
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Ou ajouter des serveurs manuellement</span>
+</span></span><span class="line"><span class="cl">nexus-mcp add github --command <span class="s2">&#34;npx&#34;</span> --args <span class="s2">&#34;-y&#34;</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --args <span class="s2">&#34;@modelcontextprotocol/server-github&#34;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Indexer toute la documentation des outils</span>
+</span></span><span class="line"><span class="cl">nexus-index-mcp --all</span></span></code></pre></div></div>
+<p>Mettez à jour votre IDE pour utiliser seulement Nexus-Dev :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;mcpServers&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;nexus-dev&#34;</span><span class="p">:</span> <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;nexus-dev&#34;</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>C&rsquo;est tout. Un serveur. 11 outils. Accès à tout.</p>
+
+<h2 class="relative group">Avant vs Après
+    <div id="avant-vs-après" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#avant-vs-apr%c3%a8s" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Avant : Configuration traditionnelle
+    <div id="avant--configuration-traditionnelle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#avant--configuration-traditionnelle" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">IDE Config:
+</span></span><span class="line"><span class="cl">  github:         (15 tools)
+</span></span><span class="line"><span class="cl">  postgres:       (8 tools)
+</span></span><span class="line"><span class="cl">  filesystem:     (10 tools)
+</span></span><span class="line"><span class="cl">  slack:          (12 tools)
+</span></span><span class="line"><span class="cl">  linear:         (8 tools)
+</span></span><span class="line"><span class="cl">  
+</span></span><span class="line"><span class="cl">Total: 53 tools in context
+</span></span><span class="line"><span class="cl">⚠️ Warning: Too many tools</span></span></code></pre></div></div>
+
+<h3 class="relative group">Après : Passerelle
+    <div id="après--passerelle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#apr%c3%a8s--passerelle" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">IDE Config:
+</span></span><span class="line"><span class="cl">  nexus-dev:      (11 tools)
+</span></span><span class="line"><span class="cl">  
+</span></span><span class="line"><span class="cl">✅ All 53+ tools accessible via gateway
+</span></span><span class="line"><span class="cl">✅ Minimal context usage
+</span></span><span class="line"><span class="cl">✅ No performance degradation</span></span></code></pre></div></div>
+
+<h2 class="relative group">Exemple concret
+    <div id="exemple-concret" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#exemple-concret" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Vous: &#34;Créer une issue GitHub pour le bug de login&#34;
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">IA: Laissez-moi trouver le bon outil...
+</span></span><span class="line"><span class="cl">    [search_tools(&#34;create github issue&#34;)]
+</span></span><span class="line"><span class="cl">    
+</span></span><span class="line"><span class="cl">    Trouvé: github.create_issue
+</span></span><span class="line"><span class="cl">    
+</span></span><span class="line"><span class="cl">    [invoke_tool(&#34;github&#34;, &#34;create_issue&#34;, {
+</span></span><span class="line"><span class="cl">        &#34;owner&#34;: &#34;mmornati&#34;,
+</span></span><span class="line"><span class="cl">        &#34;repo&#34;: &#34;nexus-dev&#34;,
+</span></span><span class="line"><span class="cl">        &#34;title&#34;: &#34;Fix login redirect loop&#34;,
+</span></span><span class="line"><span class="cl">        &#34;labels&#34;: [&#34;bug&#34;]
+</span></span><span class="line"><span class="cl">    })]
+</span></span><span class="line"><span class="cl">    
+</span></span><span class="line"><span class="cl">    ✅ Issue #42 créée</span></span></code></pre></div></div>
+<p>Le tout à travers les 11 outils de Nexus-Dev.</p>
+
+<h2 class="relative group">Résumé des bénéfices
+    <div id="résumé-des-bénéfices" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#r%c3%a9sum%c3%a9-des-b%c3%a9n%c3%a9fices" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Traditionnel</th>
+					<th>Passerelle</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>50+ outils dans le contexte</td>
+					<td>11 outils dans le contexte</td>
+			</tr>
+			<tr>
+					<td>Configurer chaque serveur dans l&rsquo;IDE</td>
+					<td>Configurer seulement Nexus-Dev</td>
+			</tr>
+			<tr>
+					<td>Redémarrage de l&rsquo;IDE pour ajouter des serveurs</td>
+					<td><code>nexus-mcp add</code> dynamiquement</td>
+			</tr>
+			<tr>
+					<td>L&rsquo;IA doit connaître les noms exacts des outils</td>
+					<td>La recherche sémantique trouve les outils</td>
+			</tr>
+	</tbody>
+</table>
+
+<h2 class="relative group">Conclusion
+    <div id="conclusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#conclusion" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;écosystème MCP croît rapidement, et l&rsquo;explosion d&rsquo;outils est un vrai problème. En utilisant Nexus-Dev comme passerelle :</p>
+<ul>
+<li>
+<p>Votre agent IA ne voit que 11 outils</p>
+</li>
+<li>
+<p>Il peut accéder à 50+ outils via recherche sémantique</p>
+</li>
+<li>
+<p>L&rsquo;utilisation du contexte reste minimale</p>
+</li>
+<li>
+<p>La configuration reste simple</p>
+</li>
+</ul>
+<p>Combiné avec les capacités RAG du <a href="https://blog.mornati.net/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants"  target="_blank" rel="noreferrer">précédent article</a>, Nexus-Dev devient une solution complète pour rendre votre agent de codage IA plus intelligent et plus efficace.</p>
+<hr>
+<p><strong>Nexus-Dev est open source :</strong> <a href="https://github.com/mmornati/nexus-dev"  target="_blank" rel="noreferrer"><strong>github.com/mmornati/nexus-dev</strong></a></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents/cover.jpg"/></item></channel></rss>
