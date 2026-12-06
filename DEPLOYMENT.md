@@ -162,8 +162,7 @@ snippet is rendered again as soon as a GitHub Actions build runs.
 GitHub-side setup (one-time):
 
 - **Secrets:** `FIREBASE_*`, `CLOUDINARY_*`, `OPENOBSERVE_RUM_*`
-  (RUM token, RUM app id, RUM site; optional: organization / service / env /
-  version) — plus the Firebase values needed by the comments widget.
+  (RUM token, RUM app id, RUM site; optional: organization / service / env) — plus the Firebase values needed by the comments widget.
 - **OpenObserve RUM:** the scheduled publication builds run in the CircleCI
   `deploy` job, which receives the `OPENOBSERVE_RUM_*` values as CircleCI
   **project environment variables** and exports them into the build shell via
@@ -176,7 +175,7 @@ CircleCI project setup (one-time):
   `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`,
   `OPENOBSERVE_RUM_TOKEN`, `OPENOBSERVE_RUM_APP_ID`, `OPENOBSERVE_RUM_SITE`
   (+ optional `OPENOBSERVE_RUM_ORGANIZATION` / `OPENOBSERVE_RUM_SERVICE` /
-  `OPENOBSERVE_RUM_ENV` / `OPENOBSERVE_RUM_VERSION`).
+  `OPENOBSERVE_RUM_ENV`).
 - **SSH key:** a GitHub deploy key with write access (`circleci-deploy`); its
   private half goes in Project Settings → SSH Keys → Additional SSH Keys, host
   `github.com`. The fingerprint is pinned in `.circleci/config.yml`; replace it

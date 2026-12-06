@@ -108,10 +108,13 @@ Main config lives in `config/_default/hugo.toml`. Per-language settings in
 
 ### OpenObserve RUM (Real User Monitoring)
 
-The site loads the OpenObserve browser RUM SDK from the official CDN
-(`https://browsersdk.openobserve.ai/<version>/openobserve-rum.js`) through the
-`layouts/partials/extend-head.html` override, so no bundler/npm step is needed
-(static Hugo site).
+The site loads the OpenObserve browser RUM SDK from the author's own OpenObserve
+(ozone), through `rum.mornati.net`
+(`https://rum.mornati.net/rum/sdk/0.4.3/openobserve-rum.js`), never from
+`browsersdk.openobserve.ai`, in the `layouts/partials/extend-head.html` override,
+so no bundler/npm step is needed (static Hugo site). The URL and its subresource
+integrity digest are pinned in `config/_default/params.toml`
+(`[openobserveRum] sdk`, `integrity`): the browser refuses any other file.
 
 The snippet is rendered only when the following build-time env vars are set
 (see `.env.example`):
@@ -123,9 +126,8 @@ The snippet is rendered only when the following build-time env vars are set
   (e.g. `openobserve.mornati.net`)
 
 Optional: `OPENOBSERVE_RUM_ORGANIZATION`, `OPENOBSERVE_RUM_SERVICE`,
-`OPENOBSERVE_RUM_ENV`, `OPENOBSERVE_RUM_VERSION` (optional; defaults to the
-latest published `@openobserve/browser-rum` version, resolved from the npm
-registry at build time).
+`OPENOBSERVE_RUM_ENV`. The SDK version follows the OpenObserve server (no npm
+lookup at build time).
 
 In CI these are provided as repository secrets and wired into the
 `Build site` steps of `ci.yml` and `deploy.yml`. The scheduled publication builds
