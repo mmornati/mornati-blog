@@ -1,0 +1,45 @@
+RECIPE: automatic load shedding under the meter's subscribed power (Home Assistant)
+Source: https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/
+
+You are going to help me build this automation in MY Home Assistant. Don't copy someone else's code: start from my meter and my devices.
+
+BEFORE WRITING ANYTHING
+1. Find my meter readings: total apparent power (VA) and, if available, power and current per phase. Tell me how often each one really updates (look at the history, not the documentation).
+2. Find my subscribed power (kVA) and whether my supply is single-phase or three-phase.
+3. List the big loads that I can switch from Home Assistant (water heaters, wallbox, heaters...): the switch that controls each one, its power meter, its usual power, and the phase it is on (deduce it from the history: which phase rises when the load starts).
+4. List the automations that already turn these loads on or off (off-peak schedules, solar surplus, "tank is hot" detectors...).
+5. Read at least one week of history: maximum total, maximum per phase, and whether a phase ever went beyond (subscribed power / 3) without the meter cutting.
+6. Ask me the useful questions, then wait for my answers: the order of the loads, what must NEVER be cut, the threshold, how I want to be notified.
+If you don't have access to my Home Assistant, ask me for this information instead of assuming it.
+
+WHAT I WANT
+A. A threshold below the subscribed power (start at 1.5 kVA below), adjustable from a helper.
+B. Overload = the total above the threshold. Optional: a per-phase current limit, disabled by default.
+C. Two readings, never one: the first reading above stores its own timestamp (last_reported of the sensor, not now()). A load is cut only on a later reading, at least 30 s newer, that is still above.
+D. One load per step, in a fixed order (thermal storage first, the car last), at least 90 s between two cuts. A load is a candidate only if it draws power now (meter > 300 W and switch in the running position). If only one phase is over, only the loads on that phase are candidates.
+E. Restore in reverse order (last cut, first back), one at a time, when the total has stayed under (threshold - that load's power - 1 kVA) for 10 minutes in a row. The reading must be less than 3 minutes old.
+F. A water heater comes back on only if the cycle that had it on would still run it now (off-peak still on, solar heating still on). Otherwise it stays off and its heating is marked incomplete for the existing catch-up.
+G. One notification while shedding is active, updated in place, removed when everything is back. If nothing is left to cut and it is still over: one alert with the reading and the big loads, at most every 30 minutes.
+H. A logbook line for every cut and every restore: load, power, reading, threshold, reason.
+
+GUARDRAILS (non-negotiable)
+- Meter reading unavailable or not a number: cut nothing, restore nothing. Loads already cut stay cut.
+- The state ("cut by the shedder", the start of the quiet stretch) lives in helpers that survive a restart. After a restart, nothing comes back early and nothing is forgotten. An overload mark older than 3 minutes at start is dropped.
+- Never fight: if a person or another automation turns a cut load back on, clear its flag and leave it alone for an hour.
+- Check every existing automation of these loads: a cut load must not be taken for a load that finished (a water heater drawing < 50 W because it was cut is NOT a hot tank).
+- A pause switch: while on, nothing new is cut; what is already cut comes back by the normal rule, never all at once.
+- Never cut: the heat pump, a washing machine or a dryer in the middle of a cycle, a load without a verified switch.
+
+TEST CASES (real facts, November 2026, three-phase 18 kVA)
+1. One reading at 16.8 kVA, the next one at 15.9 kVA -> nothing is cut.
+2. 17.1 kVA on two readings 60 s apart, both water heaters running -> the first water heater of the list is cut, and only that one.
+3. Still above 90 s later -> the second water heater is cut. Still above after that -> the wallbox is paused.
+4. Total at 12.4 kVA for 10 minutes, last cut = a 2.9 kW water heater, threshold 16.5 -> it comes back (12.4 < 16.5 - 2.9 - 1 = 12.6). The other one waits for 10 more minutes.
+5. Home Assistant restarts 4 minutes into those 10 minutes -> nothing comes back early, and the countdown is not lost.
+6. A water heater cut at 23:00 during off-peak hours, off-peak ends at 06:30 before the restore -> it stays off, marked incomplete.
+7. Someone switches a cut water heater back on by hand -> the shedder lets go for an hour and cuts the next load if still over.
+8. The meter goes unavailable while two loads are cut -> nothing changes until it is back.
+9. One phase between 7.4 and 8.9 kVA for 85 minutes, total under the subscribed power, no cut by the meter -> nothing to do (in my data, the meter cuts on the total). Check this in YOUR history before relying on it.
+
+METHOD
+First give me a short plan and your questions. Then write the automation with my entities and explain each threshold. Start with a dry run: the same rules, but only logbook lines ("would cut X"), for a week. Then show me how to test it with fake readings (timestamps in the past to skip the waits, and a real restart in the middle) before letting it switch anything.
