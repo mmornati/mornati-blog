@@ -22,6 +22,8 @@ showHero: true
 keyfigure: '3 charges, coupées une à une, rallumées dans l’ordre inverse'
 description: "Deux cumulus, une pompe à chaleur, une borne de recharge, un sèche-linge : un soir d'hiver, une maison peut s'approcher de sa puissance souscrite, et le Linky coupe tout quand elle la dépasse. J'ai demandé à Home Assistant de couper avant, et de couper petit : une charge à la fois, dans un ordre fixe, puis de les rallumer une par une. Ce que j'ai mesuré, les règles, les pièges (redémarrages, autres automatisations, compteur muet), et une recette à donner à votre assistant IA pour faire la même chose chez vous."
 summary: "Un délestage automatique dans Home Assistant, construit sur les relevés du Linky lui-même : un seuil sous les 18 kVA de l'abonnement, deux relevés de suite avant d'agir, une charge par étape (les cumulus d'abord, la borne en dernier), et une remise en marche dans l'ordre inverse après dix minutes calmes. Pourquoi c'est le total qui compte plus que chaque phase dans mes données, ce qui n'est jamais coupé et pourquoi, comment ça survit à vingt redémarrages par semaine, et la recette pour votre assistant."
+projects:
+- home-energy
 ---
 
 Ma maison a un Linky triphasé et un abonnement de 18 kVA. Sur le papier, c'est beaucoup. En pratique, un soir d'hiver, la pompe à chaleur tourne, les deux cumulus démarrent leur chauffe en heures creuses, une voiture charge au garage et quelqu'un lance le sèche-linge. **Le Linky ne prévient pas : quand la maison tire plus que l'abonnement, il peut ouvrir son organe de coupure, et toute la maison s'éteint.** Congélateur, réseau, pompe à chaleur.

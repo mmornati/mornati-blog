@@ -22,6 +22,8 @@ showHero: true
 keyfigure: '3 loads, cut one at a time, back last-first'
 description: "Two water heaters, a heat pump, a wallbox, a dryer: on a winter evening, a house can get close to its subscribed power, and the Linky meter cuts everything when it goes over. I asked Home Assistant to cut first, and to cut small: one load at a time, in a fixed order, and to bring them back one by one. What I measured, the rules, the traps (restarts, other automations, a dead meter), and a recipe to give your AI assistant so you can do the same at home."
 summary: "Automatic load shedding in Home Assistant, built on the Linky's own readings: a threshold below the 18 kVA contract, two readings in a row before acting, one load per step (the water heaters first, the wallbox last), and a restore in reverse order after ten quiet minutes. Why the total counts more than each phase in my data, what is never cut and why, how it survives twenty restarts a week, and the recipe for your assistant."
+projects:
+- home-energy
 ---
 
 My house has a three-phase Linky meter and an 18 kVA contract. On paper, that is a lot. In practice, on a winter evening, the heat pump runs, the two electric water heaters start their off-peak heating, a car charges in the garage and someone launches the dryer. **The Linky does not warn: when the house draws more than the contract allows, it can open its internal breaker, and the whole house goes dark.** Freezer, network, heat pump.

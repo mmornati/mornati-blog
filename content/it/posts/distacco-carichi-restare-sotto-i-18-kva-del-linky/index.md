@@ -22,6 +22,8 @@ showHero: true
 keyfigure: '3 carichi, staccati uno alla volta, riaccesi in ordine inverso'
 description: "Due boiler elettrici, una pompa di calore, una wallbox, un'asciugatrice: in una sera d'inverno una casa può avvicinarsi alla potenza contrattuale, e il contatore Linky stacca tutto quando la supera. Ho chiesto a Home Assistant di staccare prima, e di staccare poco: un carico alla volta, in un ordine fisso, e di riaccenderli uno per uno. Cosa ho misurato, le regole, le trappole (riavvii, altre automazioni, contatore muto) e una ricetta da dare al vostro assistente IA per fare la stessa cosa a casa vostra."
 summary: "Un distacco automatico dei carichi in Home Assistant, costruito sulle letture del Linky stesso: una soglia sotto i 18 kVA del contratto, due letture di fila prima di agire, un carico per passo (prima i boiler, la wallbox per ultima) e una riaccensione in ordine inverso dopo dieci minuti tranquilli. Perché nei miei dati conta il totale più della singola fase, cosa non viene mai staccato e perché, come sopravvive a venti riavvii a settimana, e la ricetta per il vostro assistente."
+projects:
+- home-energy
 ---
 
 Casa mia ha un contatore Linky trifase e un contratto da 18 kVA. Sulla carta è tanto. In pratica, in una sera d'inverno, la pompa di calore gira, i due boiler elettrici partono con il riscaldamento in fascia ridotta, una macchina carica in garage e qualcuno accende l'asciugatrice. **Il Linky non avvisa: quando la casa assorbe più di quanto prevede il contratto, può aprire il suo organo di interruzione, e tutta la casa si spegne.** Congelatore, rete, pompa di calore.
