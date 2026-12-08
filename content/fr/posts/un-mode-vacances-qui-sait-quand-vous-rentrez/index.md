@@ -20,7 +20,7 @@ cover: cover.jpg
 showHero: true
 keyfigure: 'Plancher : 0,1 °C par heure. Chambres : jusqu’à 1,8 °C.'
 description: "Mon ancien mode vacances baissait les chambres au départ et remettait tout à notre arrivée, et ne touchait jamais au plancher chauffant, trop lent pour être relancé. Le nouveau lit un retour prévu dans un agenda, calcule quand chaque système doit repartir, et a le plancher, les chambres et l'eau chaude prêts à l'arrivée. Les règles, les pièges (un retour anticipé, un séjour prolongé, un agenda oublié), et une recette à donner à votre assistant IA."
-summary: "Départ et retour viennent d'un événement d'un agenda dédié (modifiable depuis le téléphone pendant le séjour). Trois systèmes, trois avances : le plancher a une avance calculée, (consigne habituelle − température actuelle) / 0,1 °C/h + 6 h, entre 24 et 72 h ; les chambres repartent 6 heures avant ; les ballons utilisent la dernière nuit d'heures creuses qui finit avant le retour. Un séjour de moins de 72 heures ne baisse pas le plancher du tout. Retour anticipé, séjour prolongé, changements à la main respectés, agenda oublié. 121 vérifications, puis un rejeu sur un an de vraies absences retrouvées grâce au compteur d'eau."
+summary: "Départ et retour viennent d'un événement d'un agenda dédié (modifiable depuis le téléphone pendant le séjour). Trois systèmes, trois avances : le plancher a une avance calculée, (consigne habituelle − température actuelle) / 0,1 °C/h + 6 h, entre 24 et 72 h ; les chambres repartent 6 heures avant ; les ballons utilisent la dernière nuit d'heures creuses qui finit avant le retour. Un séjour de moins de 72 heures ne baisse pas le plancher du tout. Retour anticipé, séjour prolongé, changements à la main respectés, agenda oublié. 155 vérifications, puis un rejeu sur un an de vraies absences, d'après le flag vacances et le compteur d'eau."
 ---
 
 Il y a quatre ans, j'ai écrit un [petit script de simulation de présence](/home-assistant-simple-presence-simulation-script/), et quelques jours plus tard une façon de [piloter des automatisations depuis un agenda Google](/home-assistant-control-automation-with-google-calendar/). La maison avait un mode vacances : au départ, les chambres passaient en éco, les ballons s'arrêtaient, les lumières faisaient semblant. Au retour, tout redevenait normal. Et le rez-de-chaussée n'était jamais baissé du tout.
@@ -77,22 +77,25 @@ Et **un séjour de moins de 72 heures ne baisse pas le plancher du tout** : il n
 
 ## Rejoué sur un an d'absences
 
-Pour vérifier les règles, je les ai rejouées sur les vraies absences des douze derniers mois. Les retrouver a été le premier problème : le flag vacances que j'activais parfois à la main n'est gardé que dix jours par Home Assistant, et son historique long vit dans mon VictoriaMetrics, hors de portée pour cet exercice. Le compteur d'eau, lui, ne l'était pas. **Une maison où personne n'utilise un seul litre de toute une journée est une maison vide**, et les statistiques long terme du compteur remontent à septembre 2025. Le départ est le dernier litre avant le trou, le retour le premier litre après, à l'heure près.
+Pour vérifier les règles, je les ai rejouées sur les vraies absences des douze derniers mois. Deux sources disent quand la maison était vide. Le flag vacances que j'activais à la main, gardé dans mon VictoriaMetrics : c'est ce que la maison *croyait*. Et le compteur d'eau : **une maison où personne n'utilise un seul litre pendant des heures est une maison vide**, donc le dernier litre avant le trou est le départ et le premier après est le retour, à l'heure près. C'est ce qui s'est vraiment passé.
 
-Six absences en sont sorties, plus deux cas simulés pour les séjours de deux à trois jours que le plancher rend intéressants. Chauffage supposé en marche jusqu'en avril, arrêté en août :
+Chauffage supposé en marche jusqu'en avril, arrêté à partir de mai. Les deux dernières lignes sont simulées, pour les séjours de deux et trois jours que le plancher rend intéressants :
 
-| Absence | Partis (d'après le compteur d'eau) | Durée | Plancher | Chambres | Ballons |
-|---|---|---|---|---|---|
-| Noël 2025 | ven. 19 déc. 20 h → ven. 26 déc. 13 h | 161 h | baissé ; trouvé à 17 °C, avance 36 h, relancé le jeu. 25 déc. à 1 h | ven. 26, 7 h | nuit du 25 au 26 |
-| Février 2026 | lun. 23 févr. 16 h → sam. 28 févr. 11 h | 115 h | baissé ; avance 26 h, relancé le ven. 27 à 9 h | sam. 28, 5 h | nuit du 27 au 28 |
-| Week-end d'avril | ven. 17 avr. 12 h → lun. 20 avr. 11 h | 71 h | **pas baissé** : une heure sous les 72 h | lun. 20, 5 h | nuit du 19 au 20 |
-| Avril, 3 jours | mar. 21 avr. 16 h → sam. 25 avr. 9 h | 89 h | baissé ; avance 26 h, relancé le ven. 24 à 7 h | sam. 25, 3 h | nuit du 24 au 25 |
-| Août, 2 semaines | sam. 1er août 10 h → ven. 14 août 21 h | 323 h | pas de chauffage : intact | pas de chauffage | nuit du 13 au 14 |
-| Août, 4 jours | dim. 23 août 8 h → ven. 28 août 18 h | 130 h | pas de chauffage : intact | pas de chauffage | nuit du 27 au 28 |
-| *Simulé : un week-end* | *ven. 18 h → dim. 18 h* | *48 h* | *pas baissé* | *dim., 12 h* | *nuit du sam. au dim.* |
-| *Simulé : 3 jours* | *ven. 18 h → lun. 18 h* | *72 h* | *baissé ; refroidit à peine, avance 24 h (le minimum), relancé le dim. à 18 h* | *lun., 12 h* | *nuit du dim. au lun.* |
+| Absence | Flag mis à la main | Partis, d'après le compteur d'eau | Durée | Plancher | Chambres | Ballons |
+|---|---|---|---|---|---|---|
+| Noël 2025 | ven. 19 déc. 18 h 46 → ven. 26 déc. 7 h 58 | ven. 19 déc. 20 h → ven. 26 déc. 13 h | 161 h | baissé ; trouvé à 17 °C, avance 36 h, relancé le jeu. 25 déc. à 1 h | ven. 26, 7 h | nuit du 25 au 26 |
+| Février 2026 | lun. 23 févr. 21 h → sam. 28 févr. 8 h 11 | lun. 23 févr. 16 h → sam. 28 févr. 11 h | 115 h | baissé ; avance 26 h, relancé le ven. 27 à 9 h | sam. 28, 5 h | nuit du 27 au 28 |
+| Week-end d'avril | ven. 17 avr. 5 h 13 → *resté allumé* | ven. 17 avr. 12 h → lun. 20 avr. 11 h | 71 h | **pas baissé** : une heure sous les 72 h | lun. 20, 5 h | nuit du 19 au 20 |
+| Avril, 3 jours | *toujours allumé* → ven. 24 avr. 0 h 30 | mar. 21 avr. 16 h → sam. 25 avr. 9 h | 89 h | baissé ; avance 26 h, relancé le ven. 24 à 7 h | sam. 25, 3 h | nuit du 24 au 25 |
+| Mai | jeu. 14 mai 9 h 23 → sam. 16 mai 18 h 31 | 15 et 16 mai sans un litre | 57 h | pas de chauffage : intact | pas de chauffage | nuit du 15 au 16 |
+| Juillet | sam. 11 juil. 12 h 53 → mar. 14 juil. 10 h 29 | 12 et 13 juil. sans un litre | 70 h | pas de chauffage : intact | pas de chauffage | nuit du 13 au 14 |
+| Juillet, week-end | ven. 24 juil. 13 h 18 → dim. 26 juil. 12 h 13 | 25 juil. sans un litre | 47 h | pas de chauffage : intact | pas de chauffage | nuit du 25 au 26 |
+| Août, 2 semaines | sam. 1er août 9 h 44 → jeu. 13 août 19 h 04 | sam. 1er août 10 h → ven. 14 août 21 h | 323 h | pas de chauffage : intact | pas de chauffage | nuit du 13 au 14 |
+| Août, 4 jours | dim. 23 août 7 h 39 → jeu. 27 août 11 h 01 | dim. 23 août 8 h → ven. 28 août 18 h | 130 h | pas de chauffage : intact | pas de chauffage | nuit du 27 au 28 |
+| *Simulé : un week-end* | | *ven. 18 h → dim. 18 h* | *48 h* | *pas baissé* | *dim., 12 h* | *nuit du sam. au dim.* |
+| *Simulé : 3 jours* | | *ven. 18 h → lun. 18 h* | *72 h* | *baissé ; refroidit à peine, avance 24 h (le minimum), relancé le dim. à 18 h* | *lun., 12 h* | *nuit du dim. au lun.* |
 
-Trois choses dans ce tableau méritent une phrase.
+**Le flag et le compteur sont rarement d'accord, et c'est tout l'argument de cet article.** En février, le flag a été allumé cinq heures après notre départ, depuis la route. En août, il a été éteint la veille de notre arrivée, et le 27 août plus d'un jour trop tôt. En avril, un seul flag a couvert toute une semaine, alors que le compteur montre quelqu'un à la maison les 20 et 21 avril entre deux séjours. Un flag mis à la main relance tout au moment où on le touche, rarement au bon. Un retour écrit dans un agenda, et un retour anticipé détecté par la maison, corrigent exactement ces trois erreurs.
 
 **Noël est le seul avec un plancher mesuré.** Il était à 17 °C, donc l'avance vaut (20 − 17) / 0,1 + 6 = 36 heures. L'historique de ce séjour montre que le plancher a mis environ 30 heures pour remonter de 17 à 19,8 °C : relancé 36 heures avant, il aurait été à 20 °C quelques heures avant qu'on ouvre la porte. C'est la marge qui fait son travail.
 
@@ -100,7 +103,7 @@ Trois choses dans ce tableau méritent une phrase.
 
 **Les trois jours simulés montrent l'autre côté.** À 72 heures, le plancher est baissé, mais il refroidit si lentement qu'il est encore près de 19 °C au moment du calcul : le minimum de 24 heures s'applique, et la maison économise environ deux jours de chauffage au sol. C'est quelque part entre deux et trois jours que baisser un plancher commence à valoir le coup. Le vôtre mettra cette ligne ailleurs : mesurez-le.
 
-Le même rejeu de 121 vérifications couvre les cas que cette année n'a pas fournis : un retour déplacé depuis le téléphone, un retour anticipé, une consigne changée à la main, un redémarrage au milieu d'une relance, et un agenda oublié.
+Les cas simulés, Noël, et un séjour de 72 heures avec la sonde de température en panne (l'avance maximale de 72 heures mange alors tout le séjour, et le plancher n'est pas touché) ont rejoint le rejeu du package, qui compte maintenant 155 vérifications. Il couvre aussi ce que cette année n'a pas fourni : un retour déplacé depuis le téléphone, une consigne changée à la main, un redémarrage au milieu d'une relance, et un agenda oublié.
 
 ## La recette pour votre assistant
 
@@ -112,4 +115,4 @@ Deux conseils. Mesurez d'abord votre système le plus lent : sa vitesse de remon
 
 ## Comment c'est fait
 
-Le package a été écrit dans une session Claude Code sur le dépôt de ma configuration Home Assistant, qui a utilisé l'historique du plancher d'un séjour de l'hiver dernier pour obtenir les 0,1 °C par heure, puis a écrit la gestion de l'agenda, les trois avances, les pièges et le rejeu de 121 vérifications. Il est arrivé à la maison par le [circuit Git de l'article d'hier](/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/). Ma part a été de répondre à ses questions sur notre façon de voyager. Et de garder nos prochaines dates de voyage loin de ce blog : les passées ne risquent rien.
+Le package a été écrit dans une session Claude Code sur le dépôt de ma configuration Home Assistant, qui a utilisé l'historique du plancher d'un séjour de l'hiver dernier pour obtenir les 0,1 °C par heure, puis a écrit la gestion de l'agenda, les trois avances, les pièges et le rejeu de 155 vérifications. Il est arrivé à la maison par le [circuit Git de l'article d'hier](/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/). Ma part a été de répondre à ses questions sur notre façon de voyager. Et de garder nos prochaines dates de voyage loin de ce blog : les passées ne risquent rien.
