@@ -19,15 +19,15 @@ translationKey: cellar-dehumidifier
 cover: cover.jpg
 showHero: true
 keyfigure: '−4 points every night, back by the afternoon'
-description: "My cellar sits around 90 % relative humidity all year. A small dehumidifier on a smart plug was supposed to run on the solar surplus, and in winter there is no surplus, so it never ran. I gave it a second life in the off-peak night, with guardrails for a full tank and a missed restart. A week later the data is clear: it takes four points off every night, and the cellar takes them back by the afternoon. Why I'm still publishing it, and a recipe for your AI assistant."
-summary: "Two triggers for one dehumidifier: a solar surplus flag with hysteresis (export 300 W for 5 minutes to turn on, import 300 W for 10 minutes to turn off), and a night cycle in the off-peak slot, up to four hours, when the cellar is above 85 %. Stops on the end of off-peak, the maximum time, the target reached, or a plug that draws nothing (tank full). A week of hourly data: 92 % to 88 % every night, back to 91.5 % by the afternoon, for about 0.7 kWh a night. What it tells me about the cellar."
+description: "My cellar sits around 90 % relative humidity all year. A small dehumidifier on a smart plug was supposed to run on the solar surplus, and in winter there is almost no surplus, so it almost never ran. I gave it a second life in the off-peak night, with guardrails for a unit that stops by itself and a missed restart. A week later the data is clear: it takes four points off every night, and the cellar takes them back by the afternoon. Why I'm still publishing it, and a recipe for your AI assistant."
+summary: "Two triggers for one dehumidifier: a solar surplus flag with hysteresis (export 300 W for 5 minutes to turn on, import 300 W for 10 minutes to turn off), and a night cycle in the off-peak slot, up to four hours, when the cellar is above 85 %. Stops on the end of off-peak, the maximum time, the target reached, or a plug that draws nothing (the unit stopped by itself). A week of hourly data: 92 % to 88 % every night, back to 91.5 % by the afternoon, for about 0.7 kWh a night. What it tells me about the cellar."
 projects:
 - home-energy
 ---
 
 My cellar is 50 to 60 m², half underground, with an opening onto the crawl space that runs under the whole house and a few small windows onto light wells that collect the rain. It sits around **90 % relative humidity, all year**, and the tools stored there rust.
 
-There is a small dehumidifier down there, on a Zigbee smart plug. It draws about 217 W when it runs.
+There is a small dehumidifier down there, on a Zigbee smart plug. It draws about 217 W when it runs, and it has no tank to empty: its water goes straight to a drain.
 
 ## The automation that (almost) never ran
 
@@ -54,27 +54,27 @@ Winter needed a second trigger. Electricity is cheaper in the off-peak night slo
 *   **Start** at the beginning of the night off-peak slot, if the cellar is above **85 %** (adjustable) and the plug is off. If it is already on (someone, or the solar automation, runs it), it is not ours and we leave it alone.
 *   **Stop** at the first of: the end of the slot, the meter leaving off-peak, **four hours** (adjustable), the cellar reaching 80 % (5 points under the start), or **a plug that draws less than 10 W for 10 minutes** while on.
 
-That last one is the full tank. The dehumidifier stops by itself when its tank is full, and the plug sees it: switched on, drawing nothing. It sends one alert, and no new attempt that night.
+That last one is a safety net. Many dehumidifiers stop by themselves when their tank is full, and the plug sees it: switched on, drawing nothing. Mine drains continuously, so a full tank cannot happen, but the check stays, because a full tank is not the only way to stop: a fault, its own switch, or a power cut it does not restart from all look the same from the plug. One alert, and no new attempt that night: a dehumidifier that "runs" for four hours at 2 W is worse than one that is known to be off.
 
 Two guardrails came from thinking about restarts (Home Assistant restarts about twenty times a week here):
 
 *   only the night cycle switches off what it switched on, tracked by a flag that survives restarts;
 *   every 15 minutes and at start, a safety net checks the flag against the end of the slot and the maximum duration, computed from the start time. A missed trigger during a restart cannot leave the dehumidifier running all day.
 
-The package is replayed in the production Home Assistant image with a fake plug and fake sensors: **48 checks**, including the full tank, a restart in the middle of the cycle, the solar automation switching the plug during our cycle, and a humidity sensor that goes missing.
+The package is replayed in the production Home Assistant image with a fake plug and fake sensors: **48 checks**, including a unit that stops drawing power, a restart in the middle of the cycle, the solar automation switching the plug during our cycle, and a humidity sensor that goes missing.
 
 {{< dav file="cellar-dehumidifier-flow" caption="Two triggers, one plug, and four ways to stop. The animation plays on its own; open the player to go one step at a time." >}}
 
 ## One week of data
 
-The night cycle started on the night of 29 to 30 November. Since then it has run **every night, from 01:24 to 05:24**: four hours, the maximum. It never reached its 80 % target, and the tank never filled up.
+The night cycle started on the night of 29 to 30 November. Since then it has run **every night, from 01:24 to 05:24**: four hours, the maximum. It never reached its 80 % target, and it never stopped on its own.
 
 Here are two typical days, hour by hour:
 
 {{< chart >}}
 type: 'line',
 data: {
-  labels: ["4 00h", "4 01h", "4 02h", "4 03h", "4 04h", "4 05h", "4 06h", "4 07h", "4 08h", "4 09h", "4 10h", "4 11h", "4 12h", "4 13h", "4 14h", "4 15h", "4 16h", "4 17h", "4 18h", "4 19h", "4 20h", "4 21h", "4 22h", "4 23h", "5 00h", "5 01h", "5 02h", "5 03h", "5 04h", "5 05h", "5 06h", "5 07h", "5 08h", "5 09h", "5 10h", "5 11h", "5 12h", "5 13h", "5 14h", "5 15h", "5 16h", "5 17h", "5 18h", "5 19h", "5 20h", "5 21h", "5 22h", "5 23h"],
+  labels: ["4 Dec 00h", "4 Dec 01h", "4 Dec 02h", "4 Dec 03h", "4 Dec 04h", "4 Dec 05h", "4 Dec 06h", "4 Dec 07h", "4 Dec 08h", "4 Dec 09h", "4 Dec 10h", "4 Dec 11h", "4 Dec 12h", "4 Dec 13h", "4 Dec 14h", "4 Dec 15h", "4 Dec 16h", "4 Dec 17h", "4 Dec 18h", "4 Dec 19h", "4 Dec 20h", "4 Dec 21h", "4 Dec 22h", "4 Dec 23h", "5 Dec 00h", "5 Dec 01h", "5 Dec 02h", "5 Dec 03h", "5 Dec 04h", "5 Dec 05h", "5 Dec 06h", "5 Dec 07h", "5 Dec 08h", "5 Dec 09h", "5 Dec 10h", "5 Dec 11h", "5 Dec 12h", "5 Dec 13h", "5 Dec 14h", "5 Dec 15h", "5 Dec 16h", "5 Dec 17h", "5 Dec 18h", "5 Dec 19h", "5 Dec 20h", "5 Dec 21h", "5 Dec 22h", "5 Dec 23h"],
   datasets: [
     { label: "Cellar humidity (%)", data: [92.2, 91.9, 90.0, 89.1, 88.4, 88.0, 89.4, 90.1, 90.5, 90.9, 90.9, 89.4, 90.4, 90.3, 90.8, 91.3, 91.5, 91.7, 91.8, 91.8, 91.9, 91.9, 91.9, 92.0, 92.0, 91.7, 89.9, 88.9, 88.1, 87.8, 89.0, 89.8, 90.2, 90.5, 90.8, 91.0, 91.2, 91.3, 91.5, 91.5, 91.5, 91.5, 91.5, 91.5, 91.5, 91.6, 91.7, 91.7], borderColor: '#2b46d6', backgroundColor: '#2b46d6', pointRadius: 0, borderWidth: 2, tension: 0.3 },
     { label: "Night cycle running", data: [null, 86, 86, 86, 86, 86, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 86, 86, 86, 86, 86, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], borderColor: '#e4002b', backgroundColor: '#e4002b', pointRadius: 0, borderWidth: 6 }
@@ -95,9 +95,9 @@ The shape is the same every day:
 | Mid-afternoon | back to 91.5 % |
 | Energy | about 0.7 kWh a night, roughly €0.11 at the off-peak price |
 
-**The dehumidifier wins every night. The cellar wins every day.** In eight hours, the four points are gone.
+**The dehumidifier wins every night. The cellar wins every day.** Eight hours after the cycle, the four points are back.
 
-The weekly average moved a little (91.2 % the week before, 90.0 % the first week with the cycle, 88.4 % on the last day), but the weather changed too, and the previous weeks went up and down by two points on their own. I would not call that a result.
+The weekly average moved a little (91.2 % the week before, 90.0 % the first week with the cycle, 88.4 % on 7 December), but the weather changed too, and the previous weeks went up and down by two points on their own. I would not call that a result.
 
 ## What the data says about the cellar
 

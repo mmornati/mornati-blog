@@ -19,15 +19,15 @@ translationKey: cellar-dehumidifier
 cover: cover.jpg
 showHero: true
 keyfigure: '−4 punti ogni notte, tornati nel pomeriggio'
-description: "La mia cantina sta intorno al 90 % di umidità relativa tutto l'anno. Un piccolo deumidificatore su una presa smart doveva funzionare con il surplus solare, e d'inverno il surplus quasi non c'è, quindi non partiva quasi mai. Gli ho dato una seconda vita di notte in fascia ridotta, con protezioni per il serbatoio pieno e per i riavvii. Una settimana dopo i dati sono chiari: toglie quattro punti ogni notte, e la cantina se li riprende entro il pomeriggio. Perché lo pubblico lo stesso, e una ricetta per il vostro assistente IA."
-summary: "Due trigger per un deumidificatore: un indicatore di surplus solare con isteresi (300 W immessi per 5 minuti per accendersi, 300 W prelevati per 10 minuti per spegnersi), e un ciclo notturno in fascia ridotta, fino a quattro ore, quando la cantina supera l'85 %. Si ferma alla fine della fascia, alla durata massima, all'obiettivo raggiunto o quando la presa non assorbe più niente (serbatoio pieno). Una settimana di dati ora per ora: dal 92 % all'88 % ogni notte, di nuovo al 91,5 % nel pomeriggio, per circa 0,7 kWh a notte. Cosa dice della cantina."
+description: "La mia cantina sta intorno al 90 % di umidità relativa tutto l'anno. Un piccolo deumidificatore su una presa smart doveva funzionare con il surplus solare, e d'inverno il surplus quasi non c'è, quindi non partiva quasi mai. Gli ho dato una seconda vita di notte in fascia ridotta, con protezioni per un apparecchio che si ferma da solo e per i riavvii. Una settimana dopo i dati sono chiari: toglie quattro punti ogni notte, e la cantina se li riprende entro il pomeriggio. Perché lo pubblico lo stesso, e una ricetta per il vostro assistente IA."
+summary: "Due trigger per un deumidificatore: un indicatore di surplus solare con isteresi (300 W immessi per 5 minuti per accendersi, 300 W prelevati per 10 minuti per spegnersi), e un ciclo notturno in fascia ridotta, fino a quattro ore, quando la cantina supera l'85 %. Si ferma alla fine della fascia, alla durata massima, all'obiettivo raggiunto o quando la presa non assorbe più niente (l'apparecchio si è fermato da solo). Una settimana di dati ora per ora: dal 92 % all'88 % ogni notte, di nuovo al 91,5 % nel pomeriggio, per circa 0,7 kWh a notte. Cosa dice della cantina."
 projects:
 - home-energy
 ---
 
 La mia cantina è di 50-60 m², mezza interrata, con un'apertura sul vespaio che corre sotto tutta la casa e qualche finestrella su bocche di lupo che raccolgono la pioggia. Sta intorno al **90 % di umidità relativa, tutto l'anno**, e gli attrezzi che ci tengo arrugginiscono.
 
-Là sotto c'è un piccolo deumidificatore, su una presa smart Zigbee. Assorbe circa 217 W quando gira.
+Là sotto c'è un piccolo deumidificatore, su una presa smart Zigbee. Assorbe circa 217 W quando gira, e non ha un serbatoio da svuotare: l'acqua va direttamente nello scarico.
 
 ## L'automazione che non partiva (quasi) mai
 
@@ -54,27 +54,27 @@ L'inverno chiedeva un secondo trigger. L'elettricità costa meno di notte in fas
 *   **Partenza** all'inizio della fascia ridotta notturna, se la cantina supera l'**85 %** (regolabile) e la presa è spenta. Se è già accesa (qualcuno, o l'automazione solare, la fa girare), non è nostra e non la tocchiamo.
 *   **Arresto** al primo tra: la fine della fascia, il contatore che esce dalla fascia ridotta, **quattro ore** (regolabile), la cantina all'80 % (5 punti sotto la partenza), oppure **una presa che assorbe meno di 10 W per 10 minuti** mentre è accesa.
 
-L'ultimo caso è il serbatoio pieno. Il deumidificatore si ferma da solo quando il serbatoio è pieno, e la presa lo vede: accesa, ma non assorbe niente. Parte un avviso, e nessun nuovo tentativo quella notte.
+L'ultimo caso è una rete di sicurezza. Molti deumidificatori si fermano da soli quando il serbatoio è pieno, e la presa lo vede: accesa, ma non assorbe niente. Il mio scarica direttamente, quindi il serbatoio pieno non può succedere, ma il controllo resta, perché il serbatoio non è l'unico modo di fermarsi: un guasto, il suo interruttore, o un blackout dopo il quale non riparte sembrano esattamente la stessa cosa vista dalla presa. Un avviso, e nessun nuovo tentativo quella notte: un deumidificatore che "gira" quattro ore a 2 W è peggio di uno che si sa spento.
 
 Due protezioni vengono dai riavvii (Home Assistant qui si riavvia una ventina di volte a settimana):
 
 *   solo il ciclo notturno spegne quello che ha acceso lui, grazie a un flag che sopravvive ai riavvii;
 *   ogni 15 minuti e all'avvio, una rete di sicurezza confronta il flag con la fine della fascia e la durata massima, calcolate dall'ora di partenza. Un trigger perso durante un riavvio non può lasciare il deumidificatore acceso tutto il giorno.
 
-Il package viene riprodotto nell'immagine di Home Assistant di produzione con una presa finta e sensori finti: **48 verifiche**, tra cui il serbatoio pieno, un riavvio a metà ciclo, l'automazione solare che tocca la presa durante il nostro ciclo, e un sensore di umidità che sparisce.
+Il package viene riprodotto nell'immagine di Home Assistant di produzione con una presa finta e sensori finti: **48 verifiche**, tra cui un apparecchio che smette di assorbire, un riavvio a metà ciclo, l'automazione solare che tocca la presa durante il nostro ciclo, e un sensore di umidità che sparisce.
 
 {{< dav file="cellar-dehumidifier-flow" caption="Due trigger, una presa e quattro modi di fermarsi. L'animazione parte da sola; aprite il player per andare un passo alla volta." >}}
 
 ## Una settimana di dati
 
-Il ciclo notturno è partito nella notte tra il 29 e il 30 novembre. Da allora ha girato **ogni notte, dall'1:24 alle 5:24**: quattro ore, il massimo. Non ha mai raggiunto l'obiettivo dell'80 %, e il serbatoio non si è mai riempito.
+Il ciclo notturno è partito nella notte tra il 29 e il 30 novembre. Da allora ha girato **ogni notte, dall'1:24 alle 5:24**: quattro ore, il massimo. Non ha mai raggiunto l'obiettivo dell'80 %, e non si è mai fermato da solo.
 
 Ecco due giornate tipo, ora per ora:
 
 {{< chart >}}
 type: 'line',
 data: {
-  labels: ["4 00h", "4 01h", "4 02h", "4 03h", "4 04h", "4 05h", "4 06h", "4 07h", "4 08h", "4 09h", "4 10h", "4 11h", "4 12h", "4 13h", "4 14h", "4 15h", "4 16h", "4 17h", "4 18h", "4 19h", "4 20h", "4 21h", "4 22h", "4 23h", "5 00h", "5 01h", "5 02h", "5 03h", "5 04h", "5 05h", "5 06h", "5 07h", "5 08h", "5 09h", "5 10h", "5 11h", "5 12h", "5 13h", "5 14h", "5 15h", "5 16h", "5 17h", "5 18h", "5 19h", "5 20h", "5 21h", "5 22h", "5 23h"],
+  labels: ["4 dic 00h", "4 dic 01h", "4 dic 02h", "4 dic 03h", "4 dic 04h", "4 dic 05h", "4 dic 06h", "4 dic 07h", "4 dic 08h", "4 dic 09h", "4 dic 10h", "4 dic 11h", "4 dic 12h", "4 dic 13h", "4 dic 14h", "4 dic 15h", "4 dic 16h", "4 dic 17h", "4 dic 18h", "4 dic 19h", "4 dic 20h", "4 dic 21h", "4 dic 22h", "4 dic 23h", "5 dic 00h", "5 dic 01h", "5 dic 02h", "5 dic 03h", "5 dic 04h", "5 dic 05h", "5 dic 06h", "5 dic 07h", "5 dic 08h", "5 dic 09h", "5 dic 10h", "5 dic 11h", "5 dic 12h", "5 dic 13h", "5 dic 14h", "5 dic 15h", "5 dic 16h", "5 dic 17h", "5 dic 18h", "5 dic 19h", "5 dic 20h", "5 dic 21h", "5 dic 22h", "5 dic 23h"],
   datasets: [
     { label: "Umidità della cantina (%)", data: [92.2, 91.9, 90.0, 89.1, 88.4, 88.0, 89.4, 90.1, 90.5, 90.9, 90.9, 89.4, 90.4, 90.3, 90.8, 91.3, 91.5, 91.7, 91.8, 91.8, 91.9, 91.9, 91.9, 92.0, 92.0, 91.7, 89.9, 88.9, 88.1, 87.8, 89.0, 89.8, 90.2, 90.5, 90.8, 91.0, 91.2, 91.3, 91.5, 91.5, 91.5, 91.5, 91.5, 91.5, 91.5, 91.6, 91.7, 91.7], borderColor: '#2b46d6', backgroundColor: '#2b46d6', pointRadius: 0, borderWidth: 2, tension: 0.3 },
     { label: "Ciclo notturno in funzione", data: [null, 86, 86, 86, 86, 86, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 86, 86, 86, 86, 86, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], borderColor: '#e4002b', backgroundColor: '#e4002b', pointRadius: 0, borderWidth: 6 }
@@ -95,9 +95,9 @@ La forma è la stessa ogni giorno:
 | Metà pomeriggio | di nuovo al 91,5 % |
 | Energia | circa 0,7 kWh a notte, più o meno 0,11 € al prezzo della fascia ridotta |
 
-**Il deumidificatore vince ogni notte. La cantina vince ogni giorno.** In otto ore, i quattro punti sono tornati.
+**Il deumidificatore vince ogni notte. La cantina vince ogni giorno.** Otto ore dopo il ciclo, i quattro punti sono tornati.
 
-La media settimanale si è mossa un po' (91,2 % la settimana prima, 90,0 % la prima settimana con il ciclo, 88,4 % l'ultimo giorno), ma è cambiato anche il meteo, e le settimane precedenti salivano e scendevano di due punti da sole. Non lo chiamerei un risultato.
+La media settimanale si è mossa un po' (91,2 % la settimana prima, 90,0 % la prima settimana con il ciclo, 88,4 % il 7 dicembre), ma è cambiato anche il meteo, e le settimane precedenti salivano e scendevano di due punti da sole. Non lo chiamerei un risultato.
 
 ## Cosa dicono i dati della cantina
 
