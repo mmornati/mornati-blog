@@ -20,7 +20,7 @@ cover: cover.jpg
 showHero: true
 keyfigure: '236 PR depuis juillet, 134 d’agents de code, 0 modification sur le serveur'
 description: "Chaque automatisation des quatre derniers articles est arrivée chez moi de la même façon : une pull request sur un dépôt Git, une CI qui démarre la vraie image Home Assistant avec la modification, et un merge que le serveur récupère tout seul. Les changements faits dans l'interface reviennent aussi en pull requests. Depuis juillet : 236 pull requests, 134 ouvertes par des agents de code, 95 sauvegardes de dérive fusionnées automatiquement. Comment ça marche, ce que ça a attrapé, et une recette pour le mettre en place avec votre assistant IA."
-summary: "L'add-on GitOps Config Backup garde /config et un dépôt GitHub privé synchronisés dans les deux sens. Chaque PR passe par un seul job de CI : lint, recherche de secrets, vérification de configuration de Home Assistant, et un smoke boot de la version de production dans Docker qui échoue sur toute erreur inattendue dans le journal. Les PR de dérive venues de l'interface se fusionnent seules quand elles sont vertes ; celles des humains et des agents jamais. Une veille quotidienne démarre la prochaine version stable et ouvre une issue avant une mise à jour. Le runner auto-hébergé, les coûts, les chiffres, et la recette."
+summary: "L'app HA GitOps (mon fork d'askb/ha-gitops) garde /config et un dépôt GitHub privé synchronisés dans les deux sens. Chaque PR passe par un seul job de CI : lint, recherche de secrets, vérification de configuration de Home Assistant, et un smoke boot de la version de production dans Docker qui échoue sur toute erreur inattendue dans le journal. Les PR de dérive venues de l'interface se fusionnent seules quand elles sont vertes ; celles des humains et des agents jamais. Ce que le fork a ajouté, avec des captures de son panneau sur une box de démo. Une veille quotidienne démarre la prochaine version stable et ouvre une issue avant une mise à jour. Le runner auto-hébergé, les coûts, les chiffres, et la recette."
 ---
 
 Les quatre derniers articles de ce blog décrivaient des automatisations : [le délestage](/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/), [les alertes de fuite](/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/), [deux voitures sur un compteur](/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/), [un déshumidificateur](/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/). Chacun finit par « écrit dans une session Claude Code sur le dépôt de ma configuration Home Assistant ». Cet article parle de ce dépôt, parce que c'est la raison pour laquelle je laisse des agents de code écrire des automatisations pour ma maison.
@@ -29,7 +29,7 @@ Les quatre derniers articles de ce blog décrivaient des automatisations : [le d
 
 ## La boucle
 
-La configuration (`configuration.yaml`, `automations.yaml`, les packages, les templates, les scripts, les tableaux de bord en YAML) vit dans un dépôt GitHub privé. L'[add-on GitOps Config Backup](https://github.com/askb/ha-gitops) le garde synchronisé avec `/config`, dans les deux sens :
+La configuration (`configuration.yaml`, `automations.yaml`, les packages, les templates, les scripts, les tableaux de bord en YAML) vit dans un dépôt GitHub privé. L'app HA GitOps (on y revient plus bas) le garde synchronisé avec `/config`, dans les deux sens :
 
 *   **De Git vers la maison** : après un merge, l'add-on récupère les nouveaux commits sur le serveur. Il recharge les automatisations tout seul ; une petite automatisation à moi recharge le reste de ce que définissent les packages (templates, helpers, minuteries, scripts), pour qu'un package fusionné ne tourne pas sans ses helpers jusqu'au prochain redémarrage.
 *   **De la maison vers Git** : quand quelque chose change dans `/config` (j'ai modifié une automatisation dans l'interface, une mise à jour HACS a réécrit un fichier), l'add-on le commite sur une branche `auto-backup/` et ouvre une pull request.
@@ -37,6 +37,31 @@ La configuration (`configuration.yaml`, `automations.yaml`, les packages, les te
 Les secrets ne vont jamais dans Git. `secrets.yaml`, `.storage/`, les bases de données et les journaux sont ignorés. Pour la CI, un `secrets.fake.yaml` contient un bouchon pour chaque clé `!secret`, et la CI échoue si une référence n'a pas de bouchon.
 
 {{< dav file="ha-gitops-flow" caption="D'une branche à la maison, et de l'interface vers Git. L'animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape." >}}
+
+## L'app : un fork, et ce qu'il a ajouté
+
+La synchronisation est faite par **HA GitOps**, une app Home Assistant (un add-on, dans l'ancien vocabulaire). L'idée et les premières versions ne sont pas de moi : elles viennent de [askb/ha-gitops](https://github.com/askb/ha-gitops), d'Anil Belur. C'est là que sont nés les principes de cet article : pas de force-push, chaque dérive devient une pull request, une CI avec la vérification de configuration de Home Assistant et un smoke boot conditionne le merge, des faux secrets en CI, et les PR fusionnées reviennent sur la box. Les règles qui reconnaissent un secret écrit en clair dans un fichier ordinaire viennent aussi de là.
+
+Je l'utilise via [mon fork, mmornati/ha-gitops](https://github.com/mmornati/ha-gitops), qui est celui qui tourne à la maison aujourd'hui (0.7.0). Depuis octobre, environ quarante-cinq commits y sont entrés, la plupart parce que quelque chose de réel avait mal tourné sur ma box :
+
+| Version | Ce qu'elle a ajouté |
+|---|---|
+| 0.4.0 | La synchronisation en temps réel (webhook GitHub signé, un `git ls-remote` peu coûteux, une surveillance des fichiers), une seule PR de sauvegarde qui avance au lieu d'une nouvelle à chaque passage, la configuration vérifiée avant tout rechargement, des entités et des boutons MQTT dans Home Assistant, et le jeton GitHub tenu hors de `/config/.git` (donc hors des sauvegardes HA) |
+| 0.4.1 – 0.4.3 | Des corrections venues du terrain : un verrou que BusyBox comprend, plus de faux « conflit de stash » après une sauvegarde fusionnée, une PR de sauvegarde qui s'ouvre même quand elle touche des milliers de fichiers |
+| 0.4.4 | Ne jamais commiter de copies de fichiers secrets, et **retenir** tout fichier qui semble contenir un secret : il reste sur la box et il est listé, jamais envoyé |
+| 0.5.0 – 0.5.2 | Un panneau dans Home Assistant : ce qui est sur la box, en revue, retenu, ce qui est arrivé sur main, avec abandon, merge, revert et redémarrage ; il suit le thème de Home Assistant |
+| 0.6.0 | Le moteur en bash remplacé par un paquet Python testé |
+| 0.7.0 | Moins de fichiers retenus pour rien, et un mot à dire sur ceux qui le sont : *ce n'est pas un secret, sauvegarde-le*, ou *ignorer ce fichier* |
+
+Voici le panneau. Ces captures viennent de la vraie app, version 0.7.0, lancée sur une box de démo jetable avec les propres fixtures de test du projet : une configuration fictive « Maison Démo », un faux GitHub et un faux Home Assistant. Aucun fichier, commit ou nom n'y vient de ma maison, et le « mot de passe » du fichier retenu est un faux écrit pour la démo.
+
+![Le panneau HA GitOps : deux fichiers pas encore sauvegardés, deux dans la PR de sauvegarde n°1 avec les vérifications passées, un fichier retenu parce qu'il semble contenir un secret, et les derniers commits sur main](ha-gitops-panel.webp)
+
+*La box face à GitHub, d'un coup d'œil. Le `mqtt.yaml` retenu est ouvert : la règle qui l'a retenu, et les deux choix ajoutés en 0.7.0. Son contenu n'est jamais affiché, ni envoyé à GitHub.*
+
+![Le même panneau sur un téléphone, en thème sombre](ha-gitops-panel-phone.webp)
+
+*Sur un téléphone, en thème sombre : le panneau suit le thème qu'utilise Home Assistant.*
 
 ## Un seul job de CI, le moins cher d'abord
 
@@ -96,4 +121,4 @@ Deux conseils. Commencez par le smoke boot avec une liste d'exceptions vide, et 
 
 ## Comment c'est fait
 
-L'essentiel de la CI, des tests et du runner a été écrit dans des sessions Claude Code sur le dépôt lui-même, ce qui fait une jolie boucle : les agents ont construit le portail qu'ils doivent maintenant franchir. Les chiffres ci-dessus viennent de l'API GitHub et du README du dépôt. Ma part : la règle qu'aucun agent ne touche au serveur, la règle que seule la dérive se fusionne seule, et chaque merge qui n'était pas de la dérive.
+L'essentiel de la CI, des tests et du runner a été écrit dans des sessions Claude Code sur le dépôt lui-même, comme une partie des évolutions du fork, ce qui fait une jolie boucle : les agents ont construit le portail qu'ils doivent maintenant franchir. Les chiffres ci-dessus viennent de l'API GitHub et du README du dépôt ; l'histoire du fork, de son changelog. Les captures ont été faites par cette session sur la box de démo décrite plus haut. Ma part : la règle qu'aucun agent ne touche au serveur, la règle que seule la dérive se fusionne seule, et chaque merge qui n'était pas de la dérive.

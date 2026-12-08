@@ -20,7 +20,7 @@ cover: cover.jpg
 showHero: true
 keyfigure: '236 PRs since July, 134 from coding agents, 0 edits on the server'
 description: "Every automation of the last four posts got to my house the same way: a pull request on a Git repository, a CI that boots the real Home Assistant image with the change, and a merge that the server pulls on its own. Changes made in the UI come back as pull requests too. Since July: 236 pull requests, 134 opened by coding agents, 95 drift backups merged automatically. How it works, what it caught, and a recipe to set it up with your AI assistant."
-summary: "The GitOps Config Backup add-on keeps /config and a private GitHub repository in sync both ways. Every PR goes through one CI job: lint, secret scan, Home Assistant's config check, and a smoke boot of the production version in Docker that fails on any unexpected error in the log. Drift PRs from the UI merge themselves when green; human and agent PRs never do. A daily watch boots the next stable release and opens an issue before an upgrade. The self-hosted runner, the costs, the numbers, and the recipe."
+summary: "The HA GitOps app (my fork of askb/ha-gitops) keeps /config and a private GitHub repository in sync both ways. Every PR goes through one CI job: lint, secret scan, Home Assistant's config check, and a smoke boot of the production version in Docker that fails on any unexpected error in the log. Drift PRs from the UI merge themselves when green; human and agent PRs never do. What the fork added, with screenshots of its panel on a demo box. A daily watch boots the next stable release and opens an issue before an upgrade. The self-hosted runner, the costs, the numbers, and the recipe."
 ---
 
 The last four posts on this blog described automations: [load shedding](/load-shedding-keep-the-house-under-the-linky-limit/), [leak alerts](/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/), [two cars on one meter](/two-cars-one-meter-telling-them-apart-by-their-charging-curve/), [a dehumidifier](/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/). Each one ends with "written in a Claude Code session on my Home Assistant configuration repository". This post is about that repository, because it is the reason I let coding agents write automations for my house at all.
@@ -29,7 +29,7 @@ The last four posts on this blog described automations: [load shedding](/load-sh
 
 ## The loop
 
-The configuration (`configuration.yaml`, `automations.yaml`, the packages, the templates, the scripts, the dashboards in YAML) lives in a private GitHub repository. The [GitOps Config Backup add-on](https://github.com/askb/ha-gitops) keeps it in sync with `/config`, in both directions:
+The configuration (`configuration.yaml`, `automations.yaml`, the packages, the templates, the scripts, the dashboards in YAML) lives in a private GitHub repository. The HA GitOps app (more on it below) keeps it in sync with `/config`, in both directions:
 
 *   **From Git to the house**: after a merge, the add-on pulls the new commits onto the server. It reloads the automations by itself; a small automation of mine reloads the rest that packages define (templates, helpers, timers, scripts), so a merged package does not run with missing helpers until the next restart.
 *   **From the house to Git**: when something changes in `/config` (I edited an automation in the UI, a HACS update rewrote a file), the add-on commits it on an `auto-backup/` branch and opens a pull request.
@@ -37,6 +37,31 @@ The configuration (`configuration.yaml`, `automations.yaml`, the packages, the t
 Secrets never go to Git. `secrets.yaml`, `.storage/`, databases and logs are ignored. For CI, a `secrets.fake.yaml` holds a stub for every `!secret` key, and the CI fails if a reference has no stub.
 
 {{< dav file="ha-gitops-flow" caption="From a branch to the house, and from the UI back to Git. The animation plays on its own; open the player to go one step at a time." >}}
+
+## The app: a fork, and what it added
+
+The sync is done by **HA GitOps**, a Home Assistant app (an add-on, in the old vocabulary). The idea and the first versions are not mine: they come from [askb/ha-gitops](https://github.com/askb/ha-gitops), by Anil Belur. That is where the principles of this post started: no force-push, every drift becomes a pull request, a CI with Home Assistant's config check and a smoke boot gates the merge, stub secrets in CI, and merged PRs flow back to the box. The rules that recognise a secret written in plain text in an ordinary file come from there too.
+
+I use it through [my fork, mmornati/ha-gitops](https://github.com/mmornati/ha-gitops), which is what runs at home today (0.7.0). Since October, about forty-five commits went into it, most of them because something real went wrong on my box:
+
+| Version | What it added |
+|---|---|
+| 0.4.0 | Real-time sync (signed GitHub webhook, a cheap `git ls-remote` poll, a file watcher), one rolling backup PR instead of a new one per run, the config checked before any reload, MQTT entities and buttons in Home Assistant, and the GitHub token kept out of `/config/.git` (and so out of HA backups) |
+| 0.4.1 – 0.4.3 | Fixes from the field: a lock that BusyBox understands, no false "stash conflict" after a merged backup, a backup PR that still opens when it touches thousands of files |
+| 0.4.4 | Never commit copies of secret files, and **hold back** any file that looks like it contains a secret: it stays on the box and is listed, never sent |
+| 0.5.0 – 0.5.2 | A panel inside Home Assistant: what is on the box, in review, held back, what landed on main, with discard, merge, revert and restart; it follows the Home Assistant theme |
+| 0.6.0 | The bash engine replaced by a tested Python package |
+| 0.7.0 | Fewer files held back for nothing, and a say on the ones that are: *not a secret, back it up*, or *ignore this file* |
+
+Here is the panel. These screenshots come from the real app, version 0.7.0, run on a throwaway demo box with the project's own test fixtures: a fictional "Maison Démo" configuration, a fake GitHub and a fake Home Assistant. No file, commit or name in them comes from my house, and the "password" in the held-back file is a fake one written for the demo.
+
+![The HA GitOps panel: two files not backed up yet, two in backup PR #1 with checks passed, one file held back because it looks like it contains a secret, and the last commits on main](ha-gitops-panel.webp)
+
+*The box against GitHub at a glance. The held-back `mqtt.yaml` is open: the rule that held it, and the two choices added in 0.7.0. Its content is never shown, nor sent to GitHub.*
+
+![The same panel on a phone, in the dark theme](ha-gitops-panel-phone.webp)
+
+*On a phone, in the dark theme: the panel follows the theme Home Assistant uses.*
 
 ## One CI job, cheapest first
 
@@ -96,4 +121,4 @@ Two tips. Start with the smoke boot and an empty allowlist, and add entries one 
 
 ## How it was made
 
-Most of the CI, the tests and the runner were written in Claude Code sessions on the repository itself, which is a nice circularity: the agents built the gate they now have to pass. The numbers above come from the GitHub API and the repository's README. My part: the rule that no agent touches the server, the rule that only drift merges itself, and every merge that wasn't drift.
+Most of the CI, the tests and the runner were written in Claude Code sessions on the repository itself, and so were some of the fork's changes, which is a nice circularity: the agents built the gate they now have to pass. The numbers above come from the GitHub API and the repository's README; the fork's history from its changelog. The screenshots were taken by that session on the demo box described above. My part: the rule that no agent touches the server, the rule that only drift merges itself, and every merge that wasn't drift.
