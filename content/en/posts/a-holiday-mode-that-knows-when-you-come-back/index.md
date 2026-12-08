@@ -20,7 +20,7 @@ cover: cover.jpg
 showHero: true
 keyfigure: 'Underfloor slab: 0.1 °C an hour. Bedrooms: up to 1.8 °C.'
 description: "My old holiday mode lowered the bedrooms when we left and put everything back when we walked in, and never touched the underfloor slab, which recovers 0.1 °C an hour and was too slow to bring back. The new one reads a planned return from a calendar, computes when each system must restart, and has the floor, the bedrooms and the hot water ready on arrival. The rules, the traps (an early return, an extended trip, a calendar we forget), and a recipe to give your AI assistant."
-summary: "Departure and return come from a dedicated calendar event (editable from the phone while away). Three systems, three leads: the underfloor slab gets a computed one, (usual setpoint − current temperature) / 0.1 °C/h + 6 h, between 24 and 72 h; the bedrooms come back 6 hours before; the water heaters use the last off-peak night that ends before the return. A trip under 72 hours does not lower the slab at all. Early return, extended trip, manual changes respected, a forgotten calendar. 121 checks, and no real trip yet."
+summary: "Departure and return come from a dedicated calendar event (editable from the phone while away). Three systems, three leads: the underfloor slab gets a computed one, (usual setpoint − current temperature) / 0.1 °C/h + 6 h, between 24 and 72 h; the bedrooms come back 6 hours before; the water heaters use the last off-peak night that ends before the return. A trip under 72 hours does not lower the slab at all. Early return, extended trip, manual changes respected, a forgotten calendar. 121 checks, then a replay on a year of real absences found through the water meter."
 ---
 
 Four years ago I wrote a [simple presence simulation script](/home-assistant-simple-presence-simulation-script/), and a few days later a way to [drive automations from a Google calendar](/home-assistant-control-automation-with-google-calendar/). The house had a holiday mode: when we left, the bedrooms went to eco, the water heaters stopped, the lights started pretending. When we came back, everything went back to normal. And the ground floor was never lowered at all.
@@ -75,11 +75,32 @@ And **a trip shorter than 72 hours does not lower the slab at all**: it would no
 
 **Summer.** If the heat pump zone is not in heating mode, nothing is lowered. If it is unavailable when it should be lowered, an alert says so.
 
-## Tested, not lived yet
+## Replayed on a year of absences
 
-This version went live on 6 December. It has not been through a real trip yet, and I won't tell you when the first one is. The package is replayed in the production Home Assistant image with every case above: **121 checks**, including a return edited from the phone during the trip, a short trip that leaves the slab alone, an early return, a setpoint changed by hand, a restart in the middle of a restart, and a forgotten calendar.
+To check the rules, I replayed them on the real absences of the last twelve months. Finding them was the first problem: the holiday flag I sometimes turned on by hand is kept by Home Assistant for ten days only, and its long history lives in my VictoriaMetrics, which was out of reach for this exercise. The water meter was not. **A house where nobody uses a single litre for a whole day is an empty house**, and the meter's long-term statistics go back to September 2025. Departure is the last litre before the gap, return the first litre after it, to the hour.
 
-The numbers that matter (how warm the floor really is when we open the door) will come from the first real return. The slab temperature and every decision are logged for that.
+Six absences came out, plus two simulated cases for the trips between two and three days that the slab makes interesting. Heating is assumed on until April, off in August:
+
+| Absence | Away (from the water meter) | Length | Floor slab | Bedrooms | Water heaters |
+|---|---|---|---|---|---|
+| Christmas 2025 | Fri 19 Dec 20:00 → Fri 26 Dec 13:00 | 161 h | lowered; found at 17 °C, lead 36 h, back on Thu 25 Dec 01:00 | Fri 26, 07:00 | night of 25 to 26 |
+| February 2026 | Mon 23 Feb 16:00 → Sat 28 Feb 11:00 | 115 h | lowered; lead 26 h, back on Fri 27, 09:00 | Sat 28, 05:00 | night of 27 to 28 |
+| April weekend | Fri 17 Apr 12:00 → Mon 20 Apr 11:00 | 71 h | **not lowered**: one hour under 72 h | Mon 20, 05:00 | night of 19 to 20 |
+| April, 3 days | Tue 21 Apr 16:00 → Sat 25 Apr 09:00 | 89 h | lowered; lead 26 h, back on Fri 24, 07:00 | Sat 25, 03:00 | night of 24 to 25 |
+| August, 2 weeks | Sat 1 Aug 10:00 → Fri 14 Aug 21:00 | 323 h | not heating: untouched | not heating | night of 13 to 14 |
+| August, 4 days | Sun 23 Aug 08:00 → Fri 28 Aug 18:00 | 130 h | not heating: untouched | not heating | night of 27 to 28 |
+| *Simulated: a weekend* | *Fri 18:00 → Sun 18:00* | *48 h* | *not lowered* | *Sun, 12:00* | *night of Sat to Sun* |
+| *Simulated: 3 days* | *Fri 18:00 → Mon 18:00* | *72 h* | *lowered; barely cools, lead 24 h (the minimum), back on Sun 18:00* | *Mon, 12:00* | *night of Sun to Mon* |
+
+Three things in that table are worth a sentence.
+
+**Christmas is the only one with a measured slab.** It was found at 17 °C, so the lead is (20 − 17) / 0.1 + 6 = 36 hours. The history of that trip shows the slab took about 30 hours to climb from 17 to 19.8 °C: started 36 hours ahead, it would have been at 20 °C a few hours before the door opened. That is the margin doing its job.
+
+**The April weekend sits one hour under the line.** 71 hours: the slab stays where it is. Lowering it would have meant about 45 hours at 18 °C for a slab that would still be cooling when the restart began, and 26 hours of heating to get back. With a slab, short trips save almost nothing, which is why the 72-hour minimum exists.
+
+**The simulated three days show the other side.** At 72 hours the slab is lowered, but it cools so slowly that it is still near 19 °C when the lead is computed: the minimum of 24 hours applies, and the house saves about two days of floor heating. Somewhere between two and three days is where lowering a slab starts to be worth it. Your slab will put that line elsewhere: measure it.
+
+The same 121-check replay covers the cases this year did not provide: a return moved from the phone, an early return, a setpoint changed by hand, a restart in the middle of a restart, and a forgotten calendar.
 
 ## The recipe for your assistant
 
@@ -91,4 +112,4 @@ Two tips. Measure your slowest system before anything else: its recovery rate de
 
 ## How it was made
 
-The package was written in a Claude Code session on my Home Assistant configuration repository, which used the slab history of a trip last winter to get the 0.1 °C an hour, then wrote the calendar handling, the three leads, the traps and the 121-check replay. It went to the house through the [Git pipeline of yesterday's post](/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/). My part was answering its questions about how we travel. And keeping our travel dates off this blog.
+The package was written in a Claude Code session on my Home Assistant configuration repository, which used the slab history of a trip last winter to get the 0.1 °C an hour, then wrote the calendar handling, the three leads, the traps and the 121-check replay. It went to the house through the [Git pipeline of yesterday's post](/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/). My part was answering its questions about how we travel. And keeping our next travel dates off this blog: the past ones are harmless.

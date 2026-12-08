@@ -20,7 +20,7 @@ cover: cover.jpg
 showHero: true
 keyfigure: 'Pavimento: 0,1 °C all’ora. Camere: fino a 1,8 °C.'
 description: "La mia vecchia modalità vacanze abbassava le camere alla partenza e rimetteva tutto al nostro arrivo, e non toccava mai il riscaldamento a pavimento, troppo lento per essere riacceso. La nuova legge un rientro previsto da un calendario, calcola quando deve ripartire ogni sistema, e fa trovare pavimento, camere e acqua calda pronti all'arrivo. Le regole, le trappole (un rientro anticipato, un viaggio prolungato, un calendario dimenticato) e una ricetta da dare al vostro assistente IA."
-summary: "Partenza e rientro vengono da un evento di un calendario dedicato (modificabile dal telefono durante il viaggio). Tre sistemi, tre anticipi: il pavimento ha un anticipo calcolato, (temperatura abituale − temperatura attuale) / 0,1 °C/h + 6 h, tra 24 e 72 h; le camere ripartono 6 ore prima; i boiler usano l'ultima notte in fascia ridotta che finisce prima del rientro. Un viaggio sotto le 72 ore non abbassa affatto il pavimento. Rientro anticipato, viaggio prolungato, modifiche a mano rispettate, calendario dimenticato. 121 verifiche, e ancora nessun viaggio vero."
+summary: "Partenza e rientro vengono da un evento di un calendario dedicato (modificabile dal telefono durante il viaggio). Tre sistemi, tre anticipi: il pavimento ha un anticipo calcolato, (temperatura abituale − temperatura attuale) / 0,1 °C/h + 6 h, tra 24 e 72 h; le camere ripartono 6 ore prima; i boiler usano l'ultima notte in fascia ridotta che finisce prima del rientro. Un viaggio sotto le 72 ore non abbassa affatto il pavimento. Rientro anticipato, viaggio prolungato, modifiche a mano rispettate, calendario dimenticato. 121 verifiche, poi un replay su un anno di assenze vere ritrovate grazie al contatore dell'acqua."
 ---
 
 Quattro anni fa ho scritto un [semplice script di simulazione di presenza](/home-assistant-simple-presence-simulation-script/), e qualche giorno dopo un modo di [comandare le automazioni da un calendario Google](/home-assistant-control-automation-with-google-calendar/). La casa aveva una modalità vacanze: alla partenza le camere andavano in eco, i boiler si fermavano, le luci facevano finta. Al rientro tutto tornava normale. E il piano terra non veniva mai abbassato.
@@ -75,11 +75,32 @@ E **un viaggio sotto le 72 ore non abbassa affatto il pavimento**: non avrebbe i
 
 **L'estate.** Se la zona della pompa di calore non è in riscaldamento, non si abbassa niente. Se non è disponibile al momento di abbassarla, un avviso lo dice.
 
-## Testata, non ancora vissuta
+## Riprodotta su un anno di assenze
 
-Questa versione è in funzione dal 6 dicembre. Non ha ancora visto un viaggio vero, e non vi dirò quando sarà il primo. Il package viene riprodotto nell'immagine di Home Assistant di produzione con ognuno dei casi qui sopra: **121 verifiche**, tra cui un rientro modificato dal telefono durante il viaggio, un viaggio corto che non tocca il pavimento, un rientro anticipato, una temperatura cambiata a mano, un riavvio a metà ripartenza e un calendario dimenticato.
+Per verificare le regole, le ho riprodotte sulle assenze vere degli ultimi dodici mesi. Ritrovarle è stato il primo problema: il flag vacanze che a volte attivavo a mano Home Assistant lo tiene solo dieci giorni, e la sua cronologia lunga vive nel mio VictoriaMetrics, fuori portata per questo esercizio. Il contatore dell'acqua no. **Una casa in cui nessuno usa un solo litro per un giorno intero è una casa vuota**, e le statistiche a lungo termine del contatore risalgono a settembre 2025. La partenza è l'ultimo litro prima del buco, il rientro il primo litro dopo, con la precisione di un'ora.
 
-I numeri che contano (quanto è caldo davvero il pavimento quando apriamo la porta) arriveranno dal primo rientro vero. La temperatura del pavimento e ogni decisione sono registrate per questo.
+Ne sono uscite sei assenze, più due casi simulati per i viaggi tra due e tre giorni che il pavimento rende interessanti. Riscaldamento considerato acceso fino ad aprile, spento ad agosto:
+
+| Assenza | Via (secondo il contatore dell'acqua) | Durata | Pavimento | Camere | Boiler |
+|---|---|---|---|---|---|
+| Natale 2025 | ven 19 dic 20:00 → ven 26 dic 13:00 | 161 h | abbassato; trovato a 17 °C, anticipo 36 h, ripartito gio 25 dic all'1:00 | ven 26, 7:00 | notte tra 25 e 26 |
+| Febbraio 2026 | lun 23 feb 16:00 → sab 28 feb 11:00 | 115 h | abbassato; anticipo 26 h, ripartito ven 27 alle 9:00 | sab 28, 5:00 | notte tra 27 e 28 |
+| Weekend di aprile | ven 17 apr 12:00 → lun 20 apr 11:00 | 71 h | **non abbassato**: un'ora sotto le 72 h | lun 20, 5:00 | notte tra 19 e 20 |
+| Aprile, 3 giorni | mar 21 apr 16:00 → sab 25 apr 9:00 | 89 h | abbassato; anticipo 26 h, ripartito ven 24 alle 7:00 | sab 25, 3:00 | notte tra 24 e 25 |
+| Agosto, 2 settimane | sab 1 ago 10:00 → ven 14 ago 21:00 | 323 h | riscaldamento spento: intatto | riscaldamento spento | notte tra 13 e 14 |
+| Agosto, 4 giorni | dom 23 ago 8:00 → ven 28 ago 18:00 | 130 h | riscaldamento spento: intatto | riscaldamento spento | notte tra 27 e 28 |
+| *Simulato: un weekend* | *ven 18:00 → dom 18:00* | *48 h* | *non abbassato* | *dom, 12:00* | *notte tra sab e dom* |
+| *Simulato: 3 giorni* | *ven 18:00 → lun 18:00* | *72 h* | *abbassato; si raffredda appena, anticipo 24 h (il minimo), ripartito dom alle 18:00* | *lun, 12:00* | *notte tra dom e lun* |
+
+Tre cose di questa tabella meritano una frase.
+
+**Natale è l'unico con un pavimento misurato.** Era a 17 °C, quindi l'anticipo vale (20 − 17) / 0,1 + 6 = 36 ore. La cronologia di quel viaggio mostra che il pavimento ha impiegato circa 30 ore per risalire da 17 a 19,8 °C: ripartito 36 ore prima, sarebbe stato a 20 °C qualche ora prima che aprissimo la porta. È il margine che fa il suo lavoro.
+
+**Il weekend di aprile è un'ora sotto la linea.** 71 ore: il pavimento resta com'è. Abbassarlo avrebbe voluto dire circa 45 ore a 18 °C per un pavimento che si starebbe ancora raffreddando al momento della ripartenza, e 26 ore di riscaldamento per tornare. Con un pavimento radiante, i viaggi corti non fanno risparmiare quasi niente, ed è per questo che esiste il minimo di 72 ore.
+
+**I tre giorni simulati mostrano l'altro lato.** A 72 ore il pavimento viene abbassato, ma si raffredda così lentamente che è ancora vicino ai 19 °C al momento del calcolo: si applica il minimo di 24 ore, e la casa risparmia circa due giorni di riscaldamento a pavimento. È da qualche parte tra due e tre giorni che abbassare un pavimento comincia a valerne la pena. Il vostro metterà quella linea altrove: misuratelo.
+
+Lo stesso replay da 121 verifiche copre i casi che quest'anno non ha fornito: un rientro spostato dal telefono, un rientro anticipato, una temperatura cambiata a mano, un riavvio a metà ripartenza, e un calendario dimenticato.
 
 ## La ricetta per il vostro assistente
 
@@ -91,4 +112,4 @@ Due consigli. Misurate prima il vostro sistema più lento: la sua velocità di r
 
 ## Come è stato fatto
 
-Il package è stato scritto in una sessione di Claude Code sul repository della mia configurazione di Home Assistant, che ha usato la cronologia del pavimento di un viaggio dello scorso inverno per ricavare gli 0,1 °C all'ora, poi ha scritto la gestione del calendario, i tre anticipi, le trappole e il replay da 121 verifiche. È arrivato a casa attraverso la [pipeline Git dell'articolo di ieri](/it/home-assistant-in-git-236-pull-request-e-uno-smoke-boot/). La mia parte è stata rispondere alle sue domande su come viaggiamo. E tenere le nostre date di viaggio lontane da questo blog.
+Il package è stato scritto in una sessione di Claude Code sul repository della mia configurazione di Home Assistant, che ha usato la cronologia del pavimento di un viaggio dello scorso inverno per ricavare gli 0,1 °C all'ora, poi ha scritto la gestione del calendario, i tre anticipi, le trappole e il replay da 121 verifiche. È arrivato a casa attraverso la [pipeline Git dell'articolo di ieri](/it/home-assistant-in-git-236-pull-request-e-uno-smoke-boot/). La mia parte è stata rispondere alle sue domande su come viaggiamo. E tenere le nostre prossime date di viaggio lontane da questo blog: quelle passate non rischiano niente.
