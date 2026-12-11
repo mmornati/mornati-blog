@@ -54,5 +54,6 @@ built with [Hugo](https://gohugo.io) and the [Blowfish](https://blowfish.page/) 
 through plain **git + CI/CD** because the best way to own your content is to keep it in a
 repository.
 
-The fastest way to reach me is [GitHub](https://github.com/mmornati) (or
-[@marcomornati](https://twitter.com/marcomornati) on X).
+The fastest way to reach me is [GitHub](https://github.com/mmornati) or Mastodon
+([@mmornati@mastodon.social](https://mastodon.social/@mmornati)), where I share every new post
+(also [@marcomornati](https://twitter.com/marcomornati) on X).
