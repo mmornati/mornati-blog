@@ -53,5 +53,6 @@ Il vivait avant sur [Hashnode](https://hashnode.com). Il tourne désormais ici �
 mon VPS, construit avec [Hugo](https://gohugo.io) et le thème [Blowfish](https://blowfish.page/),
 publié via **git + CI/CD** car la meilleure façon de posséder son contenu est de le garder dans un dépôt.
 
-La façon la plus rapide de me joindre est [GitHub](https://github.com/mmornati) (ou
-[@marcomornati](https://twitter.com/marcomornati) sur X).
+La façon la plus rapide de me joindre est [GitHub](https://github.com/mmornati) ou Mastodon
+([@mmornati@mastodon.social](https://mastodon.social/@mmornati)), où je partage chaque nouvel article
+(et aussi [@marcomornati](https://twitter.com/marcomornati) sur X).

@@ -53,5 +53,6 @@ Prima stava su [Hashnode](https://hashnode.com). Ora vive qui — self-hostato s
 con [Hugo](https://gohugo.io) e il tema [Blowfish](https://blowfish.page/), pubblicato tramite
 **git + CI/CD** perché il modo migliore per possedere i propri contenuti è tenerli in un repository.
 
-Il modo più veloce per contattarmi è [GitHub](https://github.com/mmornati) (oppure
-[@marcomornati](https://twitter.com/marcomornati) su X).
+Il modo più veloce per contattarmi è [GitHub](https://github.com/mmornati) oppure Mastodon
+([@mmornati@mastodon.social](https://mastodon.social/@mmornati)), dove condivido ogni nuovo articolo
+(e anche [@marcomornati](https://twitter.com/marcomornati) su X).
