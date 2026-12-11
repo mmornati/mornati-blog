@@ -11,6 +11,7 @@ tags:
 - self-hosting
 - privacy
 - ai
+- hass-mcp
 - prompt
 date: '2026-12-14T07:00:00.000000+00:00'
 draft: false
@@ -19,8 +20,8 @@ translationKey: home-assistant-mcp-local
 cover: cover.jpg
 showHero: true
 keyfigure: 'Environ 80 outils, chargés seulement au besoin, rien dans un cloud'
-description: "Chaque chiffre des six articles de cette semaine (les pics du Linky, les litres de la nuit, les deux voitures, la courbe de la cave) a été lu dans mon Home Assistant par un agent, via un serveur MCP qui tourne à la maison. Trois façons de faire existent aujourd'hui : le serveur MCP de Home Assistant lui-même, le ha-mcp de la communauté, et mon propre fork, hass-mcp, qui n'a pas bougé depuis juin. Ce que chacun apporte, ce que la semaine m'a appris de leurs limites, la question que je n'ai pas tranchée, et une recette pour le mettre en place en local avec votre assistant IA."
-summary: "Le montage derrière cette semaine : Claude atteint Home Assistant via leanproxy-mcp sur ma machine, qui ne charge les outils de ha-mcp que quand une tâche en a besoin. Ce qui a marché (historique et statistiques long terme, recherche dans les entités et la configuration, états actuels), ce qui n'a pas marché (les packages YAML sont invisibles pour l'API de configuration, dix jours d'historique détaillé), la séparation qui en est sortie (l'agent lit les données par MCP, et écrit le code par Git), ce qui a changé dans le serveur MCP intégré de Home Assistant en 2026.11, et pourquoi mon fork hass-mcp est maintenant une question."
+description: "Chaque chiffre des six articles de cette semaine (les pics du Linky, les litres de la nuit, les deux voitures, la courbe de la cave) a été lu dans mon Home Assistant par un agent, via un serveur MCP qui tourne à la maison. Trois façons de faire existent aujourd'hui : le serveur MCP de Home Assistant lui-même, le ha-mcp de la communauté, et mon propre fork, hass-mcp, qui n'avait pas bougé depuis juin. Ce que chacun apporte, ce que la semaine m'a appris de leurs limites, ce que j'ai refait dans le fork ensuite (un mode lecture seule, un graphe de la maison, une recherche par le sens), et une recette pour le mettre en place en local avec votre assistant IA."
+summary: "Le montage derrière cette semaine : Claude atteint Home Assistant via leanproxy-mcp sur ma machine, qui ne charge les outils de ha-mcp que quand une tâche en a besoin. Ce qui a marché (historique et statistiques long terme, recherche dans les entités et la configuration, états actuels), ce qui n'a pas marché (les packages YAML sont invisibles pour l'API de configuration, dix jours d'historique détaillé), la séparation qui en est sortie (l'agent lit les données par MCP, et écrit le code par Git), ce qui a changé dans le serveur MCP intégré de Home Assistant en 2026.11, et ce que mon fork hass-mcp fait depuis sa version 1.1 : un mode lecture seule que le modèle ne peut pas lever, un graphe de la maison, une recherche d'entités par mots et par vecteurs en local, et des secrets retirés des réponses."
 projects:
 - leanproxy-mcp
 ---
@@ -76,9 +77,31 @@ Cette séparation me dit aussi ce que j'attends d'un serveur MCP pour Home Assis
 
 **ha-mcp.** Environ 80 outils dans ma session, de l'historique et des statistiques aux traces d'automatisations, aux sauvegardes et à la nouvelle Marketplace. C'est lui qui a fait le travail de la semaine, et il l'a bien fait.
 
-**Mon fork, hass-mcp.** Je l'ai forké il y a un an, découpé en modules, j'ai regroupé 92 outils en 15 outils unifiés, ajouté des tests, un cache et une recherche vectorielle. Sa dernière fonctionnalité date de juin. Cette semaine, je ne l'ai pas utilisé une seule fois.
+**Mon fork, hass-mcp.** Je l'ai forké il y a un an, découpé en modules, j'y ai ajouté des tests, un cache et une recherche vectorielle. Sa dernière fonctionnalité datait de juin. Pendant la semaine de ces articles, je ne l'ai pas utilisé une seule fois.
 
-La question que je me pose depuis novembre est donc plus nette : vaut-il la peine de remettre hass-mcp à niveau, ou est-il temps de dire que ha-mcp, et peut-être Home Assistant lui-même, font le travail ? La semaine penche d'un côté. Avant de décider, j'aimerais passer le nouvel accès du serveur intégré sur les mêmes tâches.
+La question que je me posais depuis novembre était donc : vaut-il la peine de remettre hass-mcp à niveau, ou est-il temps de dire que ha-mcp, et peut-être Home Assistant lui-même, font le travail ? La semaine y a répondu d'une façon que je n'attendais pas : elle m'a donné la liste précise de ce que j'attends d'un tel serveur. Entre le 9 et le 11 décembre, cette liste est devenue du code dans le fork.
+
+## Ce que hass-mcp fait maintenant
+
+La [version 1.1](https://github.com/mmornati/hass-mcp/releases) a une [documentation](https://mmornati.github.io/hass-mcp/) refaite, avec la [liste des 52 outils](https://mmornati.github.io/hass-mcp/tools/) (ils étaient 92 avant le regroupement). C'est elle qui est branchée derrière leanproxy pendant que je termine cet article.
+
+![La page d'accueil de la documentation de hass-mcp : « Ask your home why, not only what », avec un exemple de question et les appels d'outils qui y répondent](hass-mcp-docs.webp "La nouvelle documentation de hass-mcp. L'exemple de droite est une illustration : la maison est inventée, les outils sont réels. Source : [mmornati.github.io/hass-mcp](https://mmornati.github.io/hass-mcp/).")
+
+**Des écritures que je peux couper.** Un réglage, `HASS_MCP_READ_ONLY=true`, lu au démarrage du serveur ; aucun outil ne peut le changer ensuite. Deux couches indépendantes s'appliquent. Les 16 outils qui ne font qu'écrire ne sont pas exposés : le modèle ne les voit même pas. Et chaque requête HTTP, chaque commande WebSocket est comparée à une liste de lectures connues avant de quitter le serveur : un outil mal classé ne peut toujours pas écrire. Dans ma session, il reste 36 outils sur 52, et `get_server_mode` dit lesquels. C'est la réponse à « administrateur par défaut ». Détails : [le mode lecture seule](https://mmornati.github.io/hass-mcp/read-only/).
+
+**Plus loin que dix jours.** `get_history` choisit sa source selon la période demandée : l'historique détaillé pour les dix derniers jours, puis VictoriaMetrics si Home Assistant y exporte ses états, sinon les statistiques long terme. Chaque réponse dit d'où viennent les données. Un booléen de novembre a donc une réponse, à condition que l'export existe et soit joignable. Le soir de cette mise à jour, le mien ne l'était pas, et la réponse l'a dit (`fallback_reason`) au lieu de rendre une liste vide sans explication. Détails : [historique et données long terme](https://mmornati.github.io/hass-mcp/history-metrics/).
+
+**Un graphe de la maison.** L'état d'une entité ne dit pas dans quelle pièce elle se trouve. Cette information est dans les registres de Home Assistant, le plus souvent sur l'appareil et non sur l'entité. hass-mcp joint les étages, les pièces, les appareils, les entités et les étiquettes en un seul graphe : une petite ontologie de la maison, où chaque entité a son nom, son genre, sa pièce, son étage, son appareil et ses alias. Chez moi, `get_home_structure` rend 4 étages, 30 pièces, 598 appareils et 4 786 entités, dont 1 896 ont une pièce.
+
+**Une recherche qui comprend la question.** Sur ce graphe, `search_entities` en mode `hybrid` cherche d'abord par mots. Il ignore les accents et les pluriels, lit les noms techniques comme des mots, et sait quel genre de chose un mot désigne, en français, en anglais et en italien. « humidité de la cave » trouve les capteurs d'humidité de la cave, alors que leurs noms sont en anglais (`temperature_sensor_cave Humidity`) : « humidité » est reconnu comme un genre de capteur, « cave » comme un nom. Tout cela marche avec l'installation de base, sans modèle ni base vectorielle.
+
+![La section de la documentation sur le graphe de la maison : la requête « température étage » trouve un capteur par son étage, sa pièce et son appareil](hass-mcp-home-graph.webp "Le graphe relie l'étage, la pièce, l'appareil et l'entité : la recherche trouve un capteur dont le nom ne dit ni « température » ni « étage ». Illustration tirée de la documentation, la maison est inventée.")
+
+**Un index vectoriel, en option et en local.** La recherche par mots ne peut pas relier « où est-ce qu'il fait froid dehors » à un capteur qui ne partage aucun mot avec la question. Un index vectoriel le peut. Il s'installe en option : [Chroma](https://www.trychroma.com/) et un modèle d'embedding multilingue qui tourne sur ma machine. Rien ne part chez un tiers. L'index s'est construit tout seul à la première recherche : 3 107 entités, prêtes le temps que je pose la question suivante. Seules les entités principales sont indexées, par leur description (nom, genre, pièce, étage, appareil), jamais par leur état. À la question sur le froid, le premier résultat est `binary_sensor.freezing_outside`, devant la température ressentie et la température extérieure, et la réponse dit quel moteur l'a produite : `words+vectors`. Détails : [graphe de la maison et recherche d'entités](https://mmornati.github.io/hass-mcp/home-search/).
+
+**Des secrets qui ne sortent pas.** Tout ce qu'un outil rend est lu par un modèle, et un modèle peut être manipulé par un texte qu'il lit (un nom d'entité, un événement de calendrier). Les mots de passe, les jetons, les clés d'API et les identifiants de webhook sont donc remplacés par `<redacted>` dans chaque réponse, et les clés des réseaux Zigbee et Thread ne sont jamais rendues. La documentation dit aussi ce que ce filtre ne voit pas : [protéger les secrets](https://mmornati.github.io/hass-mcp/security/).
+
+**Ce qui n'a pas changé.** La logique de mes automatisations YAML reste hors de portée de l'API. J'ai demandé à hass-mcp la configuration de l'automatisation de délestage : il a rendu un 404. L'entité et sa dernière exécution sont visibles, la logique non. Sur ce point, l'avertissement de ha-mcp, qui comptait ce qu'il n'avait pas pu examiner, était plus utile. La séparation reste donc la même : les données par MCP, le code par Git. Et je n'ai toujours pas essayé le nouvel accès du serveur intégré.
 
 ## La recette pour votre assistant
 
@@ -90,4 +113,4 @@ Deux conseils. Demandez au serveur ce qu'il n'a pas pu voir, à chaque fois : le
 
 ## Comment c'est fait
 
-Cet article a été écrit par la même session Claude Code que les six autres, à partir de ce qu'elle a fait pendant la semaine : chaque appel MCP, ses réponses et ses avertissements, plus l'historique du dépôt hass-mcp. Ma part : l'exigence que rien ne passe par un cloud que je ne contrôle pas, et la question sur mon fork, à laquelle il me reste à répondre.
+Cet article a été écrit par la même session Claude Code que les six autres, à partir de ce qu'elle a fait pendant la semaine : chaque appel MCP, ses réponses et ses avertissements, plus l'historique du dépôt hass-mcp. Il a été mis à jour le 11 décembre, après la version 1.1 du fork : les chiffres de la section sur hass-mcp viennent d'appels faits ce jour-là sur ma maison, en lecture seule. Ma part : l'exigence que rien ne passe par un cloud que je ne contrôle pas, et la décision de reprendre le fork.

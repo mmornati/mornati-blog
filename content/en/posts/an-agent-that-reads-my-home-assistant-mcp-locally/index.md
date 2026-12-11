@@ -11,6 +11,7 @@ tags:
 - self-hosting
 - privacy
 - ai
+- hass-mcp
 - prompt
 date: '2026-12-14T07:00:00.000000+00:00'
 draft: false
@@ -19,8 +20,8 @@ translationKey: home-assistant-mcp-local
 cover: cover.jpg
 showHero: true
 keyfigure: 'About 80 tools, loaded only when needed, nothing in a cloud'
-description: "Every number in this week's six posts (the Linky peaks, the litres at night, the two cars, the cellar curve) was read from my Home Assistant by an agent, through an MCP server running at home. Three ways to do that exist today: Home Assistant's own MCP server, the community ha-mcp, and my own fork, hass-mcp, which has not moved since June. What each one gives, what the week taught me about their limits, the question I haven't settled, and a recipe to set it up locally with your AI assistant."
-summary: "The setup behind this week: Claude reaches Home Assistant through leanproxy-mcp on my machine, which loads ha-mcp's tools only when a task needs them. What worked (history and long-term statistics, entity and config search, current states), what didn't (YAML packages are invisible to the config API, ten days of recorder history), the split that came out of it (the agent reads data over MCP, and writes code through Git), how Home Assistant's built-in MCP server changed in 2026.11, and why my hass-mcp fork is now a question."
+description: "Every number in this week's six posts (the Linky peaks, the litres at night, the two cars, the cellar curve) was read from my Home Assistant by an agent, through an MCP server running at home. Three ways to do that exist today: Home Assistant's own MCP server, the community ha-mcp, and my own fork, hass-mcp, which had not moved since June. What each one gives, what the week taught me about their limits, what I then rebuilt in the fork (a read-only mode, a home graph, a search by meaning), and a recipe to set it up locally with your AI assistant."
+summary: "The setup behind this week: Claude reaches Home Assistant through leanproxy-mcp on my machine, which loads ha-mcp's tools only when a task needs them. What worked (history and long-term statistics, entity and config search, current states), what didn't (YAML packages are invisible to the config API, ten days of recorder history), the split that came out of it (the agent reads data over MCP, and writes code through Git), how Home Assistant's built-in MCP server changed in 2026.11, and what my hass-mcp fork does since its version 1.1: a read-only mode the model cannot lift, a home graph, an entity search by words and by vectors that runs locally, and secrets removed from the answers."
 projects:
 - leanproxy-mcp
 ---
@@ -76,9 +77,31 @@ That split also tells me what I want from an MCP server for Home Assistant: **ex
 
 **ha-mcp.** About 80 tools in my session, from history and statistics to automation traces, backups and the new Marketplace. It is the one that did this week's work, and it did it well.
 
-**My fork, hass-mcp.** I forked it a year ago, refactored it into modules, consolidated 92 tools into 15 unified ones, added tests, a cache and a vector search. Its last feature dates from June. This week, I didn't use it once.
+**My fork, hass-mcp.** I forked it a year ago, refactored it into modules, added tests, a cache and a vector search. Its last feature dated from June. During the week of these posts, I didn't use it once.
 
-So the question I have been asking myself since November is now sharper: is it worth bringing hass-mcp back up to date, or is it time to say that ha-mcp, and perhaps Home Assistant itself, do the job? The week leans one way. Before deciding, I would like to run the built-in server's new access on the same tasks.
+So the question I had been asking myself since November was: is it worth bringing hass-mcp back up to date, or is it time to say that ha-mcp, and perhaps Home Assistant itself, do the job? The week answered it in a way I did not expect: it gave me the precise list of what I want from such a server. Between 9 and 11 December, that list became code in the fork.
+
+## What hass-mcp does now
+
+[Version 1.1](https://github.com/mmornati/hass-mcp/releases) has a rewritten [documentation](https://mmornati.github.io/hass-mcp/), with the [list of its 52 tools](https://mmornati.github.io/hass-mcp/tools/) (there were 92 before they were grouped). It is the server connected behind leanproxy while I finish this post.
+
+![The home page of the hass-mcp documentation: "Ask your home why, not only what", with an example question and the tool calls that answer it](hass-mcp-docs.webp "The new hass-mcp documentation. The example on the right is an illustration: the home is invented, the tools are real. Source: [mmornati.github.io/hass-mcp](https://mmornati.github.io/hass-mcp/).")
+
+**Writes I can switch off.** One setting, `HASS_MCP_READ_ONLY=true`, read when the server starts; no tool can change it afterwards. Two independent layers apply. The 16 tools that only write are not exposed: the model does not even see them. And every HTTP request and every WebSocket command is checked against a list of known reads before it leaves the server: a tool classified wrongly still cannot write. In my session, 36 tools out of 52 remain, and `get_server_mode` says which ones. This is the answer to "admin by default". Details: [read-only mode](https://mmornati.github.io/hass-mcp/read-only/).
+
+**Further back than ten days.** `get_history` picks its source from the range you ask for: detailed history for the last ten days, then VictoriaMetrics if Home Assistant exports its states there, otherwise the long-term statistics. Every answer says where the data came from. So a boolean from November has an answer, provided the export exists and can be reached. On the evening of this update, mine could not, and the answer said so (`fallback_reason`) instead of returning an empty list with no explanation. Details: [history and long-term data](https://mmornati.github.io/hass-mcp/history-metrics/).
+
+**A graph of the home.** The state of an entity does not say which room it is in. That information is in Home Assistant's registries, usually on the device and not on the entity. hass-mcp joins the floors, areas, devices, entities and labels into one graph: a small ontology of the home, where each entity has its name, its kind, its area, its floor, its device and its aliases. In my home, `get_home_structure` returns 4 floors, 30 areas, 598 devices and 4,786 entities, of which 1,896 have an area.
+
+**A search that understands the question.** On that graph, `search_entities` in `hybrid` mode first searches by words. It ignores accents and plurals, reads technical names as words, and knows which kind of thing a word designates, in French, English and Italian. "humidité de la cave" (cellar humidity) finds the cellar's humidity sensors, although their names are in English (`temperature_sensor_cave Humidity`): "humidité" is recognised as a kind of sensor, "cave" as a name. All of this works with the base install, with no model and no vector database.
+
+![The section of the documentation about the home graph: the query "température étage" finds a sensor through its floor, its area and its device](hass-mcp-home-graph.webp "The graph links the floor, the area, the device and the entity: the search finds a sensor whose name says neither \"temperature\" nor \"upstairs\". Illustration from the documentation; the home is invented.")
+
+**A vector index, optional and local.** A word search cannot relate "où est-ce qu'il fait froid dehors" (where is it cold outside) to a sensor that shares no word with the question. A vector index can. It is an optional install: [Chroma](https://www.trychroma.com/) and a multilingual embedding model that runs on my machine. Nothing goes to a third party. The index built itself at the first search: 3,107 entities, ready by the time I asked the next question. Only main entities are indexed, by their description (name, kind, area, floor, device), never by their state. For the question about the cold, the first result is `binary_sensor.freezing_outside`, ahead of the wind chill and the outdoor temperature, and the answer says which engine produced it: `words+vectors`. Details: [home graph and entity search](https://mmornati.github.io/hass-mcp/home-search/).
+
+**Secrets that do not leave.** Everything a tool returns is read by a model, and a model can be manipulated by a text it reads (an entity name, a calendar event). So passwords, tokens, API keys and webhook IDs are replaced with `<redacted>` in every answer, and the keys of the Zigbee and Thread networks are never returned. The documentation also says what this filter cannot see: [protecting secrets](https://mmornati.github.io/hass-mcp/security/).
+
+**What has not changed.** The logic of my YAML automations is still out of the API's reach. I asked hass-mcp for the configuration of the load-shedding automation: it returned a 404. The entity and its last run are visible, the logic is not. On this point, the warning from ha-mcp, which counted what it had not been able to scan, was more useful. So the split stays the same: data over MCP, code through Git. And I still haven't tried the built-in server's new access.
 
 ## The recipe for your assistant
 
@@ -90,4 +113,4 @@ Two tips. Ask the server what it could not see, every time: the warnings are the
 
 ## How it was made
 
-This post was written by the same Claude Code session that wrote the six others, from what it had done during the week: every MCP call, its answers and its warnings, plus the history of the hass-mcp repository. My part: the requirement that nothing goes through a cloud I don't control, and the question about my fork, which is still mine to answer.
+This post was written by the same Claude Code session that wrote the six others, from what it had done during the week: every MCP call, its answers and its warnings, plus the history of the hass-mcp repository. It was updated on 11 December, after version 1.1 of the fork: the numbers in the section about hass-mcp come from calls made that day on my home, in read-only mode. My part: the requirement that nothing goes through a cloud I don't control, and the decision to take the fork up again.
