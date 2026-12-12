@@ -13,7 +13,7 @@ tags:
 - ai
 - hass-mcp
 - prompt
-date: '2026-12-14T07:00:00.000000+00:00'
+date: '2026-12-14T12:00:00+01:00'
 draft: false
 slug: un-agente-che-legge-il-mio-home-assistant-mcp-in-locale
 translationKey: home-assistant-mcp-local
