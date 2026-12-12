@@ -1,0 +1,296 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Gitops on Mornati Blog</title><link>https://blog.mornati.net/tags/gitops/</link><description>Recent content in Gitops on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sat, 12 Dec 2026 07:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/gitops/rss.xml" rel="self" type="application/rss+xml"/><item><title>My Home Assistant lives in Git: 236 pull requests, a smoke boot, and agents that never touch the server</title><link>https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/</link><pubDate>Sat, 12 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/</guid><description>The HA GitOps app (my fork of askb/ha-gitops) keeps /config and a private GitHub repository in sync both ways. Every PR goes through one CI job: lint, secret scan, Home Assistant&amp;rsquo;s config check, and a smoke boot of the production version in Docker that fails on any unexpected error in the log. Drift PRs from the UI merge themselves when green; human and agent PRs never do. What the fork added, with screenshots of its panel on a demo box. A daily watch boots the next stable release and opens an issue before an upgrade. The self-hosted runner, the costs, the numbers, and the recipe.</description><content:encoded><![CDATA[<p>The last four posts on this blog described automations: <a href="https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/" >load shedding</a>, <a href="https://blog.mornati.net/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/" >leak alerts</a>, <a href="https://blog.mornati.net/two-cars-one-meter-telling-them-apart-by-their-charging-curve/" >two cars on one meter</a>, <a href="https://blog.mornati.net/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/" >a dehumidifier</a>. Each one ends with &ldquo;written in a Claude Code session on my Home Assistant configuration repository&rdquo;. This post is about that repository, because it is the reason I let coding agents write automations for my house at all.</p>
+<p><strong>No agent ever edits a file on the Home Assistant server.</strong> They open pull requests. A machine boots Home Assistant with the change. I merge. The server pulls.</p>
+
+<h2 class="relative group">The loop
+    <div id="the-loop" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-loop" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The configuration (<code>configuration.yaml</code>, <code>automations.yaml</code>, the packages, the templates, the scripts, the dashboards in YAML) lives in a private GitHub repository. The HA GitOps app (more on it below) keeps it in sync with <code>/config</code>, in both directions:</p>
+<ul>
+<li><strong>From Git to the house</strong>: after a merge, the add-on pulls the new commits onto the server. It reloads the automations by itself; a small automation of mine reloads the rest that packages define (templates, helpers, timers, scripts), so a merged package does not run with missing helpers until the next restart.</li>
+<li><strong>From the house to Git</strong>: when something changes in <code>/config</code> (I edited an automation in the UI, a HACS update rewrote a file), the add-on commits it on an <code>auto-backup/</code> branch and opens a pull request.</li>
+</ul>
+<p>Secrets never go to Git. <code>secrets.yaml</code>, <code>.storage/</code>, databases and logs are ignored. For CI, a <code>secrets.fake.yaml</code> holds a stub for every <code>!secret</code> key, and the CI fails if a reference has no stub.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/en/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-flow.svg" alt="From a branch to the house, and from the UI back to Git. The animation plays on its own; open the player to go one step at a time." loading="lazy">
+  </a>
+  <figcaption><span>From a branch to the house, and from the UI back to Git. The animation plays on its own; open the player to go one step at a time.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/en/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-flow.html" target="_blank" rel="noopener">Play it step by step</a><a href="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-flow.dav">Diagram source (.dav)</a></span>
+  </figcaption>
+</figure>
+
+<h2 class="relative group">The app: a fork, and what it added
+    <div id="the-app-a-fork-and-what-it-added" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-app-a-fork-and-what-it-added" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The sync is done by <strong>HA GitOps</strong>, a Home Assistant app (an add-on, in the old vocabulary). The idea and the first versions are not mine: they come from <a href="https://github.com/askb/ha-gitops"  target="_blank" rel="noreferrer">askb/ha-gitops</a>, by Anil Belur. That is where the principles of this post started: no force-push, every drift becomes a pull request, a CI with Home Assistant&rsquo;s config check and a smoke boot gates the merge, stub secrets in CI, and merged PRs flow back to the box. The rules that recognise a secret written in plain text in an ordinary file come from there too.</p>
+<p>I use it through <a href="https://github.com/mmornati/ha-gitops"  target="_blank" rel="noreferrer">my fork, mmornati/ha-gitops</a>, which is what runs at home today (0.7.0). Since October, about forty-five commits went into it, most of them because something real went wrong on my box:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Version</th>
+					<th>What it added</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>0.4.0</td>
+					<td>Real-time sync (signed GitHub webhook, a cheap <code>git ls-remote</code> poll, a file watcher), one rolling backup PR instead of a new one per run, the config checked before any reload, MQTT entities and buttons in Home Assistant, and the GitHub token kept out of <code>/config/.git</code> (and so out of HA backups)</td>
+			</tr>
+			<tr>
+					<td>0.4.1 – 0.4.3</td>
+					<td>Fixes from the field: a lock that BusyBox understands, no false &ldquo;stash conflict&rdquo; after a merged backup, a backup PR that still opens when it touches thousands of files</td>
+			</tr>
+			<tr>
+					<td>0.4.4</td>
+					<td>Never commit copies of secret files, and <strong>hold back</strong> any file that looks like it contains a secret: it stays on the box and is listed, never sent</td>
+			</tr>
+			<tr>
+					<td>0.5.0 – 0.5.2</td>
+					<td>A panel inside Home Assistant: what is on the box, in review, held back, what landed on main, with discard, merge, revert and restart; it follows the Home Assistant theme</td>
+			</tr>
+			<tr>
+					<td>0.6.0</td>
+					<td>The bash engine replaced by a tested Python package</td>
+			</tr>
+			<tr>
+					<td>0.7.0</td>
+					<td>Fewer files held back for nothing, and a say on the ones that are: <em>not a secret, back it up</em>, or <em>ignore this file</em></td>
+			</tr>
+	</tbody>
+</table>
+<p>Here is the panel. These screenshots come from the real app, version 0.7.0, run on a throwaway demo box with the project&rsquo;s own test fixtures: a fictional &ldquo;Maison Démo&rdquo; configuration, a fake GitHub and a fake Home Assistant. No file, commit or name in them comes from my house, and the &ldquo;password&rdquo; in the held-back file is a fake one written for the demo.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="auto"
+    alt="The HA GitOps panel: two files not backed up yet, two in backup PR #1 with checks passed, one file held back because it looks like it contains a secret, and the last commits on main"
+    width="2560"
+    height="1935"
+    src="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel_hu_bb3ee4fe3ede7c1b.webp"
+    srcset="/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel_hu_bb3ee4fe3ede7c1b.webp 800w, /home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel_hu_aab1e9e9a6d38d6c.webp 1280w"
+    sizes="(min-width: 768px) 50vw, 65vw"
+    data-zoom-src="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel.webp"></figure>
+<p><em>The box against GitHub at a glance. The held-back <code>mqtt.yaml</code> is open: the rule that held it, and the two choices added in 0.7.0. Its content is never shown, nor sent to GitHub.</em></p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="auto"
+    alt="The same panel on a phone, in the dark theme"
+    width="780"
+    height="1688"
+    src="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel-phone.webp"
+    srcset="/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel-phone.webp 800w, /home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel-phone.webp 1280w"
+    sizes="(min-width: 768px) 50vw, 65vw"
+    data-zoom-src="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel-phone.webp"></figure>
+<p><em>On a phone, in the dark theme: the panel follows the theme Home Assistant uses.</em></p>
+
+<h2 class="relative group">One CI job, cheapest first
+    <div id="one-ci-job-cheapest-first" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#one-ci-job-cheapest-first" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Every pull request runs a single job, and its steps stop at the first failure:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Step</th>
+					<th>What it catches</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>yamllint, Prettier, actionlint, zizmor</td>
+					<td>Syntax, style, and unsafe workflows</td>
+			</tr>
+			<tr>
+					<td>gitleaks</td>
+					<td>A secret committed by mistake</td>
+			</tr>
+			<tr>
+					<td>Home Assistant config check</td>
+					<td>Invalid configuration, for the version production runs</td>
+			</tr>
+			<tr>
+					<td><strong>Smoke boot</strong></td>
+					<td>Everything the check doesn&rsquo;t see</td>
+			</tr>
+	</tbody>
+</table>
+<p>The smoke boot is the step that matters. It boots <strong>the exact Home Assistant version that production runs</strong> in Docker, with this configuration and the fake secrets, waits for &ldquo;Home Assistant initialized&rdquo;, waits 20 more seconds for late integrations, probes the frontend from inside the container, and then reads the log. <strong>Any ERROR or CRITICAL line fails the PR</strong>, unless it matches one of 20 precise patterns in an allowlist (no MQTT broker in CI, no LAN devices, no cloud credentials). The script also reports allowlist entries that matched nothing, so they get removed when they stop being needed.</p>
+<p>A static check says the YAML is valid. A smoke boot says Home Assistant starts with it, and nothing complains. The gap between the two is where runtime errors live: a template that only fails when it is rendered, a helper referenced before it exists, an integration that rejects an option at setup.</p>
+<p>On top of the smoke boot, most packages have their own replay test (30 folders under <code>tests/</code>), run by hand or by the agent before the PR. They are what the &ldquo;N checks&rdquo; numbers in the previous posts refer to.</p>
+
+<h2 class="relative group">Who merges what
+    <div id="who-merges-what" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#who-merges-what" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><strong>Drift PRs merge themselves.</strong> A PR from an <code>auto-backup/</code> branch is merged automatically once the CI job is green. It is the house telling Git what changed, and it has already been running for a while. If it fails CI, it stays open and I look.</p>
+<p><strong>Human and agent PRs never do.</strong> I read them, and I merge them. That is the whole contract with the coding agents: they can write anything, test anything, and propose anything, but the only path to the house goes through a green CI and my click.</p>
+
+<h2 class="relative group">Where the CI runs, and what it costs
+    <div id="where-the-ci-runs-and-what-it-costs" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#where-the-ci-runs-and-what-it-costs" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The repository is private, on the free plan. GitHub bills every job rounded up to the minute, so separate parallel jobs for each check cost about 11 billed minutes per push for 4 minutes of work. Now it is one job, and no run on the merge commit (the PR run already tested the merged result).</p>
+<p>The job also runs on a <strong>self-hosted runner</strong> on a mini-PC at home when a repository variable says so. It runs in Docker with its own Docker daemon, behind a firewall that keeps it away from the home network. An optional switch flips the variable automatically when the free minutes are nearly used up. The write token for auto-merge never leaves GitHub&rsquo;s own runners.</p>
+
+<h2 class="relative group">The watch before an upgrade
+    <div id="the-watch-before-an-upgrade" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-watch-before-an-upgrade" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A second workflow runs every day: the same config check and smoke boot, but against the <strong>latest stable</strong> Home Assistant instead of production. If it fails, it opens an issue labelled <code>ha-upgrade-blocker</code>: &ldquo;don&rsquo;t upgrade the server until this is closed&rdquo;. The issue closes itself when the watch passes, or when production has caught up and the PR checks cover that version.</p>
+<p>It has fired once so far. On 3 December, the smoke boot of 2026.12.0 failed with this configuration. The issue reminded me every day, and closed on 6 December when production moved to 2026.12.0. A third weekly workflow re-scans the whole history for secrets.</p>
+
+<h2 class="relative group">The numbers
+    <div id="the-numbers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-numbers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Since 19 July 2026</th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Pull requests</td>
+					<td>236</td>
+			</tr>
+			<tr>
+					<td>Opened by Claude Code sessions</td>
+					<td>134</td>
+			</tr>
+			<tr>
+					<td>Drift backups from the house</td>
+					<td>95</td>
+			</tr>
+			<tr>
+					<td>Dependabot (workflow updates)</td>
+					<td>4</td>
+			</tr>
+			<tr>
+					<td>Merged</td>
+					<td>218</td>
+			</tr>
+			<tr>
+					<td>Upgrade-blocker issues</td>
+					<td>1</td>
+			</tr>
+	</tbody>
+</table>
+<p>The curve says the rest: 4 pull requests in July, 29 in September, 44 in October, <strong>131 in November</strong>. That is when most of what this blog described lately was built. It would not have been possible, or at least not sane, by editing files on the server.</p>
+
+<h2 class="relative group">The recipe for your assistant
+    <div id="the-recipe-for-your-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-recipe-for-your-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>You don&rsquo;t need my repository to do this. Give this recipe to your assistant (Claude, ChatGPT, whichever one you use); it is the setup, in the order I would do it again.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: put my Home Assistant configuration in Git, with a CI that boots it before anything reaches the house
+Source: https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/
+
+You are going to help me set this up for MY Home Assistant. Go step by step, and stop for my confirmation before anything that writes to my server or to GitHub.
+
+BEFORE DOING ANYTHING
+1. Ask me: how Home Assistant is installed (HA OS with add-ons, container, core), which version runs in production, whether I already have a Git repository for the config, and whether I use GitHub (public or private repo, free plan or not).
+2. List what is in my /config and sort it: declarative config to track (configuration.yaml, automations, scripts, packages, templates, blueprints, YAML dashboards, ESPHome and Zigbee2MQTT configuration), secrets, runtime state and generated files to ignore. Show me the .gitignore you propose before creating it.
+3. List every !secret key and every !include of a file that will not be in Git.
+4. Ask me whether I want changes made in the UI to come back to Git automatically, and whether I have a machine at home that could run CI jobs.
+If you can&#39;t see my configuration, ask me for this information instead of assuming it.
+
+WHAT I WANT
+A. A private repository with the declarative config only. A secrets.fake.yaml with one stub per !secret key, and a stub for each !include that stays on the server. A check that fails if a reference has no stub.
+B. A two-way sync between /config and the repository (on HA OS: a GitOps app such as HA GitOps, https://github.com/mmornati/ha-gitops, a fork of https://github.com/askb/ha-gitops; otherwise a small script with git pull and a scheduled commit of drift on a separate branch, opened as a PR).
+C. One CI job per pull request, steps cheapest first, stop at the first failure: yamllint and formatting, a workflow linter and a workflow security audit, a secret scan of the PR&#39;s commits, Home Assistant&#39;s own config check, then a smoke boot.
+D. Smoke boot: boot the exact production Home Assistant version in Docker with the config and the fake secrets, no published port; wait for the &#34;Home Assistant initialized&#34; log line, then 20 seconds; probe the frontend from inside the container; fail on any ERROR or CRITICAL line that does not match an allowlist of precise regular expressions, each with a comment saying why it is expected in CI. Report allowlist entries that matched nothing.
+E. The production version read from a tracked file (Home Assistant writes .HA_VERSION), never hardcoded.
+F. Drift PRs (the branch the sync uses) merge themselves when the CI is green. Every other PR is merged by a human.
+G. A daily workflow that runs the same checks against the latest stable Home Assistant and opens an issue &#34;do not upgrade yet&#34; when they fail, closed automatically when they pass or when production reaches that version.
+H. A weekly secret scan of the full history.
+I. After a sync brings new commits, reload what packages define (templates, helpers, scripts, timers), not only automations.
+
+GUARDRAILS (non-negotiable)
+- Nothing from secrets.yaml, .storage, databases, logs or tokens ever goes to Git. Run a secret scan on the first commit before pushing it.
+- No coding agent writes to the server. Changes reach the house only through a merged pull request.
+- Never auto-merge anything but drift PRs.
+- No blanket allowlist entry (&#34;ERROR&#34;). One message, one entry, one comment.
+- A self-hosted runner, if I want one, runs in Docker with its own Docker daemon, with no access to my home network beyond what the jobs need, and never holds a write token.
+- On a free private repository, keep the CI as one job and don&#39;t re-run it on the merge commit: every job is billed rounded up to the minute.
+
+TEST CASES
+1. A PR with a template that references a helper that does not exist -&gt; the config check may pass, the smoke boot must fail on the log line.
+2. A PR that adds &#34;!secret new_key&#34; without a stub -&gt; CI fails and says which key.
+3. A PR that adds an API key in plain text -&gt; the secret scan fails.
+4. An automation edited in the UI -&gt; a drift PR appears, CI runs, and it merges itself when green.
+5. A drift PR that breaks the boot -&gt; it stays open and I am told.
+6. A new stable release that fails the smoke boot with my config -&gt; an issue &#34;do not upgrade yet&#34; is opened, and closes itself later.
+
+METHOD
+First show me the plan and the files you would create, and ask your questions. Then do it in this order: .gitignore and the first commit (after a secret scan), the fake secrets, the CI with the config check, the smoke boot with an empty allowlist (add entries one by one with me), the sync, auto-merge of drift, the daily watch. Make one deliberate mistake in a test PR to prove the smoke boot catches it before we rely on it.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+<p>Two tips. Start with the smoke boot and an empty allowlist, and add entries one by one with a comment each: the allowlist is where bugs hide if you are lazy. And let drift PRs merge themselves only after the CI has been red for a real reason at least once, so you know it bites.</p>
+
+<h2 class="relative group">How it was made
+    <div id="how-it-was-made" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-made" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Most of the CI, the tests and the runner were written in Claude Code sessions on the repository itself, and so were some of the fork&rsquo;s changes, which is a nice circularity: the agents built the gate they now have to pass. The numbers above come from the GitHub API and the repository&rsquo;s README; the fork&rsquo;s history from its changelog. The screenshots were taken by that session on the demo box described above. My part: the rule that no agent touches the server, the rule that only drift merges itself, and every merge that wasn&rsquo;t drift.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/cover.jpg"/></item></channel></rss>

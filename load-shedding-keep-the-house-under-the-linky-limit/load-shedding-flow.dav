@@ -1,0 +1,64 @@
+dav 1
+title "Load shedding: one load at a time, last one back first"
+
+node linky "Linky" [icon: monitor, sub: "total VA, every ~60 s"]
+
+group ha "Home Assistant" [color: blue] {
+  node eval "Evaluation" [icon: logic, sub: "on every reading"]
+  node stack "Shed stack" [icon: database, sub: "flags that survive restarts"]
+}
+
+group loads "Loads, in order" [color: orange] {
+  node wh1 "Water heater 1" [icon: device, sub: "~2.4 kW"]
+  node wh2 "Water heater 2" [icon: device, sub: "~2.9 kW"]
+  node evse "Wallbox" [icon: device, sub: "paused, last resort"]
+}
+
+node phone "Phone" [icon: mobile, sub: "one notification, updated"]
+
+linky --> eval : "reading"
+eval --> stack : "push / pop"
+eval --> wh1 : "off / on"
+eval --> wh2 : "off / on"
+eval --> evse : "pause / resume"
+eval --> phone : "alert"
+
+step "One reading above the threshold" {
+  desc "16.8 kVA against a 16.5 kVA threshold. Nothing is cut yet: the evaluation only writes down the time of this reading."
+  state linky [badge: "16.8 kVA", color: yellow]
+  animate linky --> eval : "16.8 kVA" [color: yellow, desc: "First reading above: remember when"]
+}
+
+step "Still above on a later reading: shed one load" {
+  desc "A second reading, at least 30 seconds newer, is still above. The first load in the order that is drawing power right now is switched off."
+  state linky [badge: "17.1 kVA", color: red]
+  state wh1 [badge: "off", color: red]
+  animate linky --> eval : "17.1 kVA" [color: red, desc: "Two readings in a row: it is real"]
+  animate eval --> wh1 : "switch off" [color: red, desc: "Thermal storage goes first"]
+  animate eval --> stack : "push water heater 1" [desc: "The flag is the truth, even after a restart"]
+  animate eval --> phone : "load shedding active" [icon: mail, color: red, desc: "What was cut, and why"] {
+    code text "The notification" ```
+      Water heater 1 switched off (2.4 kW):
+      the house was at 17.1 kVA (threshold 16.5 kVA).
+      Back on automatically, one load at a time,
+      after 10 minutes under the threshold.
+    ```
+  }
+}
+
+step "Wait for the effect, then the next one" {
+  desc "At least 90 seconds later, so the next reading shows what the first cut did. Still above: the next load goes."
+  state wh2 [badge: "off", color: red]
+  animate eval --> wh2 : "switch off" [color: red, desc: "One load per step, never all at once"]
+  animate eval --> stack : "push water heater 2" [desc: "The stack keeps the order: the last one in is the first one back"]
+}
+
+step "Ten minutes low enough: last one back first" {
+  desc "The house must stay under (threshold minus that load minus 1 kVA) for 10 minutes. Then the last load shed comes back, alone. The next one waits for another 10 minutes."
+  state linky [badge: "12.4 kVA", color: green]
+  state wh2 [badge: "on", color: green]
+  animate linky --> eval : "12.4 kVA for 10 min" [color: green, desc: "Under 16.5 - 2.9 - 1 = 12.6 kVA, ten minutes in a row"]
+  animate eval --> stack : "pop water heater 2" [color: green, desc: "The flag goes before the switch, so it is not taken for a manual restart"]
+  animate eval --> wh2 : "switch on" [color: green, desc: "Only if its own heating cycle would still run it now"]
+  animate eval --> phone : "notification updated" [icon: mail, color: green, desc: "No new push for a restore"]
+}

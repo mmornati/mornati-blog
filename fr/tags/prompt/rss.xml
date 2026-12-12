@@ -1,0 +1,1446 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Prompt on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/prompt/</link><description>Recent content in Prompt on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sat, 12 Dec 2026 07:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/prompt/rss.xml" rel="self" type="application/rss+xml"/><item><title>Mon Home Assistant vit dans Git : 236 pull requests, un smoke boot, et des agents qui ne touchent jamais au serveur</title><link>https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/</link><pubDate>Sat, 12 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/</guid><description>L&amp;rsquo;app HA GitOps (mon fork d&amp;rsquo;askb/ha-gitops) garde /config et un dépôt GitHub privé synchronisés dans les deux sens. Chaque PR passe par un seul job de CI : lint, recherche de secrets, vérification de configuration de Home Assistant, et un smoke boot de la version de production dans Docker qui échoue sur toute erreur inattendue dans le journal. Les PR de dérive venues de l&amp;rsquo;interface se fusionnent seules quand elles sont vertes ; celles des humains et des agents jamais. Ce que le fork a ajouté, avec des captures de son panneau sur une box de démo. Une veille quotidienne démarre la prochaine version stable et ouvre une issue avant une mise à jour. Le runner auto-hébergé, les coûts, les chiffres, et la recette.</description><content:encoded><![CDATA[<p>Les quatre derniers articles de ce blog décrivaient des automatisations : <a href="https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/" >le délestage</a>, <a href="https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/" >les alertes de fuite</a>, <a href="https://blog.mornati.net/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/" >deux voitures sur un compteur</a>, <a href="https://blog.mornati.net/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/" >un déshumidificateur</a>. Chacun finit par « écrit dans une session Claude Code sur le dépôt de ma configuration Home Assistant ». Cet article parle de ce dépôt, parce que c&rsquo;est la raison pour laquelle je laisse des agents de code écrire des automatisations pour ma maison.</p>
+<p><strong>Aucun agent ne modifie jamais un fichier sur le serveur Home Assistant.</strong> Ils ouvrent des pull requests. Une machine démarre Home Assistant avec la modification. Je fusionne. Le serveur récupère.</p>
+
+<h2 class="relative group">La boucle
+    <div id="la-boucle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-boucle" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La configuration (<code>configuration.yaml</code>, <code>automations.yaml</code>, les packages, les templates, les scripts, les tableaux de bord en YAML) vit dans un dépôt GitHub privé. L&rsquo;app HA GitOps (on y revient plus bas) le garde synchronisé avec <code>/config</code>, dans les deux sens :</p>
+<ul>
+<li><strong>De Git vers la maison</strong> : après un merge, l&rsquo;add-on récupère les nouveaux commits sur le serveur. Il recharge les automatisations tout seul ; une petite automatisation à moi recharge le reste de ce que définissent les packages (templates, helpers, minuteries, scripts), pour qu&rsquo;un package fusionné ne tourne pas sans ses helpers jusqu&rsquo;au prochain redémarrage.</li>
+<li><strong>De la maison vers Git</strong> : quand quelque chose change dans <code>/config</code> (j&rsquo;ai modifié une automatisation dans l&rsquo;interface, une mise à jour HACS a réécrit un fichier), l&rsquo;add-on le commite sur une branche <code>auto-backup/</code> et ouvre une pull request.</li>
+</ul>
+<p>Les secrets ne vont jamais dans Git. <code>secrets.yaml</code>, <code>.storage/</code>, les bases de données et les journaux sont ignorés. Pour la CI, un <code>secrets.fake.yaml</code> contient un bouchon pour chaque clé <code>!secret</code>, et la CI échoue si une référence n&rsquo;a pas de bouchon.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-flow.svg" alt="D&#39;une branche à la maison, et de l&#39;interface vers Git. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape." loading="lazy">
+  </a>
+  <figcaption><span>D&#39;une branche à la maison, et de l&#39;interface vers Git. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-flow.html" target="_blank" rel="noopener">Le jouer pas à pas</a><a href="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-flow.dav">Source du schéma (.dav)</a></span>
+  </figcaption>
+</figure>
+
+<h2 class="relative group">L&rsquo;app : un fork, et ce qu&rsquo;il a ajouté
+    <div id="lapp--un-fork-et-ce-quil-a-ajouté" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lapp--un-fork-et-ce-quil-a-ajout%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La synchronisation est faite par <strong>HA GitOps</strong>, une app Home Assistant (un add-on, dans l&rsquo;ancien vocabulaire). L&rsquo;idée et les premières versions ne sont pas de moi : elles viennent de <a href="https://github.com/askb/ha-gitops"  target="_blank" rel="noreferrer">askb/ha-gitops</a>, d&rsquo;Anil Belur. C&rsquo;est là que sont nés les principes de cet article : pas de force-push, chaque dérive devient une pull request, une CI avec la vérification de configuration de Home Assistant et un smoke boot conditionne le merge, des faux secrets en CI, et les PR fusionnées reviennent sur la box. Les règles qui reconnaissent un secret écrit en clair dans un fichier ordinaire viennent aussi de là.</p>
+<p>Je l&rsquo;utilise via <a href="https://github.com/mmornati/ha-gitops"  target="_blank" rel="noreferrer">mon fork, mmornati/ha-gitops</a>, qui est celui qui tourne à la maison aujourd&rsquo;hui (0.7.0). Depuis octobre, environ quarante-cinq commits y sont entrés, la plupart parce que quelque chose de réel avait mal tourné sur ma box :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Version</th>
+					<th>Ce qu&rsquo;elle a ajouté</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>0.4.0</td>
+					<td>La synchronisation en temps réel (webhook GitHub signé, un <code>git ls-remote</code> peu coûteux, une surveillance des fichiers), une seule PR de sauvegarde qui avance au lieu d&rsquo;une nouvelle à chaque passage, la configuration vérifiée avant tout rechargement, des entités et des boutons MQTT dans Home Assistant, et le jeton GitHub tenu hors de <code>/config/.git</code> (donc hors des sauvegardes HA)</td>
+			</tr>
+			<tr>
+					<td>0.4.1 – 0.4.3</td>
+					<td>Des corrections venues du terrain : un verrou que BusyBox comprend, plus de faux « conflit de stash » après une sauvegarde fusionnée, une PR de sauvegarde qui s&rsquo;ouvre même quand elle touche des milliers de fichiers</td>
+			</tr>
+			<tr>
+					<td>0.4.4</td>
+					<td>Ne jamais commiter de copies de fichiers secrets, et <strong>retenir</strong> tout fichier qui semble contenir un secret : il reste sur la box et il est listé, jamais envoyé</td>
+			</tr>
+			<tr>
+					<td>0.5.0 – 0.5.2</td>
+					<td>Un panneau dans Home Assistant : ce qui est sur la box, en revue, retenu, ce qui est arrivé sur main, avec abandon, merge, revert et redémarrage ; il suit le thème de Home Assistant</td>
+			</tr>
+			<tr>
+					<td>0.6.0</td>
+					<td>Le moteur en bash remplacé par un paquet Python testé</td>
+			</tr>
+			<tr>
+					<td>0.7.0</td>
+					<td>Moins de fichiers retenus pour rien, et un mot à dire sur ceux qui le sont : <em>ce n&rsquo;est pas un secret, sauvegarde-le</em>, ou <em>ignorer ce fichier</em></td>
+			</tr>
+	</tbody>
+</table>
+<p>Voici le panneau. Ces captures viennent de la vraie app, version 0.7.0, lancée sur une box de démo jetable avec les propres fixtures de test du projet : une configuration fictive « Maison Démo », un faux GitHub et un faux Home Assistant. Aucun fichier, commit ou nom n&rsquo;y vient de ma maison, et le « mot de passe » du fichier retenu est un faux écrit pour la démo.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="auto"
+    alt="Le panneau HA GitOps : deux fichiers pas encore sauvegardés, deux dans la PR de sauvegarde n°1 avec les vérifications passées, un fichier retenu parce qu&rsquo;il semble contenir un secret, et les derniers commits sur main"
+    width="2560"
+    height="1935"
+    src="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel_hu_bb3ee4fe3ede7c1b.webp"
+    srcset="/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel_hu_bb3ee4fe3ede7c1b.webp 800w, /fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel_hu_aab1e9e9a6d38d6c.webp 1280w"
+    sizes="(min-width: 768px) 50vw, 65vw"
+    data-zoom-src="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel.webp"></figure>
+<p><em>La box face à GitHub, d&rsquo;un coup d&rsquo;œil. Le <code>mqtt.yaml</code> retenu est ouvert : la règle qui l&rsquo;a retenu, et les deux choix ajoutés en 0.7.0. Son contenu n&rsquo;est jamais affiché, ni envoyé à GitHub.</em></p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="auto"
+    alt="Le même panneau sur un téléphone, en thème sombre"
+    width="780"
+    height="1688"
+    src="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel-phone.webp"
+    srcset="/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel-phone.webp 800w, /fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel-phone.webp 1280w"
+    sizes="(min-width: 768px) 50vw, 65vw"
+    data-zoom-src="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel-phone.webp"></figure>
+<p><em>Sur un téléphone, en thème sombre : le panneau suit le thème qu&rsquo;utilise Home Assistant.</em></p>
+
+<h2 class="relative group">Un seul job de CI, le moins cher d&rsquo;abord
+    <div id="un-seul-job-de-ci-le-moins-cher-dabord" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#un-seul-job-de-ci-le-moins-cher-dabord" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Chaque pull request lance un seul job, et ses étapes s&rsquo;arrêtent au premier échec :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Étape</th>
+					<th>Ce qu&rsquo;elle attrape</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>yamllint, Prettier, actionlint, zizmor</td>
+					<td>Syntaxe, style, et workflows dangereux</td>
+			</tr>
+			<tr>
+					<td>gitleaks</td>
+					<td>Un secret commité par erreur</td>
+			</tr>
+			<tr>
+					<td>Vérification de configuration Home Assistant</td>
+					<td>Une configuration invalide, pour la version de production</td>
+			</tr>
+			<tr>
+					<td><strong>Smoke boot</strong></td>
+					<td>Tout ce que la vérification ne voit pas</td>
+			</tr>
+	</tbody>
+</table>
+<p>Le smoke boot est l&rsquo;étape qui compte. Il démarre <strong>exactement la version de Home Assistant qui tourne en production</strong> dans Docker, avec cette configuration et les faux secrets, attend « Home Assistant initialized », attend encore 20 secondes pour les intégrations lentes, interroge l&rsquo;interface depuis le conteneur, puis lit le journal. <strong>Toute ligne ERROR ou CRITICAL fait échouer la PR</strong>, sauf si elle correspond à l&rsquo;un des 20 motifs précis d&rsquo;une liste d&rsquo;exceptions (pas de broker MQTT en CI, pas d&rsquo;appareils du réseau local, pas d&rsquo;identifiants cloud). Le script signale aussi les exceptions qui n&rsquo;ont rien attrapé, pour qu&rsquo;on les retire quand elles ne servent plus.</p>
+<p>Une vérification statique dit que le YAML est valide. Un smoke boot dit que Home Assistant démarre avec, et que rien ne se plaint. L&rsquo;écart entre les deux, c&rsquo;est là que vivent les erreurs d&rsquo;exécution : un template qui n&rsquo;échoue qu&rsquo;au rendu, un helper référencé avant d&rsquo;exister, une intégration qui refuse une option au démarrage.</p>
+<p>En plus du smoke boot, la plupart des packages ont leur propre test de rejeu (30 dossiers sous <code>tests/</code>), lancé à la main ou par l&rsquo;agent avant la PR. Ce sont eux, les « N vérifications » des articles précédents.</p>
+
+<h2 class="relative group">Qui fusionne quoi
+    <div id="qui-fusionne-quoi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#qui-fusionne-quoi" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p><strong>Les PR de dérive se fusionnent seules.</strong> Une PR d&rsquo;une branche <code>auto-backup/</code> est fusionnée automatiquement dès que le job de CI est vert. C&rsquo;est la maison qui dit à Git ce qui a changé, et ça tourne déjà depuis un moment. Si elle échoue en CI, elle reste ouverte et je regarde.</p>
+<p><strong>Celles des humains et des agents jamais.</strong> Je les lis, et je les fusionne. C&rsquo;est tout le contrat avec les agents de code : ils peuvent tout écrire, tout tester et tout proposer, mais le seul chemin vers la maison passe par une CI verte et mon clic.</p>
+
+<h2 class="relative group">Où tourne la CI, et ce qu&rsquo;elle coûte
+    <div id="où-tourne-la-ci-et-ce-quelle-coûte" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#o%c3%b9-tourne-la-ci-et-ce-quelle-co%c3%bbte" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le dépôt est privé, sur l&rsquo;offre gratuite. GitHub facture chaque job arrondi à la minute supérieure : des jobs parallèles séparés pour chaque vérification coûtaient environ 11 minutes facturées par push pour 4 minutes de travail. C&rsquo;est maintenant un seul job, et rien ne tourne sur le commit de merge (la PR a déjà testé le résultat fusionné).</p>
+<p>Le job peut aussi tourner sur un <strong>runner auto-hébergé</strong> sur un mini-PC à la maison, quand une variable du dépôt le dit. Il tourne dans Docker avec son propre démon Docker, derrière un pare-feu qui le tient à l&rsquo;écart du réseau de la maison. Un interrupteur optionnel bascule la variable automatiquement quand les minutes gratuites sont presque épuisées. Le jeton d&rsquo;écriture de l&rsquo;auto-merge ne quitte jamais les runners de GitHub.</p>
+
+<h2 class="relative group">La veille avant une mise à jour
+    <div id="la-veille-avant-une-mise-à-jour" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-veille-avant-une-mise-%c3%a0-jour" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Un second workflow tourne tous les jours : la même vérification et le même smoke boot, mais avec <strong>la dernière version stable</strong> de Home Assistant au lieu de celle de production. S&rsquo;il échoue, il ouvre une issue étiquetée <code>ha-upgrade-blocker</code> : « ne pas mettre à jour le serveur tant que ce n&rsquo;est pas fermé ». L&rsquo;issue se ferme toute seule quand la veille repasse, ou quand la production a rattrapé cette version et que les vérifications des PR la couvrent.</p>
+<p>Elle s&rsquo;est déclenchée une fois jusqu&rsquo;ici. Le 3 décembre, le smoke boot de la 2026.12.0 a échoué avec cette configuration. L&rsquo;issue me l&rsquo;a rappelé chaque jour, et s&rsquo;est fermée le 6 décembre quand la production est passée en 2026.12.0. Un troisième workflow, hebdomadaire, recherche des secrets dans tout l&rsquo;historique.</p>
+
+<h2 class="relative group">Les chiffres
+    <div id="les-chiffres" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-chiffres" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Depuis le 19 juillet 2026</th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Pull requests</td>
+					<td>236</td>
+			</tr>
+			<tr>
+					<td>Ouvertes par des sessions Claude Code</td>
+					<td>134</td>
+			</tr>
+			<tr>
+					<td>Sauvegardes de dérive venues de la maison</td>
+					<td>95</td>
+			</tr>
+			<tr>
+					<td>Dependabot (mises à jour des workflows)</td>
+					<td>4</td>
+			</tr>
+			<tr>
+					<td>Fusionnées</td>
+					<td>218</td>
+			</tr>
+			<tr>
+					<td>Issues « ne pas mettre à jour »</td>
+					<td>1</td>
+			</tr>
+	</tbody>
+</table>
+<p>La courbe dit le reste : 4 pull requests en juillet, 29 en septembre, 44 en octobre, <strong>131 en novembre</strong>. C&rsquo;est là qu&rsquo;a été construit l&rsquo;essentiel de ce que ce blog a décrit ces derniers temps. Ça n&rsquo;aurait pas été possible, ou en tout cas pas raisonnable, en modifiant des fichiers sur le serveur.</p>
+
+<h2 class="relative group">La recette pour votre assistant
+    <div id="la-recette-pour-votre-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-recette-pour-votre-assistant" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Vous n&rsquo;avez pas besoin de mon dépôt pour faire ça. Donnez cette recette à votre assistant (Claude, ChatGPT, celui que vous utilisez) ; c&rsquo;est la mise en place, dans l&rsquo;ordre où je la referais.</p>
+<aside class="ai-prompt not-prose" aria-label="Recette pour votre assistant IA">
+  <p class="ai-prompt__title">Recette pour votre assistant IA</p>
+  <p class="ai-prompt__intro">Mon code ne marcherait pas chez vous : pas les mêmes appareils, pas les mêmes capteurs. Donnez plutôt cette recette à votre assistant IA. Elle décrit l&#39;intention, les règles, les garde-fous et des cas de test tirés de mes données, et lui demande de partir de votre installation.</p>
+  <details>
+    <summary>Lire la recette</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECETTE : mettre ma configuration Home Assistant dans Git, avec une CI qui la démarre avant que quoi que ce soit n&#39;arrive à la maison
+Source : https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/
+
+Tu vas m&#39;aider à mettre ça en place pour MON Home Assistant. Avance étape par étape, et attends ma confirmation avant tout ce qui écrit sur mon serveur ou sur GitHub.
+
+AVANT DE FAIRE QUOI QUE CE SOIT
+1. Demande-moi : comment Home Assistant est installé (HA OS avec add-ons, conteneur, core), quelle version tourne en production, si j&#39;ai déjà un dépôt Git pour la configuration, et si j&#39;utilise GitHub (dépôt public ou privé, offre gratuite ou non).
+2. Liste ce qu&#39;il y a dans mon /config et trie-le : la configuration déclarative à suivre (configuration.yaml, automatisations, scripts, packages, templates, blueprints, tableaux de bord YAML, configuration ESPHome et Zigbee2MQTT), les secrets, l&#39;état d&#39;exécution et les fichiers générés à ignorer. Montre-moi le .gitignore que tu proposes avant de le créer.
+3. Liste chaque clé !secret et chaque !include d&#39;un fichier qui ne sera pas dans Git.
+4. Demande-moi si je veux que les changements faits dans l&#39;interface reviennent automatiquement dans Git, et si j&#39;ai une machine à la maison qui pourrait faire tourner des jobs de CI.
+Si tu ne vois pas ma configuration, demande-moi ces informations au lieu de les supposer.
+
+CE QUE JE VEUX
+A. Un dépôt privé avec seulement la configuration déclarative. Un secrets.fake.yaml avec un bouchon par clé !secret, et un bouchon pour chaque !include qui reste sur le serveur. Une vérification qui échoue si une référence n&#39;a pas de bouchon.
+B. Une synchronisation dans les deux sens entre /config et le dépôt (sur HA OS : une app GitOps comme HA GitOps, https://github.com/mmornati/ha-gitops, fork de https://github.com/askb/ha-gitops ; sinon un petit script avec git pull et un commit planifié de la dérive sur une branche séparée, ouverte en PR).
+C. Un seul job de CI par pull request, étapes les moins chères d&#39;abord, arrêt au premier échec : yamllint et formatage, un linter de workflows et un audit de sécurité des workflows, une recherche de secrets dans les commits de la PR, la vérification de configuration de Home Assistant, puis un smoke boot.
+D. Smoke boot : démarrer exactement la version Home Assistant de production dans Docker avec la configuration et les faux secrets, sans port publié ; attendre la ligne « Home Assistant initialized », puis 20 secondes ; interroger l&#39;interface depuis le conteneur ; échouer sur toute ligne ERROR ou CRITICAL qui ne correspond pas à une liste d&#39;exceptions faite d&#39;expressions régulières précises, chacune avec un commentaire qui dit pourquoi elle est attendue en CI. Signaler les exceptions qui n&#39;ont rien attrapé.
+E. La version de production lue dans un fichier suivi (Home Assistant écrit .HA_VERSION), jamais codée en dur.
+F. Les PR de dérive (la branche utilisée par la synchronisation) se fusionnent seules quand la CI est verte. Toutes les autres PR sont fusionnées par un humain.
+G. Un workflow quotidien qui lance les mêmes vérifications avec la dernière version stable de Home Assistant et ouvre une issue « ne pas mettre à jour » quand elles échouent, fermée automatiquement quand elles passent ou quand la production atteint cette version.
+H. Une recherche de secrets hebdomadaire dans tout l&#39;historique.
+I. Après une synchronisation qui apporte des commits, recharger ce que définissent les packages (templates, helpers, scripts, minuteries), pas seulement les automatisations.
+
+GARDE-FOUS (non négociables)
+- Rien de secrets.yaml, de .storage, des bases de données, des journaux ou des jetons ne va jamais dans Git. Lance une recherche de secrets sur le premier commit avant de le pousser.
+- Aucun agent de code n&#39;écrit sur le serveur. Les changements n&#39;arrivent à la maison que par une pull request fusionnée.
+- Ne jamais fusionner automatiquement autre chose que les PR de dérive.
+- Pas d&#39;exception fourre-tout (« ERROR »). Un message, une entrée, un commentaire.
+- Un runner auto-hébergé, si j&#39;en veux un, tourne dans Docker avec son propre démon Docker, sans accès à mon réseau domestique au-delà de ce dont les jobs ont besoin, et ne détient jamais de jeton d&#39;écriture.
+- Sur un dépôt privé gratuit, garde la CI en un seul job et ne la relance pas sur le commit de merge : chaque job est facturé arrondi à la minute.
+
+CAS DE TEST
+1. Une PR avec un template qui référence un helper qui n&#39;existe pas -&gt; la vérification de configuration peut passer, le smoke boot doit échouer sur la ligne du journal.
+2. Une PR qui ajoute « !secret new_key » sans bouchon -&gt; la CI échoue et dit quelle clé.
+3. Une PR qui ajoute une clé d&#39;API en clair -&gt; la recherche de secrets échoue.
+4. Une automatisation modifiée dans l&#39;interface -&gt; une PR de dérive apparaît, la CI tourne, et elle se fusionne seule quand elle est verte.
+5. Une PR de dérive qui casse le démarrage -&gt; elle reste ouverte et je suis prévenu.
+6. Une nouvelle version stable dont le smoke boot échoue avec ma configuration -&gt; une issue « ne pas mettre à jour » s&#39;ouvre, et se ferme seule plus tard.
+
+MÉTHODE
+Montre-moi d&#39;abord le plan et les fichiers que tu créerais, et pose tes questions. Ensuite fais-le dans cet ordre : .gitignore et premier commit (après une recherche de secrets), les faux secrets, la CI avec la vérification de configuration, le smoke boot avec une liste d&#39;exceptions vide (ajoute les entrées une par une avec moi), la synchronisation, l&#39;auto-merge de la dérive, la veille quotidienne. Fais une erreur volontaire dans une PR de test pour prouver que le smoke boot l&#39;attrape avant qu&#39;on compte dessus.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copié">Copier la recette</button>
+    <a href="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/prompt.txt">Fichier texte (à donner à un agent)</a>
+  </p>
+</aside>
+<p>Deux conseils. Commencez par le smoke boot avec une liste d&rsquo;exceptions vide, et ajoutez les entrées une par une avec un commentaire chacune : c&rsquo;est dans la liste d&rsquo;exceptions que les bugs se cachent si on est paresseux. Et ne laissez les PR de dérive se fusionner seules qu&rsquo;après que la CI a été rouge au moins une fois pour une vraie raison, pour savoir qu&rsquo;elle mord.</p>
+
+<h2 class="relative group">Comment c&rsquo;est fait
+    <div id="comment-cest-fait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-cest-fait" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;essentiel de la CI, des tests et du runner a été écrit dans des sessions Claude Code sur le dépôt lui-même, comme une partie des évolutions du fork, ce qui fait une jolie boucle : les agents ont construit le portail qu&rsquo;ils doivent maintenant franchir. Les chiffres ci-dessus viennent de l&rsquo;API GitHub et du README du dépôt ; l&rsquo;histoire du fork, de son changelog. Les captures ont été faites par cette session sur la box de démo décrite plus haut. Ma part : la règle qu&rsquo;aucun agent ne touche au serveur, la règle que seule la dérive se fusionne seule, et chaque merge qui n&rsquo;était pas de la dérive.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/cover.jpg"/></item><item><title>Ma cave humide gagne tous les jours : un déshumidificateur, le surplus solaire et la nuit en heures creuses</title><link>https://blog.mornati.net/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/</link><pubDate>Fri, 11 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/</guid><description>Deux déclencheurs pour un déshumidificateur : un indicateur de surplus solaire avec hystérésis (300 W injectés pendant 5 minutes pour s&amp;rsquo;allumer, 300 W soutirés pendant 10 minutes pour s&amp;rsquo;éteindre), et un cycle de nuit en heures creuses, jusqu&amp;rsquo;à quatre heures, quand la cave dépasse 85 %. Arrêt à la fin des heures creuses, à la durée maximale, à l&amp;rsquo;objectif atteint, ou quand la prise ne consomme plus rien (l&amp;rsquo;appareil s&amp;rsquo;est arrêté tout seul). Une semaine de données heure par heure : de 92 % à 88 % chaque nuit, de retour à 91,5 % dans l&amp;rsquo;après-midi, pour environ 0,7 kWh par nuit. Ce que ça dit de la cave.</description><content:encoded><![CDATA[<p>Ma cave fait 50 à 60 m², à moitié enterrée, avec une ouverture sur le vide sanitaire qui court sous toute la maison et quelques petites fenêtres sur des puits de lumière qui récupèrent la pluie. Elle tourne autour de <strong>90 % d&rsquo;humidité relative, toute l&rsquo;année</strong>, et les outils rangés là rouillent.</p>
+<p>Il y a un petit déshumidificateur en bas, sur une prise connectée Zigbee. Il consomme environ 217 W quand il tourne, et il n&rsquo;a pas de bac à vider : son eau part directement à l&rsquo;évacuation.</p>
+
+<h2 class="relative group">L&rsquo;automatisation qui ne tournait (presque) jamais
+    <div id="lautomatisation-qui-ne-tournait-presque-jamais" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lautomatisation-qui-ne-tournait-presque-jamais" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La première automatisation était la plus évidente : faire tourner le déshumidificateur avec l&rsquo;électricité gratuite. Quand les panneaux solaires injectent plus que la maison ne consomme et que la cave dépasse 90 %, on l&rsquo;allume ; quand le surplus s&rsquo;arrête, on l&rsquo;éteint.</p>
+<p>En été, ça marche. En hiver, il n&rsquo;y a presque pas de surplus, donc il <strong>ne tourne presque jamais</strong>. La cave est passée de 89 % en octobre à 93-94 % dans la seconde moitié de novembre.</p>
+
+<h2 class="relative group">Un indicateur de surplus qui ne clignote pas
+    <div id="un-indicateur-de-surplus-qui-ne-clignote-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#un-indicateur-de-surplus-qui-ne-clignote-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Avant d&rsquo;arriver à l&rsquo;hiver, une partie de l&rsquo;automatisation d&rsquo;été mérite d&rsquo;être gardée, parce que beaucoup d&rsquo;autres charges peuvent s&rsquo;en servir : l&rsquo;indicateur de surplus.</p>
+<p>Un « injection &gt; 0 » naïf bascule à chaque fois qu&rsquo;une bouilloire démarre. L&rsquo;indicateur a donc une <strong>hystérésis</strong>, sur la propre mesure réseau du compteur :</p>
+<ul>
+<li><strong>éteint → allumé</strong> : la maison injecte au moins 300 W pendant 5 minutes ;</li>
+<li><strong>allumé → éteint</strong> : la maison soutire au moins 300 W pendant 10 minutes ;</li>
+<li>entre les deux (petite injection, petit soutirage), il garde son état.</li>
+</ul>
+<p>Le seuil d&rsquo;extinction est un soutirage, exprès : la charge qu&rsquo;il allume (le déshumidificateur, 217 W) mange une partie du surplus, et ne doit pas s&rsquo;éteindre elle-même en le faisant. Et un compteur qui ne répond plus rend l&rsquo;indicateur indisponible, jamais « surplus » : une première version lisait une valeur morte comme 0, décidait que 0 ≥ 0, et allumait des charges.</p>
+
+<h2 class="relative group">Le cycle de nuit
+    <div id="le-cycle-de-nuit" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-cycle-de-nuit" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;hiver demandait un second déclencheur. L&rsquo;électricité est moins chère la nuit en heures creuses, alors le déshumidificateur tourne aussi à ce moment-là :</p>
+<ul>
+<li><strong>Démarrage</strong> au début de la plage d&rsquo;heures creuses de nuit, si la cave dépasse <strong>85 %</strong> (réglable) et que la prise est éteinte. Si elle est déjà allumée (quelqu&rsquo;un, ou l&rsquo;automatisation solaire, la fait tourner), ce n&rsquo;est pas la nôtre et on n&rsquo;y touche pas.</li>
+<li><strong>Arrêt</strong> au premier de : la fin de la plage, le compteur qui quitte les heures creuses, <strong>quatre heures</strong> (réglable), la cave à 80 % (5 points sous le démarrage), ou <strong>une prise qui consomme moins de 10 W pendant 10 minutes</strong> alors qu&rsquo;elle est allumée.</li>
+</ul>
+<p>Ce dernier cas est un filet de sécurité. Beaucoup de déshumidificateurs s&rsquo;arrêtent tout seuls quand leur bac est plein, et la prise le voit : allumée, mais elle ne consomme rien. Le mien est relié directement à l&rsquo;évacuation, donc pas de bac plein possible, mais le contrôle reste, parce que le bac n&rsquo;est pas la seule façon de s&rsquo;arrêter : une panne, son propre interrupteur, ou une coupure de courant après laquelle il ne redémarre pas ressemblent exactement à ça vu de la prise. Une alerte, et pas de nouvel essai cette nuit-là : un déshumidificateur qui « tourne » quatre heures à 2 W est pire qu&rsquo;un appareil qu&rsquo;on sait éteint.</p>
+<p>Deux garde-fous viennent de la réflexion sur les redémarrages (Home Assistant redémarre une vingtaine de fois par semaine ici) :</p>
+<ul>
+<li>seul le cycle de nuit éteint ce qu&rsquo;il a allumé, grâce à un drapeau qui survit aux redémarrages ;</li>
+<li>toutes les 15 minutes et au démarrage, un filet de sécurité compare le drapeau à la fin de la plage et à la durée maximale, calculées depuis l&rsquo;heure de début. Un déclencheur raté pendant un redémarrage ne peut pas laisser le déshumidificateur tourner toute la journée.</li>
+</ul>
+<p>Le package est rejoué dans l&rsquo;image Home Assistant de production avec une fausse prise et de faux capteurs : <strong>48 vérifications</strong>, dont un appareil qui cesse de consommer, un redémarrage au milieu du cycle, l&rsquo;automatisation solaire qui touche la prise pendant notre cycle, et un capteur d&rsquo;humidité qui disparaît.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/cellar-dehumidifier-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/cellar-dehumidifier-flow.svg" alt="Deux déclencheurs, une prise, et quatre façons de s&#39;arrêter. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape." loading="lazy">
+  </a>
+  <figcaption><span>Deux déclencheurs, une prise, et quatre façons de s&#39;arrêter. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/cellar-dehumidifier-flow.html" target="_blank" rel="noopener">Le jouer pas à pas</a><a href="https://blog.mornati.net/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/cellar-dehumidifier-flow.dav">Source du schéma (.dav)</a></span>
+  </figcaption>
+</figure>
+
+<h2 class="relative group">Une semaine de données
+    <div id="une-semaine-de-données" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#une-semaine-de-donn%c3%a9es" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le cycle de nuit a démarré dans la nuit du 29 au 30 novembre. Depuis, il a tourné <strong>chaque nuit, de 1 h 24 à 5 h 24</strong> : quatre heures, le maximum. Il n&rsquo;a jamais atteint son objectif de 80 %, et il ne s&rsquo;est jamais arrêté tout seul.</p>
+<p>Voici deux journées typiques, heure par heure :</p>
+
+<div class="chart">
+  <canvas id="chart-3c336b4ee44973c53d9db9e2eb676da4"></canvas>
+  <script type="text/javascript">
+    window.addEventListener("DOMContentLoaded", (event) => {
+      const ctx = document.getElementById("chart-3c336b4ee44973c53d9db9e2eb676da4");
+      const chart = new Chart(ctx, {
+        
+type: 'line',
+data: {
+  labels: ["4 déc. 00h", "4 déc. 01h", "4 déc. 02h", "4 déc. 03h", "4 déc. 04h", "4 déc. 05h", "4 déc. 06h", "4 déc. 07h", "4 déc. 08h", "4 déc. 09h", "4 déc. 10h", "4 déc. 11h", "4 déc. 12h", "4 déc. 13h", "4 déc. 14h", "4 déc. 15h", "4 déc. 16h", "4 déc. 17h", "4 déc. 18h", "4 déc. 19h", "4 déc. 20h", "4 déc. 21h", "4 déc. 22h", "4 déc. 23h", "5 déc. 00h", "5 déc. 01h", "5 déc. 02h", "5 déc. 03h", "5 déc. 04h", "5 déc. 05h", "5 déc. 06h", "5 déc. 07h", "5 déc. 08h", "5 déc. 09h", "5 déc. 10h", "5 déc. 11h", "5 déc. 12h", "5 déc. 13h", "5 déc. 14h", "5 déc. 15h", "5 déc. 16h", "5 déc. 17h", "5 déc. 18h", "5 déc. 19h", "5 déc. 20h", "5 déc. 21h", "5 déc. 22h", "5 déc. 23h"],
+  datasets: [
+    { label: "Humidité de la cave (%)", data: [92.2, 91.9, 90.0, 89.1, 88.4, 88.0, 89.4, 90.1, 90.5, 90.9, 90.9, 89.4, 90.4, 90.3, 90.8, 91.3, 91.5, 91.7, 91.8, 91.8, 91.9, 91.9, 91.9, 92.0, 92.0, 91.7, 89.9, 88.9, 88.1, 87.8, 89.0, 89.8, 90.2, 90.5, 90.8, 91.0, 91.2, 91.3, 91.5, 91.5, 91.5, 91.5, 91.5, 91.5, 91.5, 91.6, 91.7, 91.7], borderColor: '#2b46d6', backgroundColor: '#2b46d6', pointRadius: 0, borderWidth: 2, tension: 0.3 },
+    { label: "Cycle de nuit en marche", data: [null, 86, 86, 86, 86, 86, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 86, 86, 86, 86, 86, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], borderColor: '#e4002b', backgroundColor: '#e4002b', pointRadius: 0, borderWidth: 6 }
+  ]
+},
+options: {
+  scales: { x: { ticks: { maxTicksLimit: 12 } }, y: { suggestedMin: 85, suggestedMax: 93 } },
+  plugins: { legend: { labels: { usePointStyle: true } } }
+}
+
+      });
+    });
+  </script>
+</div>
+
+<p>La forme est la même chaque jour :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Avant le cycle (minuit)</td>
+					<td>environ 92 %</td>
+			</tr>
+			<tr>
+					<td>Fin du cycle (5 h)</td>
+					<td>environ 88 %</td>
+			</tr>
+			<tr>
+					<td>Milieu d&rsquo;après-midi</td>
+					<td>de retour à 91,5 %</td>
+			</tr>
+			<tr>
+					<td>Énergie</td>
+					<td>environ 0,7 kWh par nuit, à peu près 0,11 € au prix des heures creuses</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Le déshumidificateur gagne chaque nuit. La cave gagne chaque jour.</strong> Huit heures après le cycle, les quatre points sont revenus.</p>
+<p>La moyenne hebdomadaire a un peu bougé (91,2 % la semaine d&rsquo;avant, 90,0 % la première semaine avec le cycle, 88,4 % le 7 décembre), mais la météo a changé aussi, et les semaines précédentes montaient et descendaient de deux points toutes seules. Je n&rsquo;appellerais pas ça un résultat.</p>
+
+<h2 class="relative group">Ce que les données disent de la cave
+    <div id="ce-que-les-données-disent-de-la-cave" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-les-donn%c3%a9es-disent-de-la-cave" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Cette courbe est la chose la plus utile que l&rsquo;automatisation ait produite, et elle ne parle pas du déshumidificateur.</p>
+<p>Une cave qui sèche de quatre points en quatre heures et les reprend en huit est une cave où <strong>l&rsquo;humidité entre plus vite qu&rsquo;une machine de 217 W ne peut l&rsquo;enlever</strong>. Le vide sanitaire, les puits de lumière sans évacuation, les murs contre la terre : l&rsquo;eau vient de quelque part, tout le temps. Un plus gros déshumidificateur déplacerait la ligne, pas la cause.</p>
+<p>Les prochaines étapes ne sont donc pas dans Home Assistant. Ce sont une évacuation pour les puits de lumière, l&rsquo;ouverture du vide sanitaire, et les murs. Le travail de Home Assistant sera de mesurer si chacune change la courbe de l&rsquo;après-midi. C&rsquo;est la partie que je lui confie.</p>
+
+<h2 class="relative group">La recette pour votre assistant
+    <div id="la-recette-pour-votre-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-recette-pour-votre-assistant" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Votre cave, votre déshumidificateur et votre tarif ne sont pas les miens. Donnez cette recette à votre assistant (Claude, ChatGPT, celui que vous utilisez), idéalement connecté à votre Home Assistant. Elle lui demande de mesurer avant et après, et de vous dire honnêtement si la machine gagne.</p>
+<aside class="ai-prompt not-prose" aria-label="Recette pour votre assistant IA">
+  <p class="ai-prompt__title">Recette pour votre assistant IA</p>
+  <p class="ai-prompt__intro">Mon code ne marcherait pas chez vous : pas les mêmes appareils, pas les mêmes capteurs. Donnez plutôt cette recette à votre assistant IA. Elle décrit l&#39;intention, les règles, les garde-fous et des cas de test tirés de mes données, et lui demande de partir de votre installation.</p>
+  <details>
+    <summary>Lire la recette</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECETTE : faire tourner un déshumidificateur sur le surplus solaire et la nuit en heures creuses, et mesurer s&#39;il gagne (Home Assistant)
+Source : https://blog.mornati.net/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/
+
+Tu vas m&#39;aider à construire ça dans MON Home Assistant. Ne copie pas les seuils de quelqu&#39;un d&#39;autre : pars de ma pièce, de ma prise et de mon tarif.
+
+AVANT D&#39;ÉCRIRE QUOI QUE CE SOIT
+1. Trouve : le ou les capteurs d&#39;humidité de la pièce (et un second de secours, s&#39;il existe), la prise du déshumidificateur (interrupteur, puissance, énergie), ma mesure réseau (soutirage/injection, avec sa convention de signe), et comment Home Assistant connaît mes heures creuses (capteur de tarif du compteur, planning, calendrier).
+2. Lis l&#39;historique de puissance de la prise : ce qu&#39;elle consomme quand le déshumidificateur tourne, et quand l&#39;appareil s&#39;est arrêté tout seul (bac plein s&#39;il en a un, ou son propre interrupteur : la plupart ne consomment alors presque plus rien). Demande-moi s&#39;il a un bac ou s&#39;il est relié à une évacuation.
+3. Lis au moins quatre semaines d&#39;humidité, heure par heure : le cycle de la journée, les moyennes de la semaine, et la vitesse de remontée après chaque passage du déshumidificateur.
+4. Liste les automatisations qui pilotent déjà cette prise.
+5. Pose-moi les questions utiles, puis attends mes réponses : l&#39;humidité visée, la durée maximale acceptée par nuit, comment je veux être prévenu que l&#39;appareil s&#39;est arrêté.
+Si tu n&#39;as pas accès à mon Home Assistant, demande-moi ces informations au lieu de les supposer.
+
+CE QUE JE VEUX
+A. Un indicateur de surplus solaire avec hystérésis, réutilisable par d&#39;autres charges : allumé quand la maison injecte au moins 300 W pendant 5 minutes, éteint quand elle soutire au moins 300 W pendant 10 minutes, inchangé entre les deux. Seuils et délais dans des helpers. Un compteur indisponible rend l&#39;indicateur indisponible, jamais « allumé ».
+B. En journée : déshumidificateur allumé quand l&#39;indicateur de surplus s&#39;allume et que la pièce dépasse le seuil ; éteint quand l&#39;indicateur s&#39;éteint.
+C. Cycle de nuit : démarrage au début de la plage d&#39;heures creuses de nuit si la pièce dépasse le seuil (85 % pour commencer) et que la prise est éteinte. Un drapeau « cycle de nuit lancé par nous » et son heure de début, tous deux dans des helpers.
+D. Arrêt au premier de : fin de la plage, tarif qui quitte les heures creuses, durée maximale (4 h pour commencer), pièce 5 points sous le seuil, ou prise allumée mais sous 10 W pendant 10 minutes (l&#39;appareil s&#39;est arrêté tout seul : bac plein, panne, coupure sans redémarrage ; une alerte, pas de nouvel essai cette nuit-là). Garde ce contrôle même si l&#39;appareil est relié à une évacuation..
+E. Un compteur d&#39;énergie jour et mois pour la prise, et son coût au prix des heures creuses.
+F. Un interrupteur de pause pour le cycle de nuit.
+
+GARDE-FOUS (non négociables)
+- Le cycle de nuit n&#39;éteint que ce qu&#39;il a allumé (son propre drapeau). Si la prise était déjà allumée, ce n&#39;est pas la nôtre.
+- Si quelqu&#39;un, ou l&#39;automatisation de jour, éteint la prise pendant notre cycle, efface simplement notre drapeau.
+- Un filet de sécurité toutes les 15 minutes et au démarrage : notre drapeau allumé et la plage terminée (calculée depuis l&#39;heure de début, pas depuis un déclencheur) ou la durée maximale dépassée -&gt; arrêt. Un déclencheur raté pendant un redémarrage ne doit jamais le laisser tourner toute la journée.
+- Aucune valeur d&#39;humidité sur aucun capteur : pas de démarrage.
+- L&#39;indicateur de surplus ne doit pas s&#39;éteindre à cause de la charge qu&#39;il a allumée.
+
+CAS DE TEST (faits réels, novembre-décembre 2026, un déshumidificateur de 217 W dans une cave de 50-60 m²)
+1. 1 h 24, début de la plage de nuit, cave à 92 %, prise éteinte -&gt; démarrage.
+2. 5 h 24, quatre heures plus tard, cave à 88 % (objectif de 80 % non atteint) -&gt; arrêt sur la durée maximale.
+3. Prise allumée, 3 W pendant 10 minutes -&gt; appareil arrêté : on éteint la prise, une alerte, pas de redémarrage cette nuit.
+4. Home Assistant redémarre à 5 h 20 et revient à 5 h 40 -&gt; le filet de sécurité arrête le déshumidificateur au premier contrôle.
+5. Injection de 350 W pendant 4 minutes, puis la bouilloire -&gt; pas de surplus (5 minutes non atteintes).
+6. Surplus allumé, le déshumidificateur démarre et l&#39;injection tombe à 100 W -&gt; l&#39;indicateur reste allumé (l&#39;extinction demande un soutirage de 300 W pendant 10 minutes).
+7. Mesure réseau indisponible -&gt; l&#39;indicateur est indisponible et rien n&#39;est allumé.
+
+MÉTHODE
+Donne-moi d&#39;abord un plan court et tes questions. Ensuite écris les automatisations avec mes entités et explique chaque seuil. Fais-le tourner une semaine, puis montre-moi la courbe d&#39;humidité heure par heure avec les passages dessus, et dis-moi franchement : combien de points il enlève pendant un passage, et combien d&#39;heures la pièce met à les reprendre. Si la pièce remonte dans la journée, dis-le : ça veut dire que l&#39;humidité entre plus vite que la machine ne l&#39;enlève.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copié">Copier la recette</button>
+    <a href="https://blog.mornati.net/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/prompt.txt">Fichier texte (à donner à un agent)</a>
+  </p>
+</aside>
+<p>Deux conseils. Regardez la courbe heure par heure, pas la moyenne du jour : la moyenne cache à la fois l&rsquo;effet et la remontée. Et si l&rsquo;humidité revient en quelques heures chaque jour, arrêtez d&rsquo;acheter des machines plus grosses et allez chercher l&rsquo;eau.</p>
+
+<h2 class="relative group">Comment c&rsquo;est fait
+    <div id="comment-cest-fait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-cest-fait" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le cycle de nuit a été écrit dans une session Claude Code sur le dépôt de ma configuration Home Assistant : le package, le filet de sécurité et le test de rejeu, en laissant l&rsquo;automatisation d&rsquo;été telle quelle. Cet article a été écrit par une autre session, qui a relu une semaine d&rsquo;humidité heure par heure et l&rsquo;énergie de la prise pour sortir les chiffres ci-dessus. Ma part : la cave elle-même, et la liste de ce qu&rsquo;il faut réparer ensuite.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/cover.jpg"/></item><item><title>Deux voitures, un compteur : les reconnaître à leur courbe de charge</title><link>https://blog.mornati.net/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/</link><pubDate>Thu, 10 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/</guid><description>Une Citroën Ami et une Fiat 500e partagent les prises du garage et un seul canal Shelly. Leurs courbes sont assez différentes pour les distinguer trois minutes après le début d&amp;rsquo;une charge : démarrage doux et plateau autour de 2,0-2,1 kW pour l&amp;rsquo;Ami, marche immédiate à 2,3 kW pour la Fiat, environ 4,4 kW pour les deux. Ensuite : l&amp;rsquo;énergie par voiture et par mois, une alerte quand une charge est coupée, et un rappel à 20 h quand on a oublié l&amp;rsquo;Ami. Deux mois de signatures, les exceptions de l&amp;rsquo;hiver, et la recette.</description><content:encoded><![CDATA[<p>Dans mon garage, deux petites voitures électriques chargent sur des prises domestiques ordinaires : une Citroën Ami et une Fiat 500e. La troisième voiture de la maison a sa propre borne, qui sait tout de ses sessions. Ces deux-là non : elles sont derrière un seul canal d&rsquo;un compteur d&rsquo;énergie, celui qui mesure les prises du garage.</p>
+<p>Home Assistant voit donc <strong>une seule courbe</strong>. Et je voulais qu&rsquo;il réponde à trois questions à partir de cette seule courbe :</p>
+<ol>
+<li>Quelle voiture charge en ce moment ?</li>
+<li>Combien d&rsquo;énergie est allée dans chaque voiture, ce mois-ci ?</li>
+<li>Une charge s&rsquo;est-elle arrêtée alors qu&rsquo;elle n&rsquo;aurait pas dû ?</li>
+</ol>
+<p>La troisième est celle qui compte. Une Ami qui a arrêté de charger dix minutes après avoir été branchée, c&rsquo;est une Ami qui ne fera pas le trajet demain matin.</p>
+
+<h2 class="relative group">Chaque voiture signe sa charge
+    <div id="chaque-voiture-signe-sa-charge" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#chaque-voiture-signe-sa-charge" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Avant toute règle, j&rsquo;ai demandé l&rsquo;historique : toutes les charges sur ces prises du 18 septembre au 2 novembre. Deux signatures très différentes en sont sorties.</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Citroën Ami</th>
+					<th>Fiat 500e</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Démarrage</td>
+					<td>Doux : de 0 à 2 kW en 40 s environ</td>
+					<td>Marche immédiate</td>
+			</tr>
+			<tr>
+					<td>Plateau</td>
+					<td>2,00 à 2,13 kW</td>
+					<td>2,22 à 2,37 kW</td>
+			</tr>
+			<tr>
+					<td>Fin</td>
+					<td>Une descente d&rsquo;environ une heure, qui finit toujours par une marche à 270-380 W pendant 10 à 20 minutes</td>
+					<td>Une courte descente d&rsquo;environ 5 minutes</td>
+			</tr>
+			<tr>
+					<td>Par session</td>
+					<td>1,5 à 4 kWh</td>
+					<td>7 à 17 kWh</td>
+			</tr>
+	</tbody>
+</table>
+<p>Les deux en même temps : environ 4,4 kW, vu deux fois en 45 jours.</p>
+<p><strong>La règle en découle directement.</strong> Trois minutes après le début d&rsquo;une charge (puissance au-dessus de 1 800 W pendant trois minutes), la voiture est verrouillée : sous 2 180 W c&rsquo;est l&rsquo;Ami, entre 2 180 et 3 200 W la Fiat, au-dessus les deux. Les valeurs verrouillées depuis laissent un écart confortable : 1 924 à 2 125 W pour l&rsquo;Ami, 2 276 à 2 299 W pour la Fiat.</p>
+
+<h2 class="relative group">L&rsquo;hiver casse la belle image
+    <div id="lhiver-casse-la-belle-image" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lhiver-casse-la-belle-image" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Puis novembre est arrivé, et l&rsquo;Ami s&rsquo;est mise à faire autre chose.</p>
+<p>Un matin froid, elle a démarré bas et elle y est restée : <strong>860 à 907 W pendant deux heures</strong> avant d&rsquo;atteindre ses 2,1 kW habituels. Un autre jour, elle a fait un petit complément qui n&rsquo;est jamais passé au-dessus de 1 800 W (1 170 W, en descente jusqu&rsquo;à 328 W). Avec la première règle, ces charges n&rsquo;appartenaient à personne.</p>
+<p>La solution est venue de l&rsquo;autre voiture. Dans toutes les sessions de la Fiat de fin octobre à mi-novembre, la puissance est passée directement au-dessus de 1 800 W : zéro seconde en dessous. Donc <strong>une charge qui reste entre 300 et 1 800 W pendant cinq minutes, c&rsquo;est l&rsquo;Ami</strong>. Si elle monte ensuite au niveau de la Fiat, le verrou à 1 800 W corrige la voiture en Fiat. La partie basse reste créditée à l&rsquo;Ami, ce qui est juste aussi quand on branche la Fiat pendant que l&rsquo;Ami finit sa queue de charge.</p>
+
+<h2 class="relative group">L&rsquo;énergie par voiture
+    <div id="lénergie-par-voiture" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#l%c3%a9nergie-par-voiture" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Chaque tronçon de charge (un « segment » : de la puissance qui passe au-dessus de 300 W à son retour sous 50 W pendant deux minutes, ou au changement du mélange de voitures) est crédité à la voiture verrouillée, à partir du compteur d&rsquo;énergie. Pour un tronçon « les deux », la Fiat reçoit 2,3 kW × sa durée et l&rsquo;Ami le reste. Un tronçon court qui n&rsquo;a jamais été verrouillé (une Ami déjà pleine, qui ne fait que sa descente) va à l&rsquo;Ami. Une session se termine après 25 minutes sous 50 W, et son énergie par voiture est envoyée à ce moment-là.</p>
+<p>Le 1er décembre, la soirée a donné : l&rsquo;Ami seule, puis les deux, puis la Fiat seule, puis rien. Trois segments, deux voitures, un compteur, et chaque voiture a eu sa part.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Novembre 2026</th>
+					<th>Énergie</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Citroën Ami</td>
+					<td>77,9 kWh</td>
+			</tr>
+			<tr>
+					<td>Fiat 500e</td>
+					<td>149,6 kWh</td>
+			</tr>
+	</tbody>
+</table>
+
+<h2 class="relative group">Une charge qui s&rsquo;arrête alors qu&rsquo;elle ne devrait pas
+    <div id="une-charge-qui-sarrête-alors-quelle-ne-devrait-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#une-charge-qui-sarr%c3%aate-alors-quelle-ne-devrait-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Une fin normale est lente : l&rsquo;Ami passe par sa marche finale vers 300 W, et la Fiat quitte 1 500 W environ 100 secondes avant d&rsquo;arriver à zéro. Une charge interrompue est une falaise : <strong>de plus de 1 500 W à moins de 50 W</strong>, ou sous 50 W moins de 60 secondes après avoir quitté 1 500 W. Une fenêtre de deux minutes signalerait chaque fin normale de la Fiat, donc c&rsquo;est 60 secondes.</p>
+<p>Ensuite, la règle attend <strong>15 minutes</strong>. Si la puissance revient (quelqu&rsquo;un a rebranché la voiture), rien n&rsquo;est envoyé. Sinon, une alerte. Et si la charge reprend dans l&rsquo;heure qui suit, un message de suivi le dit et remplace l&rsquo;alerte.</p>
+<p>Deux détails viennent de cas réels, pas de la conception :</p>
+<ul>
+<li><strong>Quelqu&rsquo;un dans le garage n&rsquo;est pas le signe d&rsquo;un débranchement volontaire, pour l&rsquo;Ami.</strong> Les trois charges ratées de l&rsquo;Ami en octobre et novembre se sont toutes arrêtées quelques minutes après le branchement, avec quelqu&rsquo;un encore dans le garage. Les mouvements dans le garage sont ignorés pour l&rsquo;Ami.</li>
+<li><strong>Pour la Fiat, si.</strong> Une charge de la Fiat qui s&rsquo;arrête dans les cinq minutes qui suivent un mouvement de la porte du garage est considérée comme la voiture débranchée avant de partir. Elle reçoit une note discrète « débranchée » au lieu d&rsquo;une alerte.</li>
+</ul>
+<p>Et un rappel : l&rsquo;Ami est chargée presque tous les jours. <strong>À 20 h, si elle n&rsquo;a pas chargé depuis midi et que rien ne charge, deux téléphones reçoivent un « elle est bien branchée ? »</strong>. C&rsquo;est le message le plus simple de tout le package.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/garage-charging-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/garage-charging-flow.svg" alt="Une courbe, deux voitures, trois questions. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape." loading="lazy">
+  </a>
+  <figcaption><span>Une courbe, deux voitures, trois questions. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/garage-charging-flow.html" target="_blank" rel="noopener">Le jouer pas à pas</a><a href="https://blog.mornati.net/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/garage-charging-flow.dav">Source du schéma (.dav)</a></span>
+  </figcaption>
+</figure>
+
+<h2 class="relative group">Les notifications
+    <div id="les-notifications" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-notifications" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Chaque message remplace le précédent du même type : une charge interrompue, puis « elle a repris », c&rsquo;est une notification qui change, pas deux. Les messages de l&rsquo;Ami vont sur deux téléphones, ceux de la Fiat seulement à sa conductrice ou son conducteur. Priorité normale : ce ne sont pas des urgences, ce sont des choses à savoir avant d&rsquo;aller se coucher.</p>
+<p>Le package est rejoué dans la même image Home Assistant que la maison, avec le compteur d&rsquo;énergie et la porte du garage simulés : <strong>29 vérifications</strong>, avec les vraies signatures ci-dessus (démarrage doux, marche immédiate, démarrage bas par temps froid, les deux voitures, une coupure, un rebranchement en moins de 15 minutes, une Fiat débranchée à l&rsquo;ouverture de la porte).</p>
+
+<h2 class="relative group">La recette pour votre assistant
+    <div id="la-recette-pour-votre-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-recette-pour-votre-assistant" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Vos voitures ne sont pas les miennes, vos prises non plus, et les signatures ci-dessus ne valent que pour ces deux voitures chez moi. Ce qui voyage, c&rsquo;est la méthode : mesurer d&rsquo;abord, trouver ce que chaque voiture fait que l&rsquo;autre ne fait pas, et laisser les alertes naître des vraies pannes. Donnez cette recette à votre assistant (Claude, ChatGPT, celui que vous utilisez), idéalement connecté à votre Home Assistant.</p>
+<aside class="ai-prompt not-prose" aria-label="Recette pour votre assistant IA">
+  <p class="ai-prompt__title">Recette pour votre assistant IA</p>
+  <p class="ai-prompt__intro">Mon code ne marcherait pas chez vous : pas les mêmes appareils, pas les mêmes capteurs. Donnez plutôt cette recette à votre assistant IA. Elle décrit l&#39;intention, les règles, les garde-fous et des cas de test tirés de mes données, et lui demande de partir de votre installation.</p>
+  <details>
+    <summary>Lire la recette</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECETTE : quelle voiture charge, l&#39;énergie par voiture, et une alerte quand une charge est coupée (Home Assistant)
+Source : https://blog.mornati.net/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/
+
+Tu vas m&#39;aider à construire ça dans MON Home Assistant. Ne copie pas les seuils de quelqu&#39;un d&#39;autre : mesure mes voitures.
+
+AVANT D&#39;ÉCRIRE QUOI QUE CE SOIT
+1. Trouve les capteurs de puissance (W) et d&#39;énergie (kWh) du circuit où chargent mes voitures, et à quel rythme la puissance se met à jour. Note la valeur au repos (un compteur affiche souvent quelques watts de décalage).
+2. Demande-moi quelles voitures chargent sur ce circuit, et quelles autres charges le partagent (un frigo, un congélateur, des outils). Si d&#39;autres charges le partagent, dis-moi ce que ça change.
+3. Lis au moins six semaines d&#39;historique de puissance sur ce circuit. Pour chaque charge, décris : le démarrage (marche immédiate ou rampe douce, combien de secondes pour atteindre le plateau), la puissance du plateau, la fin (rampe courte, longue descente, marche finale), l&#39;énergie et la durée.
+4. Montre-moi les charges regroupées par signature et demande-moi quelle voiture est laquelle. Propose ensuite les seuils qui les séparent, avec les marges que tu vois entre les groupes.
+5. Demande-moi : qui doit recevoir quel message, avec quelle priorité, et si une voiture est normalement chargée tous les jours.
+Si tu n&#39;as pas accès à mon Home Assistant, demande-moi ces informations au lieu de les supposer.
+
+CE QUE JE VEUX
+A. Quelle voiture : verrouillée quelques minutes après le début d&#39;une charge, à partir de la puissance du plateau (chez moi : au-dessus de 1800 W pendant 3 minutes, puis sous 2180 W = voiture A, 2180-3200 W = voiture B, au-dessus = les deux). Affichée dans un helper select (aucune / voiture A / voiture B / les deux).
+B. Énergie par voiture : chaque tronçon de charge (de la puissance qui passe au-dessus de 300 W à son retour sous 50 W pendant 2 minutes, ou au changement du mélange de voitures) est crédité à la voiture verrouillée à partir du compteur d&#39;énergie. Un tronçon « les deux » : donne à la voiture au plateau stable sa puissance de plateau x la durée, le reste à l&#39;autre. Une session se termine après 25 minutes sous 50 W ; envoie alors l&#39;énergie par voiture. Des totaux mensuels par voiture, remis à zéro le 1er.
+C. Charge interrompue : la puissance tombe sous 50 W (pendant 30 s) directement depuis un niveau de charge (depuis plus de 1500 W, ou moins de 60 s après avoir quitté 1500 W). Attends 15 minutes : si la puissance revient, ne dis rien. Sinon, alerte. Si ça repart dans l&#39;heure suivante, envoie un suivi qui remplace l&#39;alerte.
+D. Rappel du soir : si une voiture chargée tous les jours n&#39;a pas chargé depuis midi et que rien ne charge à 20 h, envoie « elle est bien branchée ? ».
+E. Chaque message d&#39;un type remplace le précédent (tags de notification), jamais une pile de messages.
+
+GARDE-FOUS (non négociables)
+- Les seuils viennent de MON historique, avec les marges affichées. Jamais de la seule fiche technique d&#39;une voiture.
+- La puissance seule ne distingue pas « branchée sans charger » de « pas branchée » : ne dis jamais qu&#39;une voiture est débranchée sauf si autre chose le montre.
+- Un compteur indisponible n&#39;est pas 0 W : pas de « charge interrompue » ni de « ne charge pas » à partir d&#39;une valeur manquante.
+- Une fin de charge normale ne doit jamais alerter : vérifie la règle d&#39;alerte sur chaque fin normale de mon historique avant de l&#39;activer.
+- L&#39;état qui doit survivre à un redémarrage (segment ouvert, session ouverte, voiture verrouillée, énergie au début du segment) vit dans des helpers, pas dans des variables.
+
+CAS DE TEST (faits réels, automne 2026, Citroën Ami et Fiat 500e sur prises domestiques)
+1. Démarrage doux jusqu&#39;à 2,06 kW en 40 s, plateau, descente d&#39;une heure qui finit par une marche à 300 W -&gt; Ami ; pas d&#39;alerte de charge interrompue à la fin.
+2. Marche immédiate à 2,29 kW, plat, descente de 5 minutes -&gt; Fiat ; pas d&#39;alerte à la fin (elle quitte 1500 W environ 100 s avant 0).
+3. 4,4 kW pendant une heure -&gt; les deux ; la Fiat reçoit 2,3 kW x 1 h, l&#39;Ami le reste.
+4. Matin froid : 880 W pendant 2 heures, puis 2,1 kW -&gt; Ami (une charge qui reste entre 300 et 1800 W pendant 5 minutes, c&#39;est l&#39;Ami chez moi).
+5. Une charge à 2,1 kW tombe à 0 W d&#39;un relevé à l&#39;autre, 6 minutes après le branchement, quelqu&#39;un dans le garage -&gt; alerte après 15 minutes (quelqu&#39;un dans le garage ne veut pas dire un débranchement volontaire).
+6. Même coupure, puissance revenue 8 minutes plus tard -&gt; rien n&#39;est envoyé.
+7. Une charge de la Fiat s&#39;arrête 2 minutes après l&#39;ouverture de la porte du garage -&gt; une note discrète « débranchée », pas une alerte.
+8. 20 h, l&#39;Ami n&#39;a pas chargé depuis midi, rien sur les prises -&gt; rappel.
+
+MÉTHODE
+Montre-moi d&#39;abord les signatures que tu as trouvées et tes questions. Ensuite écris les automatisations avec mes entités et explique chaque seuil. Rejoue les règles sur mon historique et liste, pour chaque charge passée, la voiture que tu aurais verrouillée et si une alerte serait partie, avant d&#39;activer quoi que ce soit.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copié">Copier la recette</button>
+    <a href="https://blog.mornati.net/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/prompt.txt">Fichier texte (à donner à un agent)</a>
+  </p>
+</aside>
+<p>Deux conseils. Ne devinez pas les seuils : ce sont deux mois d&rsquo;historique qui vous donnent un écart fiable, et la première vague de froid ajoutera les exceptions. Et commencez par le rappel du soir : il n&rsquo;a besoin d&rsquo;aucune signature.</p>
+
+<h2 class="relative group">Comment c&rsquo;est fait
+    <div id="comment-cest-fait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-cest-fait" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le package a été écrit dans des sessions Claude Code sur le dépôt de ma configuration Home Assistant, en partant de deux mois d&rsquo;historique de puissance des prises du garage pour mesurer les signatures, puis corrigé en novembre avec les cas de froid au fur et à mesure. Ma part : décider qui reçoit quel message, en priorité normale, et les trois charges ratées de l&rsquo;Ami qui ont appris la règle du garage. La maison a aussi un <a href="https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/" >délestage</a>, qui ne met la borne en pause qu&rsquo;en dernier recours ; ces deux prises n&rsquo;ont aucun interrupteur qu&rsquo;il pourrait utiliser, donc il n&rsquo;y touche jamais.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/cover.jpg"/></item><item><title>Un compteur d'eau Zigbee qui survit aux coupures, et des alertes de fuite qui demandent avant de crier</title><link>https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/</link><pubDate>Wed, 09 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/</guid><description>Le projet water-flow-meter-zigbee : un Seeed XIAO ESP32-C6, un débitmètre à effet Hall G3/4 et une batterie 18650 de secours, qui compte les impulsions en matériel et garde le total en mémoire flash. Puis les règles de fuite : débit continu, eau consommée la nuit, très fort débit, journée lourde, eau pendant les vacances, et compteur hors ligne. Trois d&amp;rsquo;entre elles demandent à un modèle de décision si le débit est normal avant d&amp;rsquo;alerter. Dix jours de données et une recette pour votre assistant.</description><content:encoded><![CDATA[<p>Un robinet qui goutte, c&rsquo;est environ 5 litres par jour. Une chasse d&rsquo;eau qui coule en continu, ça peut être 200 litres par jour, en silence, pendant des semaines, jusqu&rsquo;à la facture. Et un tuyau qui lâche dans la cave pendant que tout le monde est parti, c&rsquo;est une autre histoire.</p>
+<p>Il y a deux ans, j&rsquo;ai écrit sur <a href="https://blog.mornati.net/fr/integrating-the-everblue-smart-water-meter-with-home-assistant/" >la lecture de mon compteur d&rsquo;eau Everblue dans Home Assistant</a>. Ça me donnait le total du compteur. Pour attraper une fuite, il me fallait autre chose : <strong>le débit, en litres par minute, au moment où ça se passe</strong>.</p>
+
+<h2 class="relative group">Le capteur : un débitmètre à effet Hall sur l&rsquo;arrivée d&rsquo;eau
+    <div id="le-capteur--un-débitmètre-à-effet-hall-sur-larrivée-deau" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-capteur--un-d%c3%a9bitm%c3%a8tre-%c3%a0-effet-hall-sur-larriv%c3%a9e-deau" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;idée est ancienne et pas chère. Un débitmètre à effet Hall G3/4 se pose sur le tuyau après le compteur principal. Une petite turbine tourne avec l&rsquo;eau, un aimant passe devant un capteur à effet Hall, et chaque tour envoie une impulsion : environ 490 impulsions par litre pour le mien. On compte les impulsions, et on connaît le débit et le total.</p>
+<p>Ma première version le faisait avec ESPHome en WiFi. Ça marchait, avec les soucis habituels du WiFi : des identifiants, une IP, un appareil qui disparaît quand le point d&rsquo;accès redémarre. La nouvelle, publiée sous le nom <a href="https://github.com/mmornati/water-flow-meter-zigbee"  target="_blank" rel="noreferrer">water-flow-meter-zigbee</a>, fait la même chose en Zigbee :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Carte</td>
+					<td>Seeed XIAO ESP32-C6, en mode <strong>routeur</strong> Zigbee</td>
+			</tr>
+			<tr>
+					<td>Capteur</td>
+					<td>Débitmètre à effet Hall G3/4, 1 à 30 L/min</td>
+			</tr>
+			<tr>
+					<td>Alimentation</td>
+					<td>USB, avec une batterie 18650 de secours (un à deux jours)</td>
+			</tr>
+			<tr>
+					<td>Comptage</td>
+					<td>Le compteur d&rsquo;impulsions matériel de l&rsquo;ESP32-C6, avec un filtre anti-parasites</td>
+			</tr>
+			<tr>
+					<td>Total</td>
+					<td>Gardé en mémoire flash, survit aux redémarrages et aux coupures</td>
+			</tr>
+			<tr>
+					<td>Home Assistant</td>
+					<td>Via Zigbee2MQTT (convertisseur fourni), plus un package avec les alertes</td>
+			</tr>
+	</tbody>
+</table>
+<p>Trois choix comptent plus que les autres.</p>
+<p><strong>Compter en matériel.</strong> L&rsquo;ESP32-C6 a un compteur d&rsquo;impulsions (PCNT) qui compte les fronts tout seul, avec un filtre de 10 µs contre le bruit. Pas d&rsquo;interruption à chaque impulsion, donc rien n&rsquo;est perdu pendant que la radio parle.</p>
+<p><strong>Le total vit sur l&rsquo;appareil.</strong> Il est sauvegardé quand l&rsquo;eau s&rsquo;arrête, et toutes les 10 minutes pendant un long écoulement. Si Home Assistant, le réseau ou le courant tombe, le compteur continue de compter, et Home Assistant rattrape au retour. Pour détecter une fuite, ça compte : la nuit où le courant saute n&rsquo;est pas celle où on veut arrêter de compter.</p>
+<p><strong>C&rsquo;est un routeur.</strong> Il est toujours alimenté, donc il relaie le trafic Zigbee des capteurs autour de la buanderie, là où le maillage est souvent le plus faible.</p>
+<p>Un piège à connaître avant de souder quoi que ce soit : <strong>les broches de l&rsquo;ESP32-C6 ne tolèrent pas le 5 V</strong>, et beaucoup de capteurs à effet Hall tirent leur signal à leur propre tension d&rsquo;alimentation. Une diode Schottky et une résistance de 10 kΩ rendent le signal sûr, quoi que fasse le capteur. Le guide de montage explique comment vérifier le vôtre au multimètre.</p>
+<p>Tout est dans le dépôt : câblage, guide de montage, firmware, convertisseur Zigbee2MQTT, package Home Assistant, et une page pour <a href="https://mmornati.github.io/water-flow-meter-zigbee/#flash"  target="_blank" rel="noreferrer">le flasher depuis le navigateur</a>. La CI lance les tests unitaires du firmware, deux compilations, le convertisseur contre la propre bibliothèque de Zigbee2MQTT, et le vérificateur de configuration de Home Assistant.</p>
+
+<h2 class="relative group">L&rsquo;étalonnage au seau
+    <div id="létalonnage-au-seau" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#l%c3%a9talonnage-au-seau" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Les capteurs à effet Hall sont vendus avec une formule (« F = 5,5 × Q »), et elle n&rsquo;est jamais tout à fait juste. Le nombre d&rsquo;impulsions par litre est donc stocké sur l&rsquo;appareil et réglé depuis Home Assistant : lancer le script « début », remplir un seau de volume connu, fermer le robinet, saisir le volume réel, lancer « fin ». Le script calcule la nouvelle valeur et l&rsquo;écrit dans le compteur. L&rsquo;historique ne bouge pas : la nouvelle valeur ne s&rsquo;applique qu&rsquo;à l&rsquo;eau comptée à partir de là.</p>
+
+<h2 class="relative group">Cinq façons pour l&rsquo;eau d&rsquo;être anormale
+    <div id="cinq-façons-pour-leau-dêtre-anormale" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cinq-fa%c3%a7ons-pour-leau-d%c3%aatre-anormale" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Avec un débit toutes les quelques secondes et un total fiable, les règles sont simples. Le plus dur est ailleurs, on y vient.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Règle</th>
+					<th>Se déclenche quand</th>
+					<th>Attrape</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Débit continu</td>
+					<td>L&rsquo;eau coule sans interruption pendant 60 minutes (réglable)</td>
+					<td>Un robinet resté ouvert, un tuyau d&rsquo;arrosage, une canalisation qui a cédé</td>
+			</tr>
+			<tr>
+					<td>Consommation de nuit</td>
+					<td>Plus de 2 L entre 1 h et 6 h</td>
+					<td>Un robinet qui goutte, une chasse d&rsquo;eau qui fuit</td>
+			</tr>
+			<tr>
+					<td>Très fort débit</td>
+					<td>Plus de 10 L/min pendant 2 minutes</td>
+					<td>Un tuyau qui a lâché</td>
+			</tr>
+			<tr>
+					<td>Journée lourde</td>
+					<td>Plus de 800 L dans la journée</td>
+					<td>Tout ce que les autres ont raté</td>
+			</tr>
+			<tr>
+					<td>Vacances</td>
+					<td>L&rsquo;eau coule depuis 5 minutes alors que la maison est en mode vacances</td>
+					<td>Tout, puisque personne n&rsquo;est là</td>
+			</tr>
+	</tbody>
+</table>
+<p>Deux alertes techniques les complètent : le compteur hors ligne depuis 15 minutes, et le compteur sur batterie (ce qui veut dire que l&rsquo;alimentation USB a disparu).</p>
+<p>La règle de nuit est ma préférée, parce qu&rsquo;elle n&rsquo;a besoin de rien d&rsquo;intelligent. À 1 h, Home Assistant note le total. À 6 h, il compare. Une maison où tout le monde dort ne consomme pas d&rsquo;eau. Sur les dix dernières nuits, la mienne a consommé <strong>exactement 0,0 L</strong> entre 1 h et 6 h, chaque nuit. Le jour où je vois 3 litres là, quelque chose goutte.</p>
+
+<h2 class="relative group">Le vrai problème : une douche n&rsquo;est pas une fuite
+    <div id="le-vrai-problème--une-douche-nest-pas-une-fuite" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-vrai-probl%c3%a8me--une-douche-nest-pas-une-fuite" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Tout détecteur de fuite se heurte au même mur : <strong>l&rsquo;eau qui coule est presque toujours normale</strong>. Une douche, c&rsquo;est 8 à 12 L/min pendant dix minutes. Le lave-linge se remplit par à-coups. Le jardin peut être arrosé deux heures en été. L&rsquo;adoucisseur se régénère la nuit. Une alerte qui se déclenche pour tout ça est une alerte qu&rsquo;on ne lit plus, et alors on rate aussi la vraie.</p>
+<p>Trois des règles (très fort débit, deux heures d&rsquo;écoulement régulier, journée lourde) et celles des vacances n&rsquo;alertent donc plus directement. Elles posent d&rsquo;abord une question à <a href="https://blog.mornati.net/fr/jev-home-assistant-un-modele-de-decision-pour-mes-automatisations/" >Jev, le petit modèle de décision</a> qui juge certaines de mes automatisations : <em>cette consommation d&rsquo;eau s&rsquo;explique-t-elle par l&rsquo;activité normale de la maison plutôt que par une fuite ou un robinet resté ouvert ?</em></p>
+<p>Jev reçoit ce qu&rsquo;une personne regarderait : le débit maintenant et sur les trois dernières heures, les litres heure par heure sur la dernière journée, la consommation habituelle, l&rsquo;humidité des deux salles de bain et de la cuisine (une douche la fait monter de plusieurs points, une fuite non), si le lave-linge tourne, si la maison dort, est absente ou en vacances. Et une courte description de la maison : quatre personnes, à quoi ressemble une douche, à quoi ressemble une fuite.</p>
+<p>Si la réponse est « normal » avec assez de confiance, rien n&rsquo;est envoyé. Sinon, l&rsquo;alerte part avec le raisonnement de Jev, la cause probable (une chasse d&rsquo;eau qui coule, un robinet ouvert, une fuite sur les canalisations&hellip;) et une urgence. Et la réponse est vérifiée après coup : un débit qui s&rsquo;arrête tout seul en moins de 45 minutes était normal, ce qui me dit si le modèle avait raison.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/water-leak-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/water-leak-flow.svg" alt="D&#39;une impulsion sur le tuyau à une alerte, ou au silence. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape." loading="lazy">
+  </a>
+  <figcaption><span>D&#39;une impulsion sur le tuyau à une alerte, ou au silence. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/water-leak-flow.html" target="_blank" rel="noopener">Le jouer pas à pas</a><a href="https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/water-leak-flow.dav">Source du schéma (.dav)</a></span>
+  </figcaption>
+</figure>
+<p>Deux règles restent sans modèle, exprès : la consommation de nuit et le débit continu de 60 minutes. Elles sont rares, elles sont claires, et elles doivent marcher même quand le modèle ne répond pas.</p>
+
+<h2 class="relative group">Dix jours de chiffres
+    <div id="dix-jours-de-chiffres" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#dix-jours-de-chiffres" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Chez moi, l&rsquo;enregistreur garde dix jours d&rsquo;historique détaillé, alors voici dix jours (du 28 novembre au 7 décembre) :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Journée moyenne</td>
+					<td>environ 200 L, de 57 L (un vendredi calme) à 320 L (un dimanche de lessive)</td>
+			</tr>
+			<tr>
+					<td>Consommation de nuit, 1 h à 6 h</td>
+					<td><strong>0,0 L, dix nuits sur dix</strong></td>
+			</tr>
+			<tr>
+					<td>Très fort débit, deux heures d&rsquo;écoulement, journée lourde</td>
+					<td>0 alerte</td>
+			</tr>
+			<tr>
+					<td>Compteur hors ligne</td>
+					<td>0</td>
+			</tr>
+	</tbody>
+</table>
+<p>Pas de fuite, pas de fausse alerte. C&rsquo;est une fenêtre courte et calme, alors prenez-la pour ce qu&rsquo;elle est : le capteur compte, la règle de nuit se tait quand elle doit, et les douches n&rsquo;ont réveillé personne. Le jour où ça comptera vraiment est encore à venir, et j&rsquo;espère qu&rsquo;il ne viendra pas.</p>
+
+<h2 class="relative group">La recette pour votre assistant
+    <div id="la-recette-pour-votre-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-recette-pour-votre-assistant" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le compteur lui-même est un projet que vous pouvez construire tel quel : le dépôt contient tout. Les alertes, c&rsquo;est autre chose. Vos tuyaux, votre famille, vos habitudes et vos capteurs ne sont pas les miens, alors voici la recette plutôt que mon YAML. Donnez-la à votre assistant (Claude, ChatGPT, celui que vous utilisez), idéalement connecté à votre Home Assistant.</p>
+<aside class="ai-prompt not-prose" aria-label="Recette pour votre assistant IA">
+  <p class="ai-prompt__title">Recette pour votre assistant IA</p>
+  <p class="ai-prompt__intro">Mon code ne marcherait pas chez vous : pas les mêmes appareils, pas les mêmes capteurs. Donnez plutôt cette recette à votre assistant IA. Elle décrit l&#39;intention, les règles, les garde-fous et des cas de test tirés de mes données, et lui demande de partir de votre installation.</p>
+  <details>
+    <summary>Lire la recette</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECETTE : alertes de fuite d&#39;eau à partir d&#39;un débitmètre, sans crier au loup (Home Assistant)
+Source : https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/
+Compteur utilisé dans l&#39;article (open source) : https://github.com/mmornati/water-flow-meter-zigbee
+
+Tu vas m&#39;aider à construire ces alertes dans MON Home Assistant. Ne copie pas le code de quelqu&#39;un d&#39;autre : pars de mon compteur et de ma maison.
+
+AVANT D&#39;ÉCRIRE QUOI QUE CE SOIT
+1. Trouve mes capteurs d&#39;eau : un débit en L/min (ou de quoi en calculer un), un total en litres ou en m³ (total_increasing), un éventuel détecteur de fuite (eau au sol), et à quel rythme chacun se met vraiment à jour (regarde l&#39;historique).
+2. Si je n&#39;ai qu&#39;un total, dis-moi ce que ça change : sans débit, le « débit continu » doit être calculé à partir du total, et il sera plus lent.
+3. Lis au moins une semaine d&#39;historique : litres par jour, litres par heure, le débit le plus élevé, et l&#39;eau consommée entre 1 h et 6 h chaque nuit.
+4. Trouve ce qui peut expliquer une consommation normale : capteurs d&#39;humidité des salles de bain et de la cuisine, état du lave-linge et du lave-vaisselle, arrosage du jardin, adoucisseur, présence, modes sommeil et vacances.
+5. Pose-moi les questions utiles, puis attends mes réponses : combien de personnes vivent ici, la durée habituelle d&#39;une douche, si le jardin est arrosé automatiquement, quand l&#39;adoucisseur se régénère, comment je veux être prévenu et qui doit être réveillé.
+Si tu n&#39;as pas accès à mon Home Assistant, demande-moi ces informations au lieu de les supposer.
+
+CE QUE JE VEUX
+A. Consommation de nuit : noter le total à 1 h, comparer à 6 h, alerter au-dessus de 2 L. Adapte la fenêtre si quelqu&#39;un chez moi est debout la nuit (demande-moi).
+B. Débit continu : de l&#39;eau qui coule sans un seul arrêt pendant 60 minutes (réglable depuis un helper) -&gt; alerte.
+C. Très fort débit : au-dessus de 10 L/min pendant 2 minutes. Calibre d&#39;abord le seuil sur mes vraies douches et mes vrais robinets.
+D. Journée lourde : environ 3 à 4 fois ma consommation journalière habituelle (pars de mon historique, pas d&#39;un chiffre fixe).
+E. Vacances : de l&#39;eau qui coule depuis 5 minutes alors que la maison est en mode vacances -&gt; alerte, et un rappel toutes les 2 heures tant que ça dure.
+F. Technique : le compteur indisponible depuis 15 minutes ; le compteur sur batterie s&#39;il en indique une.
+G. Chaque alerte donne le débit actuel, les litres du jour, la journée habituelle, et quoi vérifier.
+
+EN OPTION : DEMANDER AVANT D&#39;ALERTER
+Pour C, D, E et un long écoulement (2 heures au-dessus de 0,5 L/min), l&#39;alerte peut d&#39;abord demander à un modèle (un LLM via l&#39;AI task ou la conversation de Home Assistant, ou un petit modèle de décision local) si la consommation semble normale. Donne-lui : le débit maintenant et sur les 3 dernières heures, les litres par heure sur les dernières 24 heures, la journée habituelle, l&#39;humidité des salles de bain et de la cuisine sur les mêmes 3 heures, l&#39;état des appareils, les modes présence/sommeil/vacances, et une courte description de la maison (une douche = 8-12 L/min pendant 5-15 min avec l&#39;humidité qui monte ; une fuite = un petit débit régulier pendant des heures sans changement d&#39;humidité). N&#39;alerte que si la réponse est « suspect », ou si le modèle ne répond pas. Garde chaque réponse et vérifie-la plus tard : un débit qui s&#39;arrête tout seul en moins de 45 minutes était normal.
+
+GARDE-FOUS (non négociables)
+- A et B ne dépendent jamais d&#39;un modèle ni du réseau au-delà de Home Assistant. Elles doivent marcher seules.
+- Un capteur indisponible ou pas un nombre n&#39;est jamais lu comme 0 L/min ou comme « pas d&#39;eau consommée ».
+- Si le modèle ne répond pas, ou répond avec peu de confiance : alerte. Le silence n&#39;est permis que pour un « normal » sûr de lui.
+- Une alerte par événement, remplacée sur place tant qu&#39;il dure, pas une par minute.
+- Ne jamais fermer une vanne d&#39;eau automatiquement sauf si je le demande explicitement, et alors seulement pour le cas des vacances.
+
+CAS DE TEST (faits réels, novembre-décembre 2026, famille de quatre)
+1. Dix nuits de suite avec 0,0 L entre 1 h et 6 h -&gt; pas d&#39;alerte de nuit.
+2. 3 L entre 1 h et 6 h -&gt; alerte de nuit.
+3. Une douche : 9 L/min pendant 10 minutes, l&#39;humidité de la salle de bain qui monte de plusieurs points -&gt; pas d&#39;alerte, ou le modèle dit normal.
+4. 0,8 L/min pendant 2 heures, sans changement d&#39;humidité, tout le monde dort -&gt; alerte (chasse d&#39;eau qui coule ou fuite).
+5. Une journée à 320 L avec deux lessives, journée habituelle autour de 200 L -&gt; pas d&#39;alerte de journée lourde.
+6. De l&#39;eau à 1,5 L/min pendant 5 minutes pendant les vacances -&gt; alerte, puis un rappel 2 heures plus tard si ça coule toujours.
+7. Le compteur devient indisponible à 2 h et revient à 7 h -&gt; pas d&#39;alerte de nuit fondée sur une valeur manquante ; une alerte hors ligne après 15 minutes.
+
+MÉTHODE
+Donne-moi d&#39;abord un plan court et tes questions. Ensuite écris les alertes avec mes entités et explique chaque seuil. Rejoue-les sur mes deux dernières semaines d&#39;historique et dis-moi combien d&#39;alertes chaque règle aurait envoyées, avant d&#39;activer quoi que ce soit. N&#39;ajoute la partie « demander avant d&#39;alerter » que si les règles simples s&#39;avèrent trop bavardes.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copié">Copier la recette</button>
+    <a href="https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/prompt.txt">Fichier texte (à donner à un agent)</a>
+  </p>
+</aside>
+<p>Deux conseils. Commencez par la règle de nuit : elle n&rsquo;a besoin d&rsquo;aucun réglage et c&rsquo;est elle qui attrape ce qu&rsquo;on n&rsquo;entend pas. Et avant d&rsquo;ajouter une logique « est-ce normal ? », laissez tourner les règles simples deux semaines et comptez les fausses alertes : c&rsquo;est ce chiffre qui vous dira si vous en avez besoin.</p>
+
+<h2 class="relative group">Comment c&rsquo;est fait
+    <div id="comment-cest-fait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-cest-fait" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La version Zigbee garde le capteur, les formules et les noms d&rsquo;entités Home Assistant de ma version ESPHome, donc l&rsquo;historique et toutes les automatisations existantes ont continué sans changement quand j&rsquo;ai échangé les appareils. Les règles et la question à Jev vivent dans ma configuration Home Assistant, à côté du <a href="https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/" >délestage</a> de l&rsquo;article d&rsquo;hier. Cet article a été écrit dans une session Claude Code qui a relu le dépôt, la configuration et dix jours d&rsquo;historique Home Assistant pour sortir les chiffres ci-dessus. Ma part : la soudure, la plomberie, le seau, et décider quelles alertes méritent de réveiller quelqu&rsquo;un.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/cover.jpg"/></item><item><title>Délestage maison : rester sous les 18 kVA du Linky, une charge à la fois</title><link>https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/</link><pubDate>Tue, 08 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/</guid><description>Un délestage automatique dans Home Assistant, construit sur les relevés du Linky lui-même : un seuil sous les 18 kVA de l&amp;rsquo;abonnement, deux relevés de suite avant d&amp;rsquo;agir, une charge par étape (les cumulus d&amp;rsquo;abord, la borne en dernier), et une remise en marche dans l&amp;rsquo;ordre inverse après dix minutes calmes. Pourquoi c&amp;rsquo;est le total qui compte plus que chaque phase dans mes données, ce qui n&amp;rsquo;est jamais coupé et pourquoi, comment ça survit à vingt redémarrages par semaine, et la recette pour votre assistant.</description><content:encoded><![CDATA[<p>Ma maison a un Linky triphasé et un abonnement de 18 kVA. Sur le papier, c&rsquo;est beaucoup. En pratique, un soir d&rsquo;hiver, la pompe à chaleur tourne, les deux cumulus démarrent leur chauffe en heures creuses, une voiture charge au garage et quelqu&rsquo;un lance le sèche-linge. <strong>Le Linky ne prévient pas : quand la maison tire plus que l&rsquo;abonnement, il peut ouvrir son organe de coupure, et toute la maison s&rsquo;éteint.</strong> Congélateur, réseau, pompe à chaleur.</p>
+<p>Je préfère ne jamais découvrir à quoi ressemble cette soirée-là.</p>
+<p>La réponse classique, c&rsquo;est un délesteur : un boîtier dans le tableau électrique qui coupe les cumulus quand la puissance monte trop. J&rsquo;ai déjà tout ce qu&rsquo;il lui faut. Le Linky dit à Home Assistant combien la maison consomme, et chaque grosse charge que je pourrais couper est déjà derrière un relais piloté par Home Assistant. Le délesteur est donc une automatisation.</p>
+
+<h2 class="relative group">Ce que j&rsquo;ai mesuré d&rsquo;abord
+    <div id="ce-que-jai-mesuré-dabord" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-jai-mesur%c3%a9-dabord" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Avant d&rsquo;écrire la moindre règle, j&rsquo;ai demandé une semaine de vrais relevés (du 22 au 29 novembre). Trois faits en sont sortis, et ils ont tout orienté.</p>
+<p><strong>Le Linky est lent.</strong> Ses relevés (puissance apparente totale, puissance et courant par phase) arrivent à peu près toutes les 60 secondes, et les trois phases sont décalées de 10 à 40 secondes. Rien de plus rapide qu&rsquo;une minute n&rsquo;est visible. C&rsquo;est une protection lente : elle n&rsquo;attrapera jamais un pic court. Elle gère la soirée où trois grosses charges se chevauchent pendant vingt minutes, pas la bouilloire.</p>
+<p><strong>C&rsquo;est le total qui compte, chez moi.</strong> Le total le plus haut de la semaine : 15,5 kW. Mais certaines phases sont allées bien au-delà du tiers de l&rsquo;abonnement (6 kVA) sans que rien ne se passe : une phase est restée entre 7,4 et 8,9 kVA pendant 85 minutes en pleine nuit. Le déclencheur, c&rsquo;est donc le total face aux 18 kVA. Une limite par phase existe, en option, désactivée par défaut.</p>
+<p><strong>Où sont les charges.</strong> La carte des phases a été reconstituée depuis l&rsquo;historique : les cumulus et la borne en monophasé partagent la même phase, le sèche-linge et le lave-linge sont sur une autre, la pompe à chaleur est sur les trois. Cette carte compte pour l&rsquo;option par phase : si une seule phase dépasse, seules les charges de cette phase valent la peine d&rsquo;être coupées.</p>
+
+<h2 class="relative group">Ce qui est coupé, et ce qui ne l&rsquo;est jamais
+    <div id="ce-qui-est-coupé-et-ce-qui-ne-lest-jamais" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-qui-est-coup%c3%a9-et-ce-qui-ne-lest-jamais" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Ordre</th>
+					<th>Charge</th>
+					<th>Puissance</th>
+					<th>Pourquoi</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>Cumulus du garage</td>
+					<td>~2,4 kW</td>
+					<td>Stockage thermique : une heure d&rsquo;arrêt ne change rien à la douche</td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>Cumulus de la cave</td>
+					<td>~2,9 kW</td>
+					<td>Pareil</td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>Borne de recharge (en pause)</td>
+					<td>3,3 à 10 kW</td>
+					<td>Dernier recours : elle module déjà son propre courant</td>
+			</tr>
+	</tbody>
+</table>
+<p>Une charge n&rsquo;est candidate que si elle consomme vraiment en ce moment (son compteur au-dessus de 300 W et son interrupteur en position de marche). Couper un cumulus déjà chaud ne libère rien.</p>
+<p>Et la liste de ce qui n&rsquo;est <strong>jamais</strong> coupé compte tout autant :</p>
+<ul>
+<li><strong>la pompe à chaleur</strong> : c&rsquo;est la charge de base, le confort en dépend, et un compresseur n&rsquo;aime pas être coupé ;</li>
+<li><strong>le sèche-linge et le lave-linge</strong> : un cycle arrêté en plein milieu, c&rsquo;est pire que le dépassement ;</li>
+<li><strong>les prises du garage</strong> où chargent les petites voitures : aucun interrupteur vérifié devant elles ;</li>
+<li><strong>le sèche-serviettes</strong> : 0,6 kW, et une autre automatisation le rallumerait de toute façon.</li>
+</ul>
+
+<h2 class="relative group">Les règles
+    <div id="les-règles" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-r%c3%a8gles" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p><strong>Un seuil sous l&rsquo;abonnement.</strong> 16,5 kVA, réglable depuis le tableau de bord. Les 1,5 kVA de marge couvrent la minute pendant laquelle la maison est aveugle.</p>
+<p><strong>Deux relevés, jamais un seul.</strong> Le premier relevé au-dessus du seuil ne coupe rien : il note seulement son propre horodatage. Une charge n&rsquo;est coupée que si un relevé suivant, plus récent d&rsquo;au moins 30 secondes, est toujours au-dessus. L&rsquo;horloge seule ne suffit jamais : un capteur qui ne se met plus à jour ne peut pas déclencher de coupure.</p>
+<p><strong>Une charge par étape.</strong> Après une coupure, au moins 90 secondes avant la suivante, pour que le relevé d&rsquo;après montre l&rsquo;effet de la première. Tout couper d&rsquo;un coup, c&rsquo;est facile. C&rsquo;est aussi couper ce qui n&rsquo;avait pas besoin de l&rsquo;être.</p>
+<p><strong>Retour dans l&rsquo;ordre inverse, avec de la marge.</strong> La dernière charge coupée est la première à revenir, et seulement quand la maison est restée sous (seuil − puissance de cette charge − 1 kVA) pendant dix minutes d&rsquo;affilée. La suivante attend dix minutes de plus. Tout rallumer d&rsquo;un coup, c&rsquo;est exactement ce qui pourrait faire disjoncter le compteur.</p>
+<p><strong>Un cumulus ne revient que s&rsquo;il le doit encore.</strong> S&rsquo;il a été coupé en heures creuses et que les heures creuses sont toujours en cours, il est rallumé. Si elles se sont terminées entre-temps, il reste éteint et sa chauffe est marquée « incomplète » : le rattrapage qui existe déjà (solaire à midi, cycle de nuit) s&rsquo;en chargera.</p>
+<p><strong>Ne jamais se battre.</strong> Si quelqu&rsquo;un, ou une autre automatisation, rallume une charge délestée, le délesteur lâche prise : la charge est laissée tranquille pendant une heure. Si la maison dépasse toujours, il coupe la suivante de la liste.</p>
+<p><strong>Plus rien à couper : prévenir un humain.</strong> Une notification, avec le relevé et les gros consommateurs mesurés à ce moment-là, et pas de nouvelle avant 30 minutes.</p>
+<p><strong>Pas de relevé, pas de décision.</strong> Si le Linky ne répond plus, rien n&rsquo;est coupé et rien n&rsquo;est rallumé. Les charges déjà délestées le restent : c&rsquo;est le côté sûr.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/load-shedding-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/load-shedding-flow.svg" alt="Une charge à la fois, la dernière revient en premier. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape." loading="lazy">
+  </a>
+  <figcaption><span>Une charge à la fois, la dernière revient en premier. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/load-shedding-flow.html" target="_blank" rel="noopener">Le jouer pas à pas</a><a href="https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/load-shedding-flow.dav">Source du schéma (.dav)</a></span>
+  </figcaption>
+</figure>
+
+<h2 class="relative group">Le plus dur n&rsquo;était pas la règle
+    <div id="le-plus-dur-nétait-pas-la-règle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-plus-dur-n%c3%a9tait-pas-la-r%c3%a8gle" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La règle ci-dessus tient en quelques lignes. L&rsquo;essentiel du travail était ailleurs.</p>
+<p><strong>Home Assistant redémarre.</strong> Chez moi, une vingtaine de fois par semaine (mises à jour, changements de configuration). Un délesteur qui oublie ce qu&rsquo;il a coupé au redémarrage laisse un cumulus éteint jusqu&rsquo;à ce que quelqu&rsquo;un s&rsquo;en aperçoive. L&rsquo;état vit donc dans des helpers qui survivent au redémarrage : un drapeau par charge (« coupée par nous »), et l&rsquo;heure de début de la période « calme ». Après un redémarrage, rien ne revient trop tôt, et rien n&rsquo;est oublié.</p>
+<p><strong>Les cumulus avaient déjà leurs automatisations.</strong> Démarrage en heures creuses, prolongation solaire à midi, cycle de nuit intelligent, et un détecteur qui dit « le ballon est chaud » quand la puissance reste sous 50 W pendant cinq minutes. Un cumulus délesté consomme lui aussi moins de 50 W. Sans précaution, le délesteur aurait fait croire à la maison que les deux ballons étaient chauds. Chacune de ces automatisations a été relue, et deux d&rsquo;entre elles ont reçu une condition : tant que le délesteur tient un cumulus, son silence ne veut rien dire.</p>
+<p><strong>Les notifications.</strong> Une seule notification tant que le délestage est actif, mise à jour sur place au fil des coupures et des remises en marche, et retirée quand tout est revenu. Pas de nouveau push à chaque remise en marche.</p>
+
+<h2 class="relative group">Testé avant le premier vrai soir
+    <div id="testé-avant-le-premier-vrai-soir" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#test%c3%a9-avant-le-premier-vrai-soir" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Un délesteur qui se déclenche sur un vrai dépassement, ce n&rsquo;est pas quelque chose que je veux découvrir en production. Le package est testé dans la même image Home Assistant que la maison, avec les relais et la borne remplacés par de faux interrupteurs, et avec les vraies automatisations des cumulus à côté. Le test envoie des relevés Linky horodatés dans le passé pour sauter les attentes, et redémarre vraiment Home Assistant au milieu d&rsquo;une remise en marche.</p>
+<p><strong>79 vérifications</strong> : un seul relevé au-dessus (rien ne se passe), un dépassement qui dure (une charge par étape, dans le bon ordre), la remise en marche (la dernière d&rsquo;abord, après dix minutes), le redémarrage au milieu, plus rien à couper, le Linky indisponible, la pause, quelqu&rsquo;un qui rallume un cumulus à la main, et l&rsquo;option par phase.</p>
+
+<h2 class="relative group">Neuf jours en vrai
+    <div id="neuf-jours-en-vrai" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#neuf-jours-en-vrai" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Il tourne depuis le 29 novembre. <strong>Il n&rsquo;a rien coupé.</strong> La maison n&rsquo;est jamais restée au-dessus de 16,5 kVA deux relevés de suite.</p>
+<p>Ce n&rsquo;est pas une déception, c&rsquo;est à ça que ressemble une assurance. Mais ça veut aussi dire que cet article décrit des règles testées, pas encore vécues. Le premier vrai soir sera le vrai test, et le journal est prêt : chaque coupure et chaque remise en marche écrivent une ligne avec le relevé, le seuil et la raison. Je reviendrai avec les chiffres de ce soir-là.</p>
+
+<h2 class="relative group">La recette pour votre assistant
+    <div id="la-recette-pour-votre-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-recette-pour-votre-assistant" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Comme pour <a href="https://blog.mornati.net/fr/velux-solaires-et-gel-ne-jamais-forcer-et-le-verifier-dans-les-donnees/" >mes volets de toit gelés</a>, je ne publie pas mon YAML. Ce sont 600 lignes pleines de mes relais, de mes phases et des automatisations de mes cumulus, et rien de tout ça n&rsquo;existe chez vous. Ce qui voyage, c&rsquo;est l&rsquo;intention, l&rsquo;ordre, les garde-fous et les cas à tester.</p>
+<p>Donnez cette recette à votre assistant (Claude, ChatGPT, celui que vous utilisez), idéalement connecté à votre Home Assistant. Elle lui demande de partir de votre compteur et de vos charges, et de vérifier ses hypothèses dans votre historique avant d&rsquo;écrire quoi que ce soit.</p>
+<aside class="ai-prompt not-prose" aria-label="Recette pour votre assistant IA">
+  <p class="ai-prompt__title">Recette pour votre assistant IA</p>
+  <p class="ai-prompt__intro">Mon code ne marcherait pas chez vous : pas les mêmes appareils, pas les mêmes capteurs. Donnez plutôt cette recette à votre assistant IA. Elle décrit l&#39;intention, les règles, les garde-fous et des cas de test tirés de mes données, et lui demande de partir de votre installation.</p>
+  <details>
+    <summary>Lire la recette</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECETTE : délestage automatique sous la puissance souscrite du compteur (Home Assistant)
+Source : https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/
+
+Tu vas m&#39;aider à construire cette automatisation dans MON Home Assistant. Ne copie pas le code de quelqu&#39;un d&#39;autre : pars de mon compteur et de mes appareils.
+
+AVANT D&#39;ÉCRIRE QUOI QUE CE SOIT
+1. Trouve les relevés de mon compteur : puissance apparente totale (VA) et, si elles existent, puissance et courant par phase. Dis-moi à quel rythme chacun se met vraiment à jour (regarde l&#39;historique, pas la documentation).
+2. Trouve ma puissance souscrite (kVA) et si mon installation est en monophasé ou en triphasé.
+3. Liste les grosses charges que je peux piloter depuis Home Assistant (cumulus, borne de recharge, radiateurs...) : l&#39;interrupteur qui commande chacune, son compteur de puissance, sa puissance habituelle et la phase sur laquelle elle est (déduis-la de l&#39;historique : quelle phase monte quand la charge démarre).
+4. Liste les automatisations qui allument ou éteignent déjà ces charges (heures creuses, surplus solaire, détecteurs « ballon chaud »...).
+5. Lis au moins une semaine d&#39;historique : maximum du total, maximum par phase, et si une phase a déjà dépassé (puissance souscrite / 3) sans que le compteur coupe.
+6. Pose-moi les questions utiles, puis attends mes réponses : l&#39;ordre des charges, ce qui ne doit JAMAIS être coupé, le seuil, comment je veux être prévenu.
+Si tu n&#39;as pas accès à mon Home Assistant, demande-moi ces informations au lieu de les supposer.
+
+CE QUE JE VEUX
+A. Un seuil sous la puissance souscrite (commence à 1,5 kVA en dessous), réglable depuis un helper.
+B. Dépassement = le total au-dessus du seuil. En option : une limite de courant par phase, désactivée par défaut.
+C. Deux relevés, jamais un seul : le premier relevé au-dessus enregistre son propre horodatage (le last_reported du capteur, pas now()). Une charge n&#39;est coupée que sur un relevé suivant, plus récent d&#39;au moins 30 s, toujours au-dessus.
+D. Une charge par étape, dans un ordre fixe (le stockage thermique d&#39;abord, la voiture en dernier), au moins 90 s entre deux coupures. Une charge n&#39;est candidate que si elle consomme maintenant (compteur &gt; 300 W et interrupteur en position de marche). Si une seule phase dépasse, seules les charges de cette phase sont candidates.
+E. Remise en marche dans l&#39;ordre inverse (dernière coupée, première rallumée), une à la fois, quand le total est resté sous (seuil - puissance de cette charge - 1 kVA) pendant 10 minutes d&#39;affilée. Le relevé doit dater de moins de 3 minutes.
+F. Un cumulus n&#39;est rallumé que si le cycle qui l&#39;avait allumé le ferait encore tourner maintenant (heures creuses toujours en cours, chauffe solaire toujours active). Sinon il reste éteint et sa chauffe est marquée incomplète pour le rattrapage existant.
+G. Une seule notification tant que le délestage est actif, mise à jour sur place, retirée quand tout est revenu. S&#39;il ne reste rien à couper et que ça dépasse toujours : une alerte avec le relevé et les gros consommateurs, au plus toutes les 30 minutes.
+H. Une ligne de journal pour chaque coupure et chaque remise en marche : charge, puissance, relevé, seuil, raison.
+
+GARDE-FOUS (non négociables)
+- Relevé du compteur indisponible ou pas un nombre : ne rien couper, ne rien rallumer. Les charges déjà coupées le restent.
+- L&#39;état (« coupée par le délestage », le début de la période calme) vit dans des helpers qui survivent au redémarrage. Après un redémarrage, rien ne revient trop tôt et rien n&#39;est oublié. Au démarrage, une marque de dépassement de plus de 3 minutes est abandonnée.
+- Ne jamais se battre : si une personne ou une autre automatisation rallume une charge coupée, efface son drapeau et laisse-la tranquille pendant une heure.
+- Vérifie chaque automatisation existante de ces charges : une charge coupée ne doit pas être prise pour une charge qui a terminé (un cumulus à moins de 50 W parce qu&#39;il est coupé n&#39;est PAS un ballon chaud).
+- Un interrupteur de pause : tant qu&#39;il est activé, rien de nouveau n&#39;est coupé ; ce qui est déjà coupé revient selon la règle normale, jamais tout d&#39;un coup.
+- Ne jamais couper : la pompe à chaleur, un lave-linge ou un sèche-linge en plein cycle, une charge sans interrupteur vérifié.
+
+CAS DE TEST (faits réels, novembre 2026, triphasé 18 kVA)
+1. Un relevé à 16,8 kVA, le suivant à 15,9 kVA -&gt; rien n&#39;est coupé.
+2. 17,1 kVA sur deux relevés à 60 s d&#39;écart, les deux cumulus en marche -&gt; le premier cumulus de la liste est coupé, et lui seul.
+3. Toujours au-dessus 90 s plus tard -&gt; le second cumulus est coupé. Toujours au-dessus ensuite -&gt; la borne est mise en pause.
+4. Total à 12,4 kVA pendant 10 minutes, dernière charge coupée = un cumulus de 2,9 kW, seuil 16,5 -&gt; il revient (12,4 &lt; 16,5 - 2,9 - 1 = 12,6). L&#39;autre attend 10 minutes de plus.
+5. Home Assistant redémarre 4 minutes après le début de ces 10 minutes -&gt; rien ne revient trop tôt, et le décompte n&#39;est pas perdu.
+6. Un cumulus coupé à 23 h en heures creuses, les heures creuses finissent à 6 h 30 avant la remise en marche -&gt; il reste éteint, marqué incomplet.
+7. Quelqu&#39;un rallume à la main un cumulus coupé -&gt; le délestage lâche prise pendant une heure et coupe la charge suivante si ça dépasse toujours.
+8. Le compteur devient indisponible pendant que deux charges sont coupées -&gt; rien ne change jusqu&#39;à son retour.
+9. Une phase entre 7,4 et 8,9 kVA pendant 85 minutes, total sous la puissance souscrite, aucune coupure du compteur -&gt; rien à faire (dans mes données, le compteur coupe sur le total). Vérifie-le dans TON historique avant de t&#39;appuyer dessus.
+
+MÉTHODE
+Donne-moi d&#39;abord un plan court et tes questions. Ensuite écris l&#39;automatisation avec mes entités et explique chaque seuil. Commence par un mode à blanc : les mêmes règles, mais seulement des lignes de journal (« couperait X »), pendant une semaine. Puis montre-moi comment la tester avec de faux relevés (horodatages dans le passé pour sauter les attentes, et un vrai redémarrage au milieu) avant de la laisser piloter quoi que ce soit.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copié">Copier la recette</button>
+    <a href="https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/prompt.txt">Fichier texte (à donner à un agent)</a>
+  </p>
+</aside>
+<p>Deux conseils. Laissez-le mesurer d&rsquo;abord : c&rsquo;est la semaine d&rsquo;historique qui vous dira si votre compteur coupe sur le total ou par phase, et quelles charges se chevauchent vraiment. Et restez lent : avec des relevés toutes les minutes, un délesteur qui veut aller vite ne fait que couper plus que nécessaire.</p>
+
+<h2 class="relative group">Comment c&rsquo;est fait
+    <div id="comment-cest-fait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-cest-fait" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le package a été écrit dans une session Claude Code sur le dépôt de ma configuration Home Assistant. La session a commencé par lire une semaine d&rsquo;historique du Linky pour établir les faits ci-dessus (le rythme des relevés, le maximum de la semaine, les phases qui ont dépassé sans coupure, la phase de chaque charge), puis a proposé un plan avec ses questions. Ma part : l&rsquo;ordre des charges, la liste de ce qui ne doit jamais être coupé, et le seuil. Ensuite sont venus le code et le test qui le rejoue dans la vraie image Home Assistant, et c&rsquo;est là que les conflits avec les automatisations des cumulus sont apparus. Cet article a été écrit par une autre session, qui a relu le package, les tests et neuf jours de l&rsquo;historique du délesteur lui-même.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/cover.jpg"/></item><item><title>Volets Velux solaires et gel : ne jamais forcer, fermer avant, ouvrir après</title><link>https://blog.mornati.net/fr/velux-solaires-et-gel-ne-jamais-forcer-et-le-verifier-dans-les-donnees/</link><pubDate>Thu, 03 Dec 2026 06:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/velux-solaires-et-gel-ne-jamais-forcer-et-le-verifier-dans-les-donnees/</guid><description>Trois règles pour des volets de toit solaires en hiver : fermer une seule fois à la tombée de la nuit quand le gel arrive, reporter l&amp;rsquo;ouverture du matin, ne jamais relancer un volet qui a refusé. Les chiffres du 23 au 28 novembre : 17 fermetures sans un seul refus, 14 ouvertures reportées réussies, 3 refus, tous sur le versant nord. Et pourquoi je ne publie plus mon YAML, mais une recette pour l&amp;rsquo;IA.</description><content:encoded><![CDATA[<p>Le soir du 23 novembre, à 20h42, la maison a fermé les volets des chambres comme tous les soirs. Sur le toit, il faisait −1,2 °C. <strong>Un volet s&rsquo;est fermé. Les trois autres ont fait vingt-cinq secondes de bruit, puis sont revenus exactement où ils étaient : grands ouverts.</strong></p>
+<p>J&rsquo;ai fait ce que tout le monde fait. J&rsquo;ai réessayé. Quatre fois, entre 20h44 et 21h00. Quatre refus de plus.</p>
+<p>C&rsquo;était la pire chose à faire.</p>
+
+<h2 class="relative group">Ce que dit Velux
+    <div id="ce-que-dit-velux" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-dit-velux" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Mes cinq fenêtres de toit ont des volets roulants solaires Velux (la gamme SSL) : un petit panneau, une batterie, un moteur, aucun fil. Ils sont pilotés par la passerelle VELUX ACTIVE, que Home Assistant voit à travers HomeKit.</p>
+<p>Sur le gel, le constructeur est clair, et sa notice aussi :</p>
+<ul>
+<li>après une période humide (pluie, brouillard, ou simplement l&rsquo;air d&rsquo;une chambre qu&rsquo;on aère), <strong>de la condensation se dépose sur les coulisses et les lames, puis gèle</strong> ;</li>
+<li>le moteur a une <strong>protection de surcharge</strong> : s&rsquo;il sent une résistance anormale, il s&rsquo;arrête pour ne pas abîmer le mécanisme (<a href="https://www.bauhaus.ch/product-documents/velux_ssl_fr.pdf"  target="_blank" rel="noreferrer">notice du volet SSL</a>) ;</li>
+<li>il ne faut <strong>jamais forcer</strong>, et attendre le dégel. Le support Velux conseille au mieux d&rsquo;entrouvrir la fenêtre pour que la chaleur de la pièce aide un peu.</li>
+</ul>
+<p>La glace peut être dans les coulisses et dans le coffre sans se voir de l&rsquo;extérieur. Et d&rsquo;après une fiche revendeur, le moteur reste verrouillé une dizaine de minutes après un refus : mes quatre relances n&rsquo;avaient aucune chance, elles ont seulement fatigué le mécanisme.</p>
+<p>La batterie n&rsquo;y était pour rien. Les volets avaient bougé normalement après plusieurs jours gris, et ils ont tous refusé exactement le premier soir de gel.</p>
+
+<h2 class="relative group">Ce que Home Assistant ne voit pas
+    <div id="ce-que-home-assistant-ne-voit-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-home-assistant-ne-voit-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;application Velux affiche « bloqué ». Home Assistant, lui, ne reçoit rien. J&rsquo;ai vérifié ce que la passerelle publie en HomeKit pour chaque volet : la position demandée, la position actuelle, et l&rsquo;état du mouvement. Pas de défaut, pas d&rsquo;obstacle détecté.</p>
+<p>Mais le refus laisse une <strong>signature très nette</strong> dans l&rsquo;historique :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Vraie fermeture</th>
+					<th>Refus</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>État</td>
+					<td><code>closing</code> → <code>closed</code></td>
+					<td><code>closing</code> → <code>open</code></td>
+			</tr>
+			<tr>
+					<td>Position</td>
+					<td>100 → 34 → 0</td>
+					<td>100 → 100</td>
+			</tr>
+			<tr>
+					<td>Durée</td>
+					<td>13 secondes</td>
+					<td>20 à 60 secondes</td>
+			</tr>
+	</tbody>
+</table>
+<p>Un volet qui part, puis revient où il était sans avoir bougé de plus de 10 %, est un volet bloqué. C&rsquo;est tout le détecteur. Rejoué sur dix jours d&rsquo;historique, il a retrouvé les 7 refus du 23 novembre sans une seule fausse alerte sur les 55 autres mouvements.</p>
+
+<h2 class="relative group">Trois règles
+    <div id="trois-règles" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#trois-r%c3%a8gles" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p><strong>1. Fermer avant le gel, une seule fois.</strong> Dès qu&rsquo;il fait nuit dehors (aucune lumière n&rsquo;est perdue), si le gel arrive : 2 °C ou moins, ou bien 5 °C ou moins avec un minimum prévu à 0 °C dans la nuit. Une commande, une fois par soir, et plus rien.</p>
+<p><strong>2. Reporter l&rsquo;ouverture du matin.</strong> À 7h15, les jours d&rsquo;école, il gèle encore. L&rsquo;ouverture n&rsquo;est pas envoyée, elle est mise en attente. Elle part une seule fois, plus tard, quand il fait plus de 1 °C, ou dès 0 °C si le soleil est sorti. À 15h00, si rien n&rsquo;a été possible, l&rsquo;attente est abandonnée et je reçois un message : les volets restent fermés.</p>
+<p><strong>3. Ne jamais relancer.</strong> Chaque mouvement est observé. Un refus déclenche une alerte (« gel probable, ne pas réessayer »), et le volet est marqué bloqué pendant 12 heures : aucune automatisation ne lui enverra d&rsquo;ordre. Si quelqu&rsquo;un le relance à la main dans les dix minutes, un second message rappelle pourquoi il vaut mieux attendre.</p>
+<p>Et l&rsquo;humidité ? Physiquement, elle compte : sans eau, pas de glace. Mais chez moi, en novembre, elle est entre 85 et 96 % <strong>tous les soirs</strong>, y compris ceux où tout se ferme sans problème. Elle ne distingue rien. Elle est donc notée à chaque mouvement, avec le point de rosée, mais elle ne fait pas partie de la règle. C&rsquo;est la température qui décide.</p>
+
+<h2 class="relative group">Cinq jours de vraies données
+    <div id="cinq-jours-de-vraies-données" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cinq-jours-de-vraies-donn%c3%a9es" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<div class="chart">
+  <canvas id="chart-f3d1fb2504974cbd82c4371b04e73f3b"></canvas>
+  <script type="text/javascript">
+    window.addEventListener("DOMContentLoaded", (event) => {
+      const ctx = document.getElementById("chart-f3d1fb2504974cbd82c4371b04e73f3b");
+      const chart = new Chart(ctx, {
+        
+type: 'line',
+data: {
+  labels: ["23 11h", "23 12h", "23 13h", "23 14h", "23 15h", "23 16h", "23 17h", "23 18h", "23 19h", "23 20h", "23 21h", "23 22h", "23 23h", "24 00h", "24 01h", "24 02h", "24 03h", "24 04h", "24 05h", "24 06h", "24 07h", "24 08h", "24 09h", "24 10h", "24 11h", "24 12h", "24 13h", "24 14h", "24 15h", "24 16h", "24 17h", "24 18h", "24 19h", "24 20h", "24 21h", "24 22h", "24 23h", "25 00h", "25 01h", "25 02h", "25 03h", "25 04h", "25 05h", "25 06h", "25 07h", "25 08h", "25 09h", "25 10h", "25 11h", "25 12h", "25 13h", "25 14h", "25 15h", "25 16h", "25 17h", "25 18h", "25 19h", "25 20h", "25 21h", "25 22h", "25 23h", "26 00h", "26 01h", "26 02h", "26 03h", "26 04h", "26 05h", "26 06h", "26 07h", "26 08h", "26 09h", "26 10h", "26 11h", "26 12h", "26 13h", "26 14h", "26 15h", "26 16h", "26 17h", "26 18h", "26 19h", "26 20h", "26 21h", "26 22h", "26 23h", "27 00h", "27 01h", "27 02h", "27 03h", "27 04h", "27 05h", "27 06h", "27 07h", "27 08h", "27 09h", "27 10h", "27 11h", "27 12h", "27 13h", "27 14h", "27 15h", "27 16h", "27 17h", "27 18h", "27 19h", "27 20h", "27 21h", "27 22h", "27 23h", "28 00h", "28 01h", "28 02h", "28 03h", "28 04h", "28 05h", "28 06h", "28 07h", "28 08h", "28 09h"],
+  datasets: [
+    { label: "Température extérieure (°C)", data: [2.8, 4.1, 5.0, 5.8, 4.6, 3.0, 1.4, 0.2, -0.5, -1.2, -1.5, -1.8, -1.9, -2.4, -2.6, -2.7, -2.9, -2.9, -3.1, -3.1, -2.9, -2.9, -2.5, -0.9, 0.8, 2.4, 3.9, 5.2, 4.3, 2.9, 1.7, 1.0, 0.5, 0.1, -0.3, -0.7, -0.9, -1.0, -1.1, -1.1, -1.2, -1.5, -1.8, -1.7, -1.8, -1.6, -1.6, -0.5, 1.4, 1.9, 1.6, 1.4, 1.5, 1.3, 1.1, 1.1, 1.1, 1.4, 1.3, 1.4, 1.3, 1.2, 1.0, 0.8, 0.6, -0.3, -1.1, -1.6, -1.9, -2.2, -2.3, -1.1, 0.2, 1.3, 2.3, 3.0, 1.9, 0.3, -0.9, -1.4, -1.7, -2.2, -2.7, -3.1, -2.6, -1.8, -1.2, -1.0, -0.9, -0.9, -2.3, -3.2, -3.7, -4.0, -4.0, -1.8, 0.7, 2.6, 3.8, 4.5, 3.3, 1.6, 0.0, -1.4, -1.6, -1.8, -2.2, -2.9, -3.1, -2.6, -2.2, -2.1, -2.3, -2.4, -3.2, -3.2, -3.0, -2.8, -2.4], borderColor: '#2b46d6', backgroundColor: '#2b46d6', pointRadius: 0, borderWidth: 2, tension: 0.3 },
+    { label: "Fermeture réussie", data: [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 2.0, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1.2, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, -0.5, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.9, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], showLine: false, pointStyle: 'triangle', rotation: 180, pointRadius: 8, borderColor: '#15171c', backgroundColor: '#7fe3cf' },
+    { label: "Ouverture réussie", data: [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.0, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.4, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, -2.5], showLine: false, pointStyle: 'triangle', pointRadius: 8, borderColor: '#15171c', backgroundColor: '#ffe14a' },
+    { label: "Refus (volet bloqué)", data: [null, null, null, null, null, null, null, null, null, -1.2, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, -2.5], showLine: false, pointStyle: 'crossRot', pointRadius: 9, borderWidth: 3, borderColor: '#e4002b', backgroundColor: '#e4002b' }
+  ]
+},
+options: {
+  scales: { x: { ticks: { maxTicksLimit: 12 } }, y: { suggestedMin: -5, suggestedMax: 6 } },
+  plugins: { legend: { labels: { usePointStyle: true } } }
+}
+
+      });
+    });
+  </script>
+</div>
+
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Quand</th>
+					<th>Dehors</th>
+					<th>Résultat</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>23 nov., fermeture habituelle</td>
+					<td>20h42</td>
+					<td>−1,2 °C</td>
+					<td><strong>3 volets sur 4 refusent</strong>, puis 4 relances refusées</td>
+			</tr>
+			<tr>
+					<td>24 au 27 nov., fermeture avant le gel</td>
+					<td>16h50 à 17h10</td>
+					<td>−0,5 à 2,0 °C</td>
+					<td><strong>17 fermetures, 0 refus</strong></td>
+			</tr>
+			<tr>
+					<td>24 au 27 nov., ouverture reportée</td>
+					<td>11h00 à 11h20</td>
+					<td>0,0 à 0,4 °C</td>
+					<td>14 ouvertures, <strong>2 refus</strong></td>
+			</tr>
+			<tr>
+					<td>28 nov., ouverture à la main</td>
+					<td>9h23</td>
+					<td>−2,5 °C</td>
+					<td>4 ouvertures, <strong>1 refus</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Le soir, le problème a disparu. Les nuits sont pourtant descendues jusqu&rsquo;à −4,5 °C, mais les volets étaient déjà en bas depuis des heures.</p>
+<p>Le matin, c&rsquo;est moins net, et c&rsquo;est la partie intéressante.</p>
+
+<h2 class="relative group">Le matin du 28 novembre
+    <div id="le-matin-du-28-novembre" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-matin-du-28-novembre" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Samedi, pas d&rsquo;école, pas d&rsquo;ouverture automatique à 7h15. À 9h23, quelqu&rsquo;un ouvre les cinq volets à la main. Il fait −2,5 °C. D&rsquo;après ma règle, c&rsquo;est trop tôt de trois degrés et demi.</p>
+<p><strong>Quatre volets s&rsquo;ouvrent sans broncher. Le cinquième refuse.</strong> L&rsquo;alerte arrive dans la minute, personne ne le relance, il est resté fermé.</p>
+<p>Mis à côté des deux refus de la semaine, ça dessine quelque chose :</p>
+<ul>
+<li>les deux ouvertures refusées par l&rsquo;automatisation l&rsquo;ont été à <strong>0,1 °C</strong>, juste au-dessus de mon seuil « soleil » ;</li>
+<li>les <strong>trois refus à l&rsquo;ouverture viennent des deux mêmes volets</strong>, ceux du versant nord-nord-est, à l&rsquo;opposé des panneaux solaires. Le matin, ils ne voient pas le soleil ;</li>
+<li>les volets du versant ensoleillé, eux, se sont ouverts à −2,5 °C.</li>
+</ul>
+<p>Ma règle traite les cinq volets de la même façon, avec un capteur de lumière posé du côté du soleil. Pour le versant nord, il ne dit rien. La température de l&rsquo;air ne suffit pas : ce qui compte, c&rsquo;est ce que le toit a reçu.</p>
+
+<h2 class="relative group">La date qui dit où chercher
+    <div id="la-date-qui-dit-où-chercher" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-date-qui-dit-o%c3%b9-chercher" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Ce que je préfère dans cette automatisation, ce n&rsquo;est pas la règle. C&rsquo;est le journal.</p>
+<p>Chaque mouvement d&rsquo;un volet produit un événement daté : quel volet, dans quel sens, réussi ou refusé, la température, l&rsquo;humidité, le point de rosée. <strong>Quand un volet bloque, je n&rsquo;ai pas un vague souvenir (« il me semble que ça a coincé cette semaine »), j&rsquo;ai une date et une heure.</strong> Et avec une date, on sait exactement où aller regarder dans l&rsquo;historique : la lumière à ce moment-là, la température une heure avant, ce que les autres volets ont fait à la même seconde.</p>
+<p>C&rsquo;est comme ça que les trois points du paragraphe précédent sont sortis : pas en réfléchissant, en relisant cinq jours d&rsquo;événements. Et c&rsquo;est ce qui permet de corriger les scripts sur des faits. Les prochaines modifications sont déjà en cours : un seuil d&rsquo;ouverture plus prudent, une condition différente pour le versant nord, et une question que je n&rsquo;ai pas encore tranchée (faut-il une seconde tentative, une seule, bien plus tard, pour un volet resté fermé ?).</p>
+<p>Ce journal sert aussi à <a href="https://blog.mornati.net/fr/jev-home-assistant-un-modele-de-decision-pour-mes-automatisations/" >Jev, le modèle de décision</a> que j&rsquo;interroge en parallèle de mes règles. Pour l&rsquo;instant il observe seulement : avec un seul soir d&rsquo;incident en mémoire, il ne peut pas en savoir plus que la règle. On en reparlera à la fin de l&rsquo;hiver.</p>
+
+<h2 class="relative group">Pourquoi je ne publie plus mon YAML
+    <div id="pourquoi-je-ne-publie-plus-mon-yaml" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#pourquoi-je-ne-publie-plus-mon-yaml" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Pendant des années, j&rsquo;ai collé le code de mes automatisations dans mes articles, <a href="https://blog.mornati.net/fr/homeassistant-close-cover-to-control-the-home-temperature-v2/" >comme pour les volets et la chaleur</a>. Je ne le fais plus, et celle-ci montre bien pourquoi : 470 lignes, pleines de noms d&rsquo;entités qui n&rsquo;existent que chez moi, de seuils réglés pour mon toit, d&rsquo;un capteur de lumière qui regarde ma terrasse. Vous copier ça ne vous avancerait pas. Il faudrait tout réécrire.</p>
+<p>Ce qui se transporte d&rsquo;une maison à l&rsquo;autre, ce n&rsquo;est pas le code. C&rsquo;est <strong>l&rsquo;intention, les règles, les garde-fous, et les cas qui ont mal tourné</strong>. Et aujourd&rsquo;hui, un assistant IA sait très bien écrire une automatisation Home Assistant à partir de ça, surtout s&rsquo;il peut regarder vos appareils.</p>
+<p>Voici donc la recette de cet article. Donnez-la à votre assistant (Claude, ChatGPT, celui que vous utilisez), idéalement connecté à votre Home Assistant. Elle lui demande de commencer par vos volets et vos capteurs, pas par les miens, et elle contient mes cas réels comme tests.</p>
+<aside class="ai-prompt not-prose" aria-label="Recette pour votre assistant IA">
+  <p class="ai-prompt__title">Recette pour votre assistant IA</p>
+  <p class="ai-prompt__intro">Mon code ne marcherait pas chez vous : pas les mêmes appareils, pas les mêmes capteurs. Donnez plutôt cette recette à votre assistant IA. Elle décrit l&#39;intention, les règles, les garde-fous et des cas de test tirés de mes données, et lui demande de partir de votre installation.</p>
+  <details>
+    <summary>Lire la recette</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECETTE : volets de toit motorisés et gel (Home Assistant)
+Source : https://blog.mornati.net/fr/velux-solaires-et-gel-ne-jamais-forcer-et-le-verifier-dans-les-donnees/
+
+Tu vas m&#39;aider à créer cette automatisation dans MON Home Assistant. Ne recopie pas le code d&#39;un autre : pars de mes appareils.
+
+AVANT D&#39;ÉCRIRE QUOI QUE CE SOIT
+1. Liste mes volets de toit (entités cover) et dis-moi ce qu&#39;ils exposent : position, états opening/closing, un éventuel attribut d&#39;obstacle ou de défaut.
+2. Trouve mes sources pour : la température extérieure, la prévision météo heure par heure, la lumière extérieure (capteur de luminosité, sinon la hauteur du soleil).
+3. Regarde quelles automatisations ouvrent ou ferment déjà ces volets, et à quelle heure.
+4. Pose-moi les questions utiles, puis attends mes réponses : orientation de chaque volet (quel versant voit le soleil le matin), pièces concernées, heure à laquelle on peut fermer sans gêner, comment je veux être prévenu.
+Si tu n&#39;as pas accès à mon Home Assistant, demande-moi ces informations au lieu de les supposer.
+
+LE PROBLÈME
+Quand l&#39;humidité gèle dans les coulisses, le moteur du volet refuse de bouger (protection de surcharge). Le constructeur dit de ne jamais forcer et d&#39;attendre le dégel. Réessayer ne sert à rien et fatigue le mécanisme.
+
+CE QUE JE VEUX
+A. Détecter un refus. Signature observée : le volet passe à closing (ou opening), puis revient à son état de départ en moins d&#39;une minute, avec une position qui a bougé de moins de 10 %. Vérifie cette signature dans MON historique avant de t&#39;y fier. Un volet devenu indisponible pendant le mouvement n&#39;est pas un refus.
+B. Fermer avant le gel. Quand il fait nuit dehors et que le gel arrive, fermer les volets encore ouverts, une seule commande, une seule fois par soir.
+C. Reporter l&#39;ouverture du matin. S&#39;il gèle à l&#39;heure prévue, ne pas envoyer l&#39;ordre : le mettre en attente et l&#39;envoyer une seule fois quand les conditions sont bonnes. Passé une heure limite, abandonner et me prévenir.
+D. Tenir un journal. Chaque mouvement : date et heure, volet, sens, réussi ou refusé, température, humidité, point de rosée. C&#39;est ce journal qui servira à corriger les seuils.
+
+SEUILS DE DÉPART (à calibrer chez moi, ne les prends pas pour acquis)
+- Fermer : température &lt;= 2 °C, ou &lt;= 5 °C avec un minimum prévu &lt;= 0 °C dans la nuit.
+- « Nuit » : moins de 10 lx et soleil sous 3° de hauteur.
+- Ouvrir : température &gt; 1 °C. Attention, « 0 °C avec du soleil » s&#39;est révélé trop juste.
+- Volet refusé : considéré bloqué 12 h, exclu de toutes les commandes automatiques.
+- Abandon de l&#39;ouverture en attente : 15h00.
+Traite chaque versant séparément : un volet à l&#39;ombre le matin dégèle bien plus tard qu&#39;un volet au soleil.
+
+GARDE-FOUS (non négociables)
+- Une commande par décision. Jamais de boucle de relance, nulle part.
+- Capteur de température indisponible ou inconnu : ne rien faire.
+- Ne jamais bloquer une commande manuelle. Si quelqu&#39;un relance un volet moins de 10 minutes après un refus, envoyer un rappel, rien de plus.
+- Un blocage doit expirer tout seul : un volet bloqué en se fermant reste ouvert, et aucun mouvement ne viendra l&#39;effacer.
+
+CAS DE TEST (faits réels, novembre 2026)
+1. 17h15, nuit tombée, 1,6 °C, 85 % d&#39;humidité, minimum prévu sous 0 °C -&gt; doit fermer. (Sans la règle, la fermeture à 20h42 par −1,2 °C a été refusée par 3 volets sur 4.)
+2. Volet à 100 %, passe à closing, revient à open à 100 % après 25 s -&gt; refus détecté, alerte, aucune relance.
+3. Volet 100 -&gt; 34 -&gt; 0 en 13 s -&gt; mouvement normal, pas d&#39;alerte.
+4. 7h15, −3 °C -&gt; ouverture mise en attente, aucun ordre envoyé.
+5. 11h10, 0,1 °C, soleil : 4 volets s&#39;ouvrent, celui du versant nord refuse -&gt; le seuil d&#39;ouverture de ce versant doit être plus prudent.
+6. 15 h, après-midi lumineuse, 1,5 °C -&gt; ne ferme pas (il fait jour).
+7. Soir à 9 °C, aucun gel prévu -&gt; aucune action.
+8. Trois volets refusent dans la même seconde -&gt; les trois sont notés bloqués, aucun n&#39;est oublié.
+
+MÉTHODE
+Propose-moi d&#39;abord un plan court et tes questions. Ensuite écris l&#39;automatisation avec mes entités, explique chaque seuil, et montre-moi comment la tester sur mon historique avant de l&#39;activer. Commence par le détecteur et le journal seuls (ils n&#39;envoient aucune commande), et n&#39;ajoute les fermetures et ouvertures automatiques qu&#39;ensuite.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copié">Copier la recette</button>
+    <a href="https://blog.mornati.net/fr/velux-solaires-et-gel-ne-jamais-forcer-et-le-verifier-dans-les-donnees/prompt.txt">Fichier texte (à donner à un agent)</a>
+  </p>
+</aside>
+<p>Deux conseils. Laissez l&rsquo;assistant vous poser ses questions avant d&rsquo;écrire quoi que ce soit, c&rsquo;est là que votre installation entre dans l&rsquo;automatisation. Et gardez le journal : c&rsquo;est lui qui vous dira, dans trois semaines, quel seuil était faux.</p>
+
+<h2 class="relative group">Comment ça a été fait
+    <div id="comment-ça-a-été-fait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-%c3%a7a-a-%c3%a9t%c3%a9-fait" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;automatisation a été conçue le soir même du 23 novembre, dans une session Claude Code sur le dépôt de ma configuration Home Assistant : lecture de l&rsquo;historique des dix jours précédents, recherche de ce que dit Velux, un plan avec quatre questions pour moi, puis le code et un test qui rejoue les états réels. Cet article a été écrit cinq jours plus tard, dans une autre session, qui a relu l&rsquo;historique de production (les événements de chaque mouvement, les températures heure par heure) pour en tirer les chiffres ci-dessus. C&rsquo;est cette relecture qui a fait apparaître le versant nord, et une troisième session corrige maintenant les règles. Ma part : les relances inutiles du premier soir, les réponses aux questions, et l&rsquo;orientation du toit.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/velux-solaires-et-gel-ne-jamais-forcer-et-le-verifier-dans-les-donnees/cover.jpg"/></item></channel></rss>

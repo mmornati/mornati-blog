@@ -1,0 +1,1521 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Prompt on Mornati Blog</title><link>https://blog.mornati.net/tags/prompt/</link><description>Recent content in Prompt on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sat, 12 Dec 2026 07:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/prompt/rss.xml" rel="self" type="application/rss+xml"/><item><title>My Home Assistant lives in Git: 236 pull requests, a smoke boot, and agents that never touch the server</title><link>https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/</link><pubDate>Sat, 12 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/</guid><description>The HA GitOps app (my fork of askb/ha-gitops) keeps /config and a private GitHub repository in sync both ways. Every PR goes through one CI job: lint, secret scan, Home Assistant&amp;rsquo;s config check, and a smoke boot of the production version in Docker that fails on any unexpected error in the log. Drift PRs from the UI merge themselves when green; human and agent PRs never do. What the fork added, with screenshots of its panel on a demo box. A daily watch boots the next stable release and opens an issue before an upgrade. The self-hosted runner, the costs, the numbers, and the recipe.</description><content:encoded><![CDATA[<p>The last four posts on this blog described automations: <a href="https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/" >load shedding</a>, <a href="https://blog.mornati.net/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/" >leak alerts</a>, <a href="https://blog.mornati.net/two-cars-one-meter-telling-them-apart-by-their-charging-curve/" >two cars on one meter</a>, <a href="https://blog.mornati.net/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/" >a dehumidifier</a>. Each one ends with &ldquo;written in a Claude Code session on my Home Assistant configuration repository&rdquo;. This post is about that repository, because it is the reason I let coding agents write automations for my house at all.</p>
+<p><strong>No agent ever edits a file on the Home Assistant server.</strong> They open pull requests. A machine boots Home Assistant with the change. I merge. The server pulls.</p>
+
+<h2 class="relative group">The loop
+    <div id="the-loop" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-loop" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The configuration (<code>configuration.yaml</code>, <code>automations.yaml</code>, the packages, the templates, the scripts, the dashboards in YAML) lives in a private GitHub repository. The HA GitOps app (more on it below) keeps it in sync with <code>/config</code>, in both directions:</p>
+<ul>
+<li><strong>From Git to the house</strong>: after a merge, the add-on pulls the new commits onto the server. It reloads the automations by itself; a small automation of mine reloads the rest that packages define (templates, helpers, timers, scripts), so a merged package does not run with missing helpers until the next restart.</li>
+<li><strong>From the house to Git</strong>: when something changes in <code>/config</code> (I edited an automation in the UI, a HACS update rewrote a file), the add-on commits it on an <code>auto-backup/</code> branch and opens a pull request.</li>
+</ul>
+<p>Secrets never go to Git. <code>secrets.yaml</code>, <code>.storage/</code>, databases and logs are ignored. For CI, a <code>secrets.fake.yaml</code> holds a stub for every <code>!secret</code> key, and the CI fails if a reference has no stub.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/en/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-flow.svg" alt="From a branch to the house, and from the UI back to Git. The animation plays on its own; open the player to go one step at a time." loading="lazy">
+  </a>
+  <figcaption><span>From a branch to the house, and from the UI back to Git. The animation plays on its own; open the player to go one step at a time.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/en/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-flow.html" target="_blank" rel="noopener">Play it step by step</a><a href="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-flow.dav">Diagram source (.dav)</a></span>
+  </figcaption>
+</figure>
+
+<h2 class="relative group">The app: a fork, and what it added
+    <div id="the-app-a-fork-and-what-it-added" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-app-a-fork-and-what-it-added" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The sync is done by <strong>HA GitOps</strong>, a Home Assistant app (an add-on, in the old vocabulary). The idea and the first versions are not mine: they come from <a href="https://github.com/askb/ha-gitops"  target="_blank" rel="noreferrer">askb/ha-gitops</a>, by Anil Belur. That is where the principles of this post started: no force-push, every drift becomes a pull request, a CI with Home Assistant&rsquo;s config check and a smoke boot gates the merge, stub secrets in CI, and merged PRs flow back to the box. The rules that recognise a secret written in plain text in an ordinary file come from there too.</p>
+<p>I use it through <a href="https://github.com/mmornati/ha-gitops"  target="_blank" rel="noreferrer">my fork, mmornati/ha-gitops</a>, which is what runs at home today (0.7.0). Since October, about forty-five commits went into it, most of them because something real went wrong on my box:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Version</th>
+					<th>What it added</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>0.4.0</td>
+					<td>Real-time sync (signed GitHub webhook, a cheap <code>git ls-remote</code> poll, a file watcher), one rolling backup PR instead of a new one per run, the config checked before any reload, MQTT entities and buttons in Home Assistant, and the GitHub token kept out of <code>/config/.git</code> (and so out of HA backups)</td>
+			</tr>
+			<tr>
+					<td>0.4.1 – 0.4.3</td>
+					<td>Fixes from the field: a lock that BusyBox understands, no false &ldquo;stash conflict&rdquo; after a merged backup, a backup PR that still opens when it touches thousands of files</td>
+			</tr>
+			<tr>
+					<td>0.4.4</td>
+					<td>Never commit copies of secret files, and <strong>hold back</strong> any file that looks like it contains a secret: it stays on the box and is listed, never sent</td>
+			</tr>
+			<tr>
+					<td>0.5.0 – 0.5.2</td>
+					<td>A panel inside Home Assistant: what is on the box, in review, held back, what landed on main, with discard, merge, revert and restart; it follows the Home Assistant theme</td>
+			</tr>
+			<tr>
+					<td>0.6.0</td>
+					<td>The bash engine replaced by a tested Python package</td>
+			</tr>
+			<tr>
+					<td>0.7.0</td>
+					<td>Fewer files held back for nothing, and a say on the ones that are: <em>not a secret, back it up</em>, or <em>ignore this file</em></td>
+			</tr>
+	</tbody>
+</table>
+<p>Here is the panel. These screenshots come from the real app, version 0.7.0, run on a throwaway demo box with the project&rsquo;s own test fixtures: a fictional &ldquo;Maison Démo&rdquo; configuration, a fake GitHub and a fake Home Assistant. No file, commit or name in them comes from my house, and the &ldquo;password&rdquo; in the held-back file is a fake one written for the demo.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="auto"
+    alt="The HA GitOps panel: two files not backed up yet, two in backup PR #1 with checks passed, one file held back because it looks like it contains a secret, and the last commits on main"
+    width="2560"
+    height="1935"
+    src="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel_hu_bb3ee4fe3ede7c1b.webp"
+    srcset="/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel_hu_bb3ee4fe3ede7c1b.webp 800w, /home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel_hu_aab1e9e9a6d38d6c.webp 1280w"
+    sizes="(min-width: 768px) 50vw, 65vw"
+    data-zoom-src="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel.webp"></figure>
+<p><em>The box against GitHub at a glance. The held-back <code>mqtt.yaml</code> is open: the rule that held it, and the two choices added in 0.7.0. Its content is never shown, nor sent to GitHub.</em></p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="auto"
+    alt="The same panel on a phone, in the dark theme"
+    width="780"
+    height="1688"
+    src="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel-phone.webp"
+    srcset="/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel-phone.webp 800w, /home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel-phone.webp 1280w"
+    sizes="(min-width: 768px) 50vw, 65vw"
+    data-zoom-src="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/ha-gitops-panel-phone.webp"></figure>
+<p><em>On a phone, in the dark theme: the panel follows the theme Home Assistant uses.</em></p>
+
+<h2 class="relative group">One CI job, cheapest first
+    <div id="one-ci-job-cheapest-first" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#one-ci-job-cheapest-first" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Every pull request runs a single job, and its steps stop at the first failure:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Step</th>
+					<th>What it catches</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>yamllint, Prettier, actionlint, zizmor</td>
+					<td>Syntax, style, and unsafe workflows</td>
+			</tr>
+			<tr>
+					<td>gitleaks</td>
+					<td>A secret committed by mistake</td>
+			</tr>
+			<tr>
+					<td>Home Assistant config check</td>
+					<td>Invalid configuration, for the version production runs</td>
+			</tr>
+			<tr>
+					<td><strong>Smoke boot</strong></td>
+					<td>Everything the check doesn&rsquo;t see</td>
+			</tr>
+	</tbody>
+</table>
+<p>The smoke boot is the step that matters. It boots <strong>the exact Home Assistant version that production runs</strong> in Docker, with this configuration and the fake secrets, waits for &ldquo;Home Assistant initialized&rdquo;, waits 20 more seconds for late integrations, probes the frontend from inside the container, and then reads the log. <strong>Any ERROR or CRITICAL line fails the PR</strong>, unless it matches one of 20 precise patterns in an allowlist (no MQTT broker in CI, no LAN devices, no cloud credentials). The script also reports allowlist entries that matched nothing, so they get removed when they stop being needed.</p>
+<p>A static check says the YAML is valid. A smoke boot says Home Assistant starts with it, and nothing complains. The gap between the two is where runtime errors live: a template that only fails when it is rendered, a helper referenced before it exists, an integration that rejects an option at setup.</p>
+<p>On top of the smoke boot, most packages have their own replay test (30 folders under <code>tests/</code>), run by hand or by the agent before the PR. They are what the &ldquo;N checks&rdquo; numbers in the previous posts refer to.</p>
+
+<h2 class="relative group">Who merges what
+    <div id="who-merges-what" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#who-merges-what" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><strong>Drift PRs merge themselves.</strong> A PR from an <code>auto-backup/</code> branch is merged automatically once the CI job is green. It is the house telling Git what changed, and it has already been running for a while. If it fails CI, it stays open and I look.</p>
+<p><strong>Human and agent PRs never do.</strong> I read them, and I merge them. That is the whole contract with the coding agents: they can write anything, test anything, and propose anything, but the only path to the house goes through a green CI and my click.</p>
+
+<h2 class="relative group">Where the CI runs, and what it costs
+    <div id="where-the-ci-runs-and-what-it-costs" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#where-the-ci-runs-and-what-it-costs" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The repository is private, on the free plan. GitHub bills every job rounded up to the minute, so separate parallel jobs for each check cost about 11 billed minutes per push for 4 minutes of work. Now it is one job, and no run on the merge commit (the PR run already tested the merged result).</p>
+<p>The job also runs on a <strong>self-hosted runner</strong> on a mini-PC at home when a repository variable says so. It runs in Docker with its own Docker daemon, behind a firewall that keeps it away from the home network. An optional switch flips the variable automatically when the free minutes are nearly used up. The write token for auto-merge never leaves GitHub&rsquo;s own runners.</p>
+
+<h2 class="relative group">The watch before an upgrade
+    <div id="the-watch-before-an-upgrade" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-watch-before-an-upgrade" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A second workflow runs every day: the same config check and smoke boot, but against the <strong>latest stable</strong> Home Assistant instead of production. If it fails, it opens an issue labelled <code>ha-upgrade-blocker</code>: &ldquo;don&rsquo;t upgrade the server until this is closed&rdquo;. The issue closes itself when the watch passes, or when production has caught up and the PR checks cover that version.</p>
+<p>It has fired once so far. On 3 December, the smoke boot of 2026.12.0 failed with this configuration. The issue reminded me every day, and closed on 6 December when production moved to 2026.12.0. A third weekly workflow re-scans the whole history for secrets.</p>
+
+<h2 class="relative group">The numbers
+    <div id="the-numbers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-numbers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Since 19 July 2026</th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Pull requests</td>
+					<td>236</td>
+			</tr>
+			<tr>
+					<td>Opened by Claude Code sessions</td>
+					<td>134</td>
+			</tr>
+			<tr>
+					<td>Drift backups from the house</td>
+					<td>95</td>
+			</tr>
+			<tr>
+					<td>Dependabot (workflow updates)</td>
+					<td>4</td>
+			</tr>
+			<tr>
+					<td>Merged</td>
+					<td>218</td>
+			</tr>
+			<tr>
+					<td>Upgrade-blocker issues</td>
+					<td>1</td>
+			</tr>
+	</tbody>
+</table>
+<p>The curve says the rest: 4 pull requests in July, 29 in September, 44 in October, <strong>131 in November</strong>. That is when most of what this blog described lately was built. It would not have been possible, or at least not sane, by editing files on the server.</p>
+
+<h2 class="relative group">The recipe for your assistant
+    <div id="the-recipe-for-your-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-recipe-for-your-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>You don&rsquo;t need my repository to do this. Give this recipe to your assistant (Claude, ChatGPT, whichever one you use); it is the setup, in the order I would do it again.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: put my Home Assistant configuration in Git, with a CI that boots it before anything reaches the house
+Source: https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/
+
+You are going to help me set this up for MY Home Assistant. Go step by step, and stop for my confirmation before anything that writes to my server or to GitHub.
+
+BEFORE DOING ANYTHING
+1. Ask me: how Home Assistant is installed (HA OS with add-ons, container, core), which version runs in production, whether I already have a Git repository for the config, and whether I use GitHub (public or private repo, free plan or not).
+2. List what is in my /config and sort it: declarative config to track (configuration.yaml, automations, scripts, packages, templates, blueprints, YAML dashboards, ESPHome and Zigbee2MQTT configuration), secrets, runtime state and generated files to ignore. Show me the .gitignore you propose before creating it.
+3. List every !secret key and every !include of a file that will not be in Git.
+4. Ask me whether I want changes made in the UI to come back to Git automatically, and whether I have a machine at home that could run CI jobs.
+If you can&#39;t see my configuration, ask me for this information instead of assuming it.
+
+WHAT I WANT
+A. A private repository with the declarative config only. A secrets.fake.yaml with one stub per !secret key, and a stub for each !include that stays on the server. A check that fails if a reference has no stub.
+B. A two-way sync between /config and the repository (on HA OS: a GitOps app such as HA GitOps, https://github.com/mmornati/ha-gitops, a fork of https://github.com/askb/ha-gitops; otherwise a small script with git pull and a scheduled commit of drift on a separate branch, opened as a PR).
+C. One CI job per pull request, steps cheapest first, stop at the first failure: yamllint and formatting, a workflow linter and a workflow security audit, a secret scan of the PR&#39;s commits, Home Assistant&#39;s own config check, then a smoke boot.
+D. Smoke boot: boot the exact production Home Assistant version in Docker with the config and the fake secrets, no published port; wait for the &#34;Home Assistant initialized&#34; log line, then 20 seconds; probe the frontend from inside the container; fail on any ERROR or CRITICAL line that does not match an allowlist of precise regular expressions, each with a comment saying why it is expected in CI. Report allowlist entries that matched nothing.
+E. The production version read from a tracked file (Home Assistant writes .HA_VERSION), never hardcoded.
+F. Drift PRs (the branch the sync uses) merge themselves when the CI is green. Every other PR is merged by a human.
+G. A daily workflow that runs the same checks against the latest stable Home Assistant and opens an issue &#34;do not upgrade yet&#34; when they fail, closed automatically when they pass or when production reaches that version.
+H. A weekly secret scan of the full history.
+I. After a sync brings new commits, reload what packages define (templates, helpers, scripts, timers), not only automations.
+
+GUARDRAILS (non-negotiable)
+- Nothing from secrets.yaml, .storage, databases, logs or tokens ever goes to Git. Run a secret scan on the first commit before pushing it.
+- No coding agent writes to the server. Changes reach the house only through a merged pull request.
+- Never auto-merge anything but drift PRs.
+- No blanket allowlist entry (&#34;ERROR&#34;). One message, one entry, one comment.
+- A self-hosted runner, if I want one, runs in Docker with its own Docker daemon, with no access to my home network beyond what the jobs need, and never holds a write token.
+- On a free private repository, keep the CI as one job and don&#39;t re-run it on the merge commit: every job is billed rounded up to the minute.
+
+TEST CASES
+1. A PR with a template that references a helper that does not exist -&gt; the config check may pass, the smoke boot must fail on the log line.
+2. A PR that adds &#34;!secret new_key&#34; without a stub -&gt; CI fails and says which key.
+3. A PR that adds an API key in plain text -&gt; the secret scan fails.
+4. An automation edited in the UI -&gt; a drift PR appears, CI runs, and it merges itself when green.
+5. A drift PR that breaks the boot -&gt; it stays open and I am told.
+6. A new stable release that fails the smoke boot with my config -&gt; an issue &#34;do not upgrade yet&#34; is opened, and closes itself later.
+
+METHOD
+First show me the plan and the files you would create, and ask your questions. Then do it in this order: .gitignore and the first commit (after a secret scan), the fake secrets, the CI with the config check, the smoke boot with an empty allowlist (add entries one by one with me), the sync, auto-merge of drift, the daily watch. Make one deliberate mistake in a test PR to prove the smoke boot catches it before we rely on it.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+<p>Two tips. Start with the smoke boot and an empty allowlist, and add entries one by one with a comment each: the allowlist is where bugs hide if you are lazy. And let drift PRs merge themselves only after the CI has been red for a real reason at least once, so you know it bites.</p>
+
+<h2 class="relative group">How it was made
+    <div id="how-it-was-made" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-made" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Most of the CI, the tests and the runner were written in Claude Code sessions on the repository itself, and so were some of the fork&rsquo;s changes, which is a nice circularity: the agents built the gate they now have to pass. The numbers above come from the GitHub API and the repository&rsquo;s README; the fork&rsquo;s history from its changelog. The screenshots were taken by that session on the demo box described above. My part: the rule that no agent touches the server, the rule that only drift merges itself, and every merge that wasn&rsquo;t drift.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/cover.jpg"/></item><item><title>My damp cellar wins every day: a dehumidifier, the solar surplus, and the off-peak night</title><link>https://blog.mornati.net/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/</link><pubDate>Fri, 11 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/</guid><description>Two triggers for one dehumidifier: a solar surplus flag with hysteresis (export 300 W for 5 minutes to turn on, import 300 W for 10 minutes to turn off), and a night cycle in the off-peak slot, up to four hours, when the cellar is above 85 %. Stops on the end of off-peak, the maximum time, the target reached, or a plug that draws nothing (the unit stopped by itself). A week of hourly data: 92 % to 88 % every night, back to 91.5 % by the afternoon, for about 0.7 kWh a night. What it tells me about the cellar.</description><content:encoded><![CDATA[<p>My cellar is 50 to 60 m², half underground, with an opening onto the crawl space that runs under the whole house and a few small windows onto light wells that collect the rain. It sits around <strong>90 % relative humidity, all year</strong>, and the tools stored there rust.</p>
+<p>There is a small dehumidifier down there, on a Zigbee smart plug. It draws about 217 W when it runs, and it has no tank to empty: its water goes straight to a drain.</p>
+
+<h2 class="relative group">The automation that (almost) never ran
+    <div id="the-automation-that-almost-never-ran" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-automation-that-almost-never-ran" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The first automation was the obvious one: run the dehumidifier on free electricity. When the solar panels export more than the house uses and the cellar is above 90 %, switch it on; when the surplus ends, switch it off.</p>
+<p>In summer, it works. In winter, there is almost no surplus, so it <strong>almost never runs</strong>. The cellar went from 89 % in October to 93-94 % in the second half of November.</p>
+
+<h2 class="relative group">A surplus flag that does not flap
+    <div id="a-surplus-flag-that-does-not-flap" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#a-surplus-flag-that-does-not-flap" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Before getting to winter, one part of the summer automation is worth keeping, because many other loads can use it: the surplus flag.</p>
+<p>A naive &ldquo;export &gt; 0&rdquo; flips every time a kettle starts. So the flag has <strong>hysteresis</strong>, on the meter&rsquo;s own grid reading:</p>
+<ul>
+<li><strong>off → on</strong>: the house exports at least 300 W for 5 minutes;</li>
+<li><strong>on → off</strong>: the house imports at least 300 W for 10 minutes;</li>
+<li>in between (a small export, a small import), it keeps its state.</li>
+</ul>
+<p>The off threshold is an import, on purpose: the load it switches on (the dehumidifier, 217 W) eats part of the surplus, and must not switch itself off by doing so. And a meter that stops answering makes the flag unavailable, never &ldquo;surplus&rdquo;: an early version read a dead value as 0, decided that 0 ≥ 0, and switched loads on.</p>
+
+<h2 class="relative group">The night cycle
+    <div id="the-night-cycle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-night-cycle" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Winter needed a second trigger. Electricity is cheaper in the off-peak night slot, so the dehumidifier now also runs there:</p>
+<ul>
+<li><strong>Start</strong> at the beginning of the night off-peak slot, if the cellar is above <strong>85 %</strong> (adjustable) and the plug is off. If it is already on (someone, or the solar automation, runs it), it is not ours and we leave it alone.</li>
+<li><strong>Stop</strong> at the first of: the end of the slot, the meter leaving off-peak, <strong>four hours</strong> (adjustable), the cellar reaching 80 % (5 points under the start), or <strong>a plug that draws less than 10 W for 10 minutes</strong> while on.</li>
+</ul>
+<p>That last one is a safety net. Many dehumidifiers stop by themselves when their tank is full, and the plug sees it: switched on, drawing nothing. Mine drains continuously, so a full tank cannot happen, but the check stays, because a full tank is not the only way to stop: a fault, its own switch, or a power cut it does not restart from all look the same from the plug. One alert, and no new attempt that night: a dehumidifier that &ldquo;runs&rdquo; for four hours at 2 W is worse than one that is known to be off.</p>
+<p>Two guardrails came from thinking about restarts (Home Assistant restarts about twenty times a week here):</p>
+<ul>
+<li>only the night cycle switches off what it switched on, tracked by a flag that survives restarts;</li>
+<li>every 15 minutes and at start, a safety net checks the flag against the end of the slot and the maximum duration, computed from the start time. A missed trigger during a restart cannot leave the dehumidifier running all day.</li>
+</ul>
+<p>The package is replayed in the production Home Assistant image with a fake plug and fake sensors: <strong>48 checks</strong>, including a unit that stops drawing power, a restart in the middle of the cycle, the solar automation switching the plug during our cycle, and a humidity sensor that goes missing.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/en/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/cellar-dehumidifier-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/cellar-dehumidifier-flow.svg" alt="Two triggers, one plug, and four ways to stop. The animation plays on its own; open the player to go one step at a time." loading="lazy">
+  </a>
+  <figcaption><span>Two triggers, one plug, and four ways to stop. The animation plays on its own; open the player to go one step at a time.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/en/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/cellar-dehumidifier-flow.html" target="_blank" rel="noopener">Play it step by step</a><a href="https://blog.mornati.net/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/cellar-dehumidifier-flow.dav">Diagram source (.dav)</a></span>
+  </figcaption>
+</figure>
+
+<h2 class="relative group">One week of data
+    <div id="one-week-of-data" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#one-week-of-data" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The night cycle started on the night of 29 to 30 November. Since then it has run <strong>every night, from 01:24 to 05:24</strong>: four hours, the maximum. It never reached its 80 % target, and it never stopped on its own.</p>
+<p>Here are two typical days, hour by hour:</p>
+
+<div class="chart">
+  <canvas id="chart-c41d7a5e05aceeeb0e55a0a4b18c4039"></canvas>
+  <script type="text/javascript">
+    window.addEventListener("DOMContentLoaded", (event) => {
+      const ctx = document.getElementById("chart-c41d7a5e05aceeeb0e55a0a4b18c4039");
+      const chart = new Chart(ctx, {
+        
+type: 'line',
+data: {
+  labels: ["4 Dec 00h", "4 Dec 01h", "4 Dec 02h", "4 Dec 03h", "4 Dec 04h", "4 Dec 05h", "4 Dec 06h", "4 Dec 07h", "4 Dec 08h", "4 Dec 09h", "4 Dec 10h", "4 Dec 11h", "4 Dec 12h", "4 Dec 13h", "4 Dec 14h", "4 Dec 15h", "4 Dec 16h", "4 Dec 17h", "4 Dec 18h", "4 Dec 19h", "4 Dec 20h", "4 Dec 21h", "4 Dec 22h", "4 Dec 23h", "5 Dec 00h", "5 Dec 01h", "5 Dec 02h", "5 Dec 03h", "5 Dec 04h", "5 Dec 05h", "5 Dec 06h", "5 Dec 07h", "5 Dec 08h", "5 Dec 09h", "5 Dec 10h", "5 Dec 11h", "5 Dec 12h", "5 Dec 13h", "5 Dec 14h", "5 Dec 15h", "5 Dec 16h", "5 Dec 17h", "5 Dec 18h", "5 Dec 19h", "5 Dec 20h", "5 Dec 21h", "5 Dec 22h", "5 Dec 23h"],
+  datasets: [
+    { label: "Cellar humidity (%)", data: [92.2, 91.9, 90.0, 89.1, 88.4, 88.0, 89.4, 90.1, 90.5, 90.9, 90.9, 89.4, 90.4, 90.3, 90.8, 91.3, 91.5, 91.7, 91.8, 91.8, 91.9, 91.9, 91.9, 92.0, 92.0, 91.7, 89.9, 88.9, 88.1, 87.8, 89.0, 89.8, 90.2, 90.5, 90.8, 91.0, 91.2, 91.3, 91.5, 91.5, 91.5, 91.5, 91.5, 91.5, 91.5, 91.6, 91.7, 91.7], borderColor: '#2b46d6', backgroundColor: '#2b46d6', pointRadius: 0, borderWidth: 2, tension: 0.3 },
+    { label: "Night cycle running", data: [null, 86, 86, 86, 86, 86, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 86, 86, 86, 86, 86, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], borderColor: '#e4002b', backgroundColor: '#e4002b', pointRadius: 0, borderWidth: 6 }
+  ]
+},
+options: {
+  scales: { x: { ticks: { maxTicksLimit: 12 } }, y: { suggestedMin: 85, suggestedMax: 93 } },
+  plugins: { legend: { labels: { usePointStyle: true } } }
+}
+
+      });
+    });
+  </script>
+</div>
+
+<p>The shape is the same every day:</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Before the cycle (00:00)</td>
+					<td>about 92 %</td>
+			</tr>
+			<tr>
+					<td>End of the cycle (05:00)</td>
+					<td>about 88 %</td>
+			</tr>
+			<tr>
+					<td>Mid-afternoon</td>
+					<td>back to 91.5 %</td>
+			</tr>
+			<tr>
+					<td>Energy</td>
+					<td>about 0.7 kWh a night, roughly €0.11 at the off-peak price</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>The dehumidifier wins every night. The cellar wins every day.</strong> Eight hours after the cycle, the four points are back.</p>
+<p>The weekly average moved a little (91.2 % the week before, 90.0 % the first week with the cycle, 88.4 % on 7 December), but the weather changed too, and the previous weeks went up and down by two points on their own. I would not call that a result.</p>
+
+<h2 class="relative group">What the data says about the cellar
+    <div id="what-the-data-says-about-the-cellar" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-the-data-says-about-the-cellar" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>That curve is the most useful thing the automation produced, and it is not about the dehumidifier.</p>
+<p>A cellar that dries by four points in four hours and takes them back in eight is a cellar where <strong>the moisture comes in faster than a 217 W machine can take it out</strong>. The crawl space, the light wells without drainage, the walls in contact with the ground: the water is coming from somewhere, all the time. A bigger dehumidifier would move the line, not the cause.</p>
+<p>So the next steps are not in Home Assistant. They are a gutter for the light wells, the crawl space opening, and the walls. Home Assistant&rsquo;s job will be to measure whether each one changes the afternoon curve. That is the part I trust it with.</p>
+
+<h2 class="relative group">The recipe for your assistant
+    <div id="the-recipe-for-your-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-recipe-for-your-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Your cellar, your dehumidifier and your tariff are not mine. Give this recipe to your assistant (Claude, ChatGPT, whichever one you use), ideally connected to your Home Assistant. It asks it to measure before and after, and to tell you honestly whether the machine is winning.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: run a dehumidifier on the solar surplus and in the off-peak night, and measure if it wins (Home Assistant)
+Source: https://blog.mornati.net/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/
+
+You are going to help me build this in MY Home Assistant. Don&#39;t copy someone else&#39;s thresholds: start from my room, my plug and my tariff.
+
+BEFORE WRITING ANYTHING
+1. Find: the humidity sensor(s) of the room (and a second one to fall back on, if there is one), the plug of the dehumidifier (switch, power, energy), my grid power reading (import/export, with its sign convention), and how my off-peak hours are known in Home Assistant (a meter tariff sensor, a schedule, a calendar).
+2. Read the power history of the plug: what it draws when running, and what it draws when the unit has stopped by itself (a full tank, if it has one, or its own switch: most units then draw almost nothing). Ask me whether it has a tank or drains continuously.
+3. Read at least four weeks of humidity, hour by hour: the daily cycle, the weekly averages, and how fast it rises after any past run of the dehumidifier.
+4. List the automations that already switch this plug.
+5. Ask me the useful questions, then wait for my answers: target humidity, the longest run I accept per night, how I want to be told that the unit stopped.
+If you don&#39;t have access to my Home Assistant, ask me for this information instead of assuming it.
+
+WHAT I WANT
+A. A solar surplus flag with hysteresis, reusable by other loads: on when the house exports at least 300 W for 5 minutes, off when it imports at least 300 W for 10 minutes, unchanged in between. Thresholds and delays in helpers. A meter that is unavailable makes the flag unavailable, never &#34;on&#34;.
+B. Daytime: dehumidifier on when the surplus flag turns on and the room is above the threshold; off when the flag turns off.
+C. Night cycle: start at the beginning of the night off-peak slot if the room is above the threshold (85 % to start with) and the plug is off. A flag &#34;night cycle running by us&#34; and its start time, both in helpers.
+D. Stop at the first of: end of the slot, the tariff leaving off-peak, the maximum duration (4 h to start with), the room 5 points under the threshold, or the plug on but drawing under 10 W for 10 minutes (the unit stopped by itself: a full tank, a fault, a power cut it does not restart from; one alert, no new attempt that night). Keep this check even if the unit drains continuously..
+E. A daily and monthly energy meter for the plug, and its cost at the off-peak price.
+F. A pause switch for the night cycle.
+
+GUARDRAILS (non-negotiable)
+- The night cycle only switches off what it switched on (its own flag). If the plug was already on, it is not ours.
+- If someone, or the daytime automation, switches the plug off during our cycle, just clear our flag.
+- A safety net every 15 minutes and at start: our flag on and the slot over (computed from the start time, not from a trigger) or the maximum duration passed -&gt; stop. A missed trigger during a restart must never leave it running all day.
+- No humidity value on any sensor: no start.
+- The surplus flag must not turn itself off because of the load it switched on.
+
+TEST CASES (real facts, November-December 2026, a 217 W dehumidifier in a 50-60 m² cellar)
+1. 01:24, start of the night slot, cellar at 92 %, plug off -&gt; start.
+2. 05:24, four hours later, cellar at 88 % (target 80 % not reached) -&gt; stop on the maximum duration.
+3. Plug on, 3 W for 10 minutes -&gt; unit stopped: switch off, one alert, no new start that night.
+4. Home Assistant restarts at 05:20 and is back at 05:40 -&gt; the safety net stops the dehumidifier at the first check.
+5. Export of 350 W for 4 minutes, then the kettle -&gt; no surplus (5 minutes not reached).
+6. Surplus on, the dehumidifier starts and the export drops to 100 W -&gt; the flag stays on (off needs an import of 300 W for 10 minutes).
+7. Grid reading unavailable -&gt; the flag is unavailable and nothing is switched on.
+
+METHOD
+First give me a short plan and your questions. Then write the automations with my entities and explain each threshold. Run it for a week, then show me the hourly humidity curve with the runs on it, and tell me plainly: how many points it takes off during a run, and how many hours the room needs to take them back. If the room recovers within the day, say so: that means the moisture comes in faster than the machine removes it.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+<p>Two tips. Look at the hourly curve, not the daily average: the average hides both the effect and the recovery. And if the humidity comes back within hours every day, stop buying bigger machines and go looking for the water.</p>
+
+<h2 class="relative group">How it was made
+    <div id="how-it-was-made" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-made" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The night cycle was written in a Claude Code session on my Home Assistant configuration repository: the package, the safety net and the replay test, leaving the summer automation as it was. This post was written by another session, which reread a week of hourly humidity and the plug&rsquo;s energy to get the numbers above. My part: the cellar itself, and the list of what to fix next.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/my-damp-cellar-wins-every-day-a-dehumidifier-in-home-assistant/cover.jpg"/></item><item><title>Two cars, one meter: telling them apart by their charging curve</title><link>https://blog.mornati.net/two-cars-one-meter-telling-them-apart-by-their-charging-curve/</link><pubDate>Thu, 10 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/two-cars-one-meter-telling-them-apart-by-their-charging-curve/</guid><description>A Citroën Ami and a Fiat 500e share the garage sockets and one Shelly channel. Their curves are different enough to tell them apart three minutes into a charge: a soft start and a plateau around 2.0-2.1 kW for the Ami, an instant step to 2.3 kW for the Fiat, about 4.4 kW for both. From there, energy per car and per month, an alert when a charge is cut, and a reminder at 20:00 when the Ami was forgotten. Two months of signatures, the winter exceptions, and the recipe.</description><content:encoded><![CDATA[<p>In my garage, two small electric cars charge on ordinary domestic sockets: a Citroën Ami and a Fiat 500e. The third car of the house has its own wallbox, which knows everything about its sessions. These two don&rsquo;t: they are behind a single channel of an energy meter, the one that measures the garage sockets.</p>
+<p>So Home Assistant sees <strong>one curve</strong>. And I wanted it to answer three questions from that curve alone:</p>
+<ol>
+<li>Which car is charging right now?</li>
+<li>How much energy went into each car, this month?</li>
+<li>Did a charge stop when it should not have?</li>
+</ol>
+<p>The third one is the one that matters. An Ami that stopped charging ten minutes after being plugged in is an Ami that won&rsquo;t make the trip tomorrow morning.</p>
+
+<h2 class="relative group">Each car signs its charge
+    <div id="each-car-signs-its-charge" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#each-car-signs-its-charge" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Before any rule, I asked for the history: every charge on these sockets from 18 September to 2 November. Two very different signatures came out.</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Citroën Ami</th>
+					<th>Fiat 500e</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Start</td>
+					<td>Soft: 0 to 2 kW in about 40 s</td>
+					<td>Instant step</td>
+			</tr>
+			<tr>
+					<td>Plateau</td>
+					<td>2.00 to 2.13 kW</td>
+					<td>2.22 to 2.37 kW</td>
+			</tr>
+			<tr>
+					<td>End</td>
+					<td>A taper of about an hour, always finishing with a step at 270-380 W for 10-20 minutes</td>
+					<td>A short ramp-down of about 5 minutes</td>
+			</tr>
+			<tr>
+					<td>Per session</td>
+					<td>1.5 to 4 kWh</td>
+					<td>7 to 17 kWh</td>
+			</tr>
+	</tbody>
+</table>
+<p>Both at once: about 4.4 kW, seen twice in 45 days.</p>
+<p><strong>The rule follows directly.</strong> Three minutes into a charge (power above 1,800 W for three minutes), the car is latched: under 2,180 W it is the Ami, between 2,180 and 3,200 W the Fiat, above that both. The latched values seen since then leave a comfortable gap: 1,924 to 2,125 W for the Ami, 2,276 to 2,299 W for the Fiat.</p>
+
+<h2 class="relative group">Winter breaks the clean picture
+    <div id="winter-breaks-the-clean-picture" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#winter-breaks-the-clean-picture" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Then November came, and the Ami started doing other things.</p>
+<p>On a cold morning it started low and stayed there: <strong>860 to 907 W for two hours</strong> before reaching its usual 2.1 kW. Another day it ran a short top-up that never went above 1,800 W at all (1,170 W, tapering to 328 W). With the first rule, these charges belonged to nobody.</p>
+<p>The fix came from the other car. In every Fiat session from late October to mid-November, the power went straight above 1,800 W: zero seconds below it. So <strong>a charge that stays between 300 and 1,800 W for five minutes is the Ami</strong>. If it later climbs to the Fiat&rsquo;s level, the 1,800 W latch corrects the car to the Fiat. The low part stays credited to the Ami, which is also right when the Fiat gets plugged in on top of an Ami finishing its tail.</p>
+
+<h2 class="relative group">Energy per car
+    <div id="energy-per-car" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#energy-per-car" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Each stretch of charging (a &ldquo;segment&rdquo;: from the power rising above 300 W to it staying under 50 W for two minutes, or to the mix of cars changing) is credited to the latched car, using the energy meter. For a &ldquo;both&rdquo; stretch, the Fiat gets 2.3 kW × its duration and the Ami gets the rest. A short stretch that never latched (an Ami already full, which only tapers) goes to the Ami. A session ends after 25 minutes under 50 W, and its energy per car is sent then.</p>
+<p>On 1 December, the evening went: Ami alone, then both, then the Fiat alone, then nothing. Three segments, two cars, one meter, and each car got its share.</p>
+<table>
+	<thead>
+			<tr>
+					<th>November 2026</th>
+					<th>Energy</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Citroën Ami</td>
+					<td>77.9 kWh</td>
+			</tr>
+			<tr>
+					<td>Fiat 500e</td>
+					<td>149.6 kWh</td>
+			</tr>
+	</tbody>
+</table>
+
+<h2 class="relative group">A charge that stops when it should not
+    <div id="a-charge-that-stops-when-it-should-not" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#a-charge-that-stops-when-it-should-not" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A normal end is slow: the Ami goes through its ~300 W final step, and the Fiat leaves 1,500 W about 100 seconds before reaching zero. An interrupted charge is a cliff: <strong>from above 1,500 W to under 50 W</strong>, or under 50 W less than 60 seconds after leaving 1,500 W. A two-minute window would flag every normal end of the Fiat, so it is 60 seconds.</p>
+<p>Then the rule waits <strong>15 minutes</strong>. If the power comes back (someone re-plugged the car), nothing is sent. Otherwise, an alert. And if the charge resumes within the next hour, a follow-up says so and replaces the alert.</p>
+<p>Two details came from real cases, not from the design:</p>
+<ul>
+<li><strong>Someone in the garage is not a sign of a deliberate unplug, for the Ami.</strong> The three Ami charges that failed in October and November all stopped a few minutes after being plugged in, with someone still in the garage. Movement in the garage is ignored for the Ami.</li>
+<li><strong>For the Fiat, it is.</strong> A Fiat charge that stops within five minutes of the garage door moving is taken as the car being unplugged before leaving. It gets a quiet &ldquo;unplugged&rdquo; note instead of an alert.</li>
+</ul>
+<p>And one reminder: the Ami is charged almost every day. <strong>At 20:00, if it has not charged since noon and nothing is charging, two phones get a &ldquo;is it plugged in?&rdquo;</strong>. It is the simplest message of the whole package.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/en/two-cars-one-meter-telling-them-apart-by-their-charging-curve/garage-charging-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/two-cars-one-meter-telling-them-apart-by-their-charging-curve/garage-charging-flow.svg" alt="One curve, two cars, three questions. The animation plays on its own; open the player to go one step at a time." loading="lazy">
+  </a>
+  <figcaption><span>One curve, two cars, three questions. The animation plays on its own; open the player to go one step at a time.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/en/two-cars-one-meter-telling-them-apart-by-their-charging-curve/garage-charging-flow.html" target="_blank" rel="noopener">Play it step by step</a><a href="https://blog.mornati.net/two-cars-one-meter-telling-them-apart-by-their-charging-curve/garage-charging-flow.dav">Diagram source (.dav)</a></span>
+  </figcaption>
+</figure>
+
+<h2 class="relative group">The notifications
+    <div id="the-notifications" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-notifications" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Each message replaces the previous one of the same kind: an interrupted charge, then &ldquo;it resumed&rdquo;, is one notification that changes, not two. The Ami&rsquo;s messages go to two phones, the Fiat&rsquo;s only to its driver. Normal priority: these are not emergencies, they are things to know before going to bed.</p>
+<p>The package is replayed in the same Home Assistant image as the house, with the energy meter and the garage door simulated: <strong>29 checks</strong>, with the real signatures above (soft start, instant step, the cold-weather low start, both cars, a cut, a re-plug within 15 minutes, a Fiat unplugged as the door opens).</p>
+
+<h2 class="relative group">The recipe for your assistant
+    <div id="the-recipe-for-your-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-recipe-for-your-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Your cars are not mine, your sockets are not mine, and the signatures above are only valid for these two cars at my place. What travels is the method: measure first, find what each car does that the other doesn&rsquo;t, and let the alerts follow from real failures. Give this recipe to your assistant (Claude, ChatGPT, whichever one you use), ideally connected to your Home Assistant.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: which car is charging, energy per car, and alerts for a charge that was cut (Home Assistant)
+Source: https://blog.mornati.net/two-cars-one-meter-telling-them-apart-by-their-charging-curve/
+
+You are going to help me build this in MY Home Assistant. Don&#39;t copy someone else&#39;s thresholds: measure my cars.
+
+BEFORE WRITING ANYTHING
+1. Find the power (W) and energy (kWh) sensors of the circuit where my cars charge, and how often the power updates. Note the idle reading (a meter often shows a few watts of offset).
+2. Ask me which cars charge on that circuit, and which other loads share it (a fridge, a freezer, tools). If other loads share it, tell me what that changes.
+3. Read at least six weeks of power history on that circuit. For each charge, describe: the start (instant step or soft ramp, how many seconds to reach the plateau), the plateau power, the end (short ramp, long taper, final step), the energy and the duration.
+4. Show me the charges grouped by signature and ask me which car is which. Then propose the thresholds that separate them, with the margins you see between the groups.
+5. Ask me: who should get which message, at what priority, and whether one car is normally charged every day.
+If you don&#39;t have access to my Home Assistant, ask me for this information instead of assuming it.
+
+WHAT I WANT
+A. Which car: latched a few minutes into a charge, from the plateau power (in my case: above 1800 W for 3 minutes, then under 2180 W = car A, 2180-3200 W = car B, above = both). Shown in a select helper (none / car A / car B / both).
+B. Energy per car: each stretch of charging (from the power rising above 300 W to it staying under 50 W for 2 minutes, or to the car mix changing) is credited to the latched car from the energy meter. A &#34;both&#34; stretch: give the car with the stable plateau its plateau power x the duration, the rest to the other one. A session ends after 25 minutes under 50 W; send the energy per car then. Monthly totals per car, reset on the 1st.
+C. Interrupted charge: the power falls under 50 W (for 30 s) straight from a charging level (from above 1500 W, or less than 60 s after leaving 1500 W). Wait 15 minutes: if the power comes back, say nothing. Otherwise alert. If it restarts within the next hour, send a follow-up that replaces the alert.
+D. Evening reminder: if a car that is charged every day has not charged since noon and nothing is charging at 20:00, send &#34;is it plugged in?&#34;.
+E. Every message of one kind replaces the previous one (notification tags), never a pile of them.
+
+GUARDRAILS (non-negotiable)
+- Thresholds come from MY history, with the margins shown. Never from a car&#39;s specification sheet alone.
+- Power alone cannot tell &#34;plugged in, not charging&#34; from &#34;not plugged in&#34;: never claim a car is unplugged unless something else says so.
+- A meter that is unavailable is not 0 W: no &#34;interrupted charge&#34; and no &#34;not charging&#34; from a missing value.
+- A normal end of charge must never alert: check the alert rule against every normal end in my history before enabling it.
+- State that must survive a restart (open segment, open session, latched car, energy at the start of the segment) lives in helpers, not in variables.
+
+TEST CASES (real facts, autumn 2026, Citroën Ami and Fiat 500e on domestic sockets)
+1. Soft start to 2.06 kW in 40 s, plateau, one-hour taper ending with a 300 W step -&gt; Ami; no interrupted-charge alert at the end.
+2. Instant step to 2.29 kW, flat, 5-minute ramp-down -&gt; Fiat; no alert at the end (it leaves 1500 W about 100 s before 0).
+3. 4.4 kW for an hour -&gt; both; the Fiat gets 2.3 kW x 1 h, the Ami the rest.
+4. Cold morning: 880 W for 2 hours, then 2.1 kW -&gt; Ami (a charge that stays between 300 and 1800 W for 5 minutes is the Ami in my case).
+5. A charge at 2.1 kW drops to 0 W in one reading, 6 minutes after being plugged in, someone in the garage -&gt; alert after 15 minutes (people in the garage do not mean a deliberate unplug).
+6. Same cut, power back 8 minutes later -&gt; nothing sent.
+7. A Fiat charge stops 2 minutes after the garage door opened -&gt; a quiet &#34;unplugged&#34; note, not an alert.
+8. 20:00, the Ami has not charged since noon, nothing on the sockets -&gt; reminder.
+
+METHOD
+First show me the signatures you found and your questions. Then write the automations with my entities and explain each threshold. Replay the rules on my history and list, for each past charge, the car you would have latched and whether an alert would have gone out, before enabling anything.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/two-cars-one-meter-telling-them-apart-by-their-charging-curve/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+<p>Two tips. Don&rsquo;t guess the thresholds: two months of history is what gives you a gap you can trust, and the first cold snap will add the exceptions. And start with the evening reminder: it needs no signature at all.</p>
+
+<h2 class="relative group">How it was made
+    <div id="how-it-was-made" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-made" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The package was written in Claude Code sessions on my Home Assistant configuration repository, starting from two months of power history of the garage sockets to measure the signatures, then corrected in November with the cold-weather cases as they happened. My part: deciding who gets which message, at normal priority, and the three failed Ami charges that taught the rule about the garage. The house also has a <a href="https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/" >load shedder</a>, which pauses the wallbox only as a last resort; these two sockets have no switch it could use, so it never touches them.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/two-cars-one-meter-telling-them-apart-by-their-charging-curve/cover.jpg"/></item><item><title>A Zigbee water meter that survives power cuts, and leak alerts that ask before they shout</title><link>https://blog.mornati.net/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/</link><pubDate>Wed, 09 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/</guid><description>The water-flow-meter-zigbee project: a Seeed XIAO ESP32-C6, a G3/4 Hall flow sensor and an 18650 backup, counting pulses in hardware and keeping the total in flash. Then the leak rules: continuous flow, water used at night, very high flow, a heavy day, water during the holidays, and the meter going offline. Three of them ask a decision model whether the flow is normal before they alert. Ten days of data and a recipe for your assistant.</description><content:encoded><![CDATA[<p>A dripping tap is about 5 litres a day. A toilet cistern that keeps running can be 200 litres a day, silently, for weeks, until the water bill arrives. And a pipe that gives way in the cellar while everybody is away is a different story altogether.</p>
+<p>Two years ago I wrote about <a href="https://blog.mornati.net/integrating-the-everblue-smart-water-meter-with-home-assistant/" >reading my Everblue water meter in Home Assistant</a>. It gave me the meter&rsquo;s total. To catch a leak, I needed something else: <strong>the flow, in litres per minute, as it happens</strong>.</p>
+
+<h2 class="relative group">The sensor: a Hall flow meter on the main pipe
+    <div id="the-sensor-a-hall-flow-meter-on-the-main-pipe" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-sensor-a-hall-flow-meter-on-the-main-pipe" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The idea is old and cheap. A G3/4 Hall flow sensor goes on the pipe after the main meter. A small turbine spins with the water, a magnet passes in front of a Hall sensor, and every turn sends a pulse: about 490 pulses per litre for mine. Count the pulses, and you know the flow and the total.</p>
+<p>My first version did it with ESPHome over WiFi. It worked, and it had the usual WiFi problems: credentials, an IP, a device that disappears when the access point restarts. The new one, published as <a href="https://github.com/mmornati/water-flow-meter-zigbee"  target="_blank" rel="noreferrer">water-flow-meter-zigbee</a>, does the same thing over Zigbee:</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Board</td>
+					<td>Seeed XIAO ESP32-C6, in Zigbee <strong>router</strong> mode</td>
+			</tr>
+			<tr>
+					<td>Sensor</td>
+					<td>G3/4 Hall flow sensor, 1 to 30 L/min</td>
+			</tr>
+			<tr>
+					<td>Power</td>
+					<td>USB, with an 18650 cell as backup (one to two days)</td>
+			</tr>
+			<tr>
+					<td>Counting</td>
+					<td>The ESP32-C6 hardware pulse counter, with a glitch filter</td>
+			</tr>
+			<tr>
+					<td>Total</td>
+					<td>Stored in flash, survives reboots and power cuts</td>
+			</tr>
+			<tr>
+					<td>Home Assistant</td>
+					<td>Through Zigbee2MQTT (converter included), plus a package with the alerts</td>
+			</tr>
+	</tbody>
+</table>
+<p>Three choices matter more than the others.</p>
+<p><strong>Counting in hardware.</strong> The ESP32-C6 has a pulse counter (PCNT) that counts the edges on its own, with a 10 µs filter against noise. No interrupt for each pulse, so nothing is lost while the radio is talking.</p>
+<p><strong>The total lives on the device.</strong> It is saved when the water stops, and every 10 minutes during a long flow. If Home Assistant, the network or the power goes down, the meter keeps counting, and Home Assistant catches up when it comes back. That matters for leak detection: the night you lose power is not the night you want to stop counting.</p>
+<p><strong>It is a router.</strong> It is always powered, so it relays Zigbee traffic for the sensors around the utility room, where the mesh is usually weakest.</p>
+<p>One trap is worth knowing before you solder anything: <strong>the ESP32-C6 pins are not 5 V tolerant</strong>, and many Hall sensors pull their signal up to their own supply voltage. A Schottky diode and a 10 kΩ resistor make the signal safe whatever the sensor does. The build guide explains how to check yours with a multimeter.</p>
+<p>Everything is in the repository: wiring, build guide, firmware, the Zigbee2MQTT converter, the Home Assistant package, and a page to <a href="https://mmornati.github.io/water-flow-meter-zigbee/#flash"  target="_blank" rel="noreferrer">flash it from the browser</a>. The CI runs the firmware unit tests, two builds, the converter against Zigbee2MQTT&rsquo;s own library, and Home Assistant&rsquo;s configuration checker.</p>
+
+<h2 class="relative group">Calibration with a bucket
+    <div id="calibration-with-a-bucket" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#calibration-with-a-bucket" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Hall sensors are sold with a formula (&ldquo;F = 5.5 × Q&rdquo;), and it is never quite right. So the number of pulses per litre is stored on the device and set from Home Assistant: run the &ldquo;start&rdquo; script, fill a bucket of known volume, close the tap, enter the real volume, run &ldquo;finish&rdquo;. The script computes the new value and writes it to the meter. History does not move: the new value only applies to the water counted from then on.</p>
+
+<h2 class="relative group">Five ways for water to be wrong
+    <div id="five-ways-for-water-to-be-wrong" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#five-ways-for-water-to-be-wrong" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>With a flow every few seconds and a reliable total, the rules are simple. The hard part is elsewhere, we&rsquo;ll get to it.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Rule</th>
+					<th>Fires when</th>
+					<th>Catches</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Continuous flow</td>
+					<td>Water flows without a break for 60 minutes (adjustable)</td>
+					<td>A tap left open, a hose, a burst pipe</td>
+			</tr>
+			<tr>
+					<td>Night usage</td>
+					<td>More than 2 L between 01:00 and 06:00</td>
+					<td>A dripping tap, a running toilet</td>
+			</tr>
+			<tr>
+					<td>Very high flow</td>
+					<td>Above 10 L/min for 2 minutes</td>
+					<td>A pipe that gave way</td>
+			</tr>
+			<tr>
+					<td>Heavy day</td>
+					<td>More than 800 L in a day</td>
+					<td>Anything the others missed</td>
+			</tr>
+			<tr>
+					<td>Holidays</td>
+					<td>Water flowing for 5 minutes while the house is in holiday mode</td>
+					<td>Everything, since nobody is home</td>
+			</tr>
+	</tbody>
+</table>
+<p>Two technical alerts complete them: the meter offline for 15 minutes, and the meter on battery (which means the USB power is gone).</p>
+<p>The night rule is my favourite, because it needs nothing clever. At 01:00, Home Assistant writes down the total. At 06:00, it compares. A house where everybody sleeps uses no water. Over the last ten nights, mine used <strong>exactly 0.0 L</strong> between 01:00 and 06:00, every night. The day I see 3 litres there, something is dripping.</p>
+
+<h2 class="relative group">The real problem: showers are not leaks
+    <div id="the-real-problem-showers-are-not-leaks" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-real-problem-showers-are-not-leaks" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Any leak detector runs into the same wall: <strong>water that flows is almost always normal</strong>. A shower is 8 to 12 L/min for ten minutes. The washing machine fills in bursts. The garden can be watered for two hours in summer. The water softener regenerates at night. An alert that fires for all of that is an alert you stop reading, and then you also miss the real one.</p>
+<p>So three of the rules (very high flow, two hours of steady flow, the heavy day) and the holiday ones don&rsquo;t alert directly anymore. They first ask a question to <a href="https://blog.mornati.net/jev-home-assistant-letting-a-decision-model-judge-my-automations/" >Jev, the small decision model</a> that judges some of my automations: <em>is this water use explained by normal household activity rather than a leak or a tap left open?</em></p>
+<p>Jev gets what a person would look at: the flow now and over the last three hours, the litres hour by hour over the last day, the usual daily use, the humidity in the two bathrooms and the kitchen (a shower raises it by several points, a leak doesn&rsquo;t), whether the washing machine is running, whether the house is asleep, away or on holiday. And a short description of the house: four people, what a shower looks like, what a leak looks like.</p>
+<p>If the answer is &ldquo;normal&rdquo; with enough confidence, nothing is sent. If not, the alert goes out with Jev&rsquo;s reasoning, the likely cause (a running toilet, a tap left open, a leak in the pipes&hellip;) and an urgency. And the answer is checked afterwards: a flow that stops by itself within 45 minutes was normal, which tells me whether the model was right.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/en/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/water-leak-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/water-leak-flow.svg" alt="From a pulse on the pipe to an alert, or to silence. The animation plays on its own; open the player to go one step at a time." loading="lazy">
+  </a>
+  <figcaption><span>From a pulse on the pipe to an alert, or to silence. The animation plays on its own; open the player to go one step at a time.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/en/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/water-leak-flow.html" target="_blank" rel="noopener">Play it step by step</a><a href="https://blog.mornati.net/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/water-leak-flow.dav">Diagram source (.dav)</a></span>
+  </figcaption>
+</figure>
+<p>Two rules stay without a model on purpose: the night usage and the 60-minute continuous flow. They are rare, they are clear, and they must work even when the model doesn&rsquo;t answer.</p>
+
+<h2 class="relative group">Ten days of numbers
+    <div id="ten-days-of-numbers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ten-days-of-numbers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The recorder keeps ten days of detailed history at my place, so here are ten days (28 November to 7 December):</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Average day</td>
+					<td>about 200 L, from 57 L (a quiet Friday) to 320 L (a Sunday with laundry)</td>
+			</tr>
+			<tr>
+					<td>Night usage, 01:00 to 06:00</td>
+					<td><strong>0.0 L, ten nights out of ten</strong></td>
+			</tr>
+			<tr>
+					<td>Very high flow, two hours of flow, heavy day</td>
+					<td>0 alerts</td>
+			</tr>
+			<tr>
+					<td>Meter offline</td>
+					<td>0</td>
+			</tr>
+	</tbody>
+</table>
+<p>No leak, no false alarm. It is a short window and a calm one, so take it for what it is: the sensor counts, the night rule is quiet when it should be, and the showers did not wake anybody. The day it really matters is still to come, and I hope it doesn&rsquo;t.</p>
+
+<h2 class="relative group">The recipe for your assistant
+    <div id="the-recipe-for-your-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-recipe-for-your-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The meter itself is a project you can build as it is: the repository has everything. The alerts are another matter. Your pipes, your family, your habits and your sensors are not mine, so here is the recipe rather than my YAML. Give it to your assistant (Claude, ChatGPT, whichever one you use), ideally connected to your Home Assistant.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: water leak alerts from a flow meter, without crying wolf (Home Assistant)
+Source: https://blog.mornati.net/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/
+Meter used in the post (open source): https://github.com/mmornati/water-flow-meter-zigbee
+
+You are going to help me build these alerts in MY Home Assistant. Don&#39;t copy someone else&#39;s code: start from my meter and my house.
+
+BEFORE WRITING ANYTHING
+1. Find my water sensors: a flow in L/min (or anything I can turn into one), a total in litres or m³ (total_increasing), any leak sensor (water on the floor), and how often each one really updates (look at the history).
+2. If I only have a total, tell me what that changes: without a flow, &#34;continuous flow&#34; has to be computed from the total, and it will be slower.
+3. Read at least one week of history: litres per day, litres per hour, the highest flow, and how much water was used between 01:00 and 06:00 each night.
+4. Find what can explain normal water use: humidity sensors in the bathrooms and the kitchen, washing machine and dishwasher status, garden watering, water softener, presence, sleep and holiday modes.
+5. Ask me the useful questions, then wait for my answers: how many people live here, the usual shower length, whether the garden is watered automatically, when the softener regenerates, how I want to be notified and who should be woken up.
+If you don&#39;t have access to my Home Assistant, ask me for this information instead of assuming it.
+
+WHAT I WANT
+A. Night usage: write down the total at 01:00, compare at 06:00, alert above 2 L. Adjust the window if someone in my house is up at night (ask me).
+B. Continuous flow: water flowing without a single stop for 60 minutes (adjustable from a helper) -&gt; alert.
+C. Very high flow: above 10 L/min for 2 minutes. Calibrate the threshold on my real showers and taps first.
+D. Heavy day: more than about 3 to 4 times my usual daily use (start from my history, not from a fixed number).
+E. Holidays: water flowing for 5 minutes while the house is in holiday mode -&gt; alert, and a reminder every 2 hours while it lasts.
+F. Technical: the meter unavailable for 15 minutes; the meter on battery if it reports one.
+G. Every alert says the flow now, the litres today, the usual day, and what to check.
+
+OPTIONAL: ASK BEFORE ALERTING
+For C, D, E and a long flow (2 hours above 0.5 L/min), the alert can first ask a model (an LLM through Home Assistant&#39;s AI task or conversation, or a small local decision model) whether the water use looks normal. Give it: the flow now and over the last 3 hours, litres per hour over the last 24 hours, the usual day, bathroom and kitchen humidity over the same 3 hours, appliance status, presence/sleep/holiday modes, and a short description of the house (a shower = 8-12 L/min for 5-15 min with humidity rising; a leak = a low steady flow for hours with no humidity change). Only alert if the answer is &#34;suspicious&#34;, or if the model does not answer. Record each answer and check it later: a flow that stops on its own within 45 minutes was normal.
+
+GUARDRAILS (non-negotiable)
+- A and B never depend on a model or on the network beyond Home Assistant. They must work alone.
+- A sensor that is unavailable or not a number is never read as 0 L/min or as &#34;no water used&#34;.
+- If the model does not answer, or answers with low confidence: alert. Silence is only allowed for a confident &#34;normal&#34;.
+- One alert per event, replaced in place while it lasts, not one per minute.
+- Never close a water valve automatically unless I explicitly ask for it, and then only for the holiday case.
+
+TEST CASES (real facts, November-December 2026, family of four)
+1. Ten nights in a row with 0.0 L between 01:00 and 06:00 -&gt; no night alert.
+2. 3 L between 01:00 and 06:00 -&gt; night alert.
+3. A shower: 9 L/min for 10 minutes, bathroom humidity rising by several points -&gt; no alert, or the model says normal.
+4. 0.8 L/min for 2 hours, no humidity change, everybody asleep -&gt; alert (running toilet or leak).
+5. A day at 320 L with two laundry cycles, usual day about 200 L -&gt; no heavy-day alert.
+6. Water flowing at 1.5 L/min for 5 minutes during the holidays -&gt; alert, then a reminder 2 hours later if it still flows.
+7. The meter goes unavailable at 02:00 and comes back at 07:00 -&gt; no night alert based on a missing value; an offline alert after 15 minutes.
+
+METHOD
+First give me a short plan and your questions. Then write the alerts with my entities and explain each threshold. Replay them on my last two weeks of history and tell me how many alerts each rule would have sent, before enabling anything. Add the &#34;ask before alerting&#34; part only if the simple rules turn out too noisy.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+<p>Two tips. Start with the night rule: it needs no tuning and it is the one that catches what you don&rsquo;t hear. And before you add any &ldquo;is this normal?&rdquo; logic, let the simple rules run for two weeks and count the false alarms: that number tells you whether you need it.</p>
+
+<h2 class="relative group">How it was made
+    <div id="how-it-was-made" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-made" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The Zigbee version keeps the sensor, the formulas and the Home Assistant entity names of my ESPHome version, so the history and every existing automation carried on without a change when I swapped the devices. The rules and the Jev question live in my Home Assistant configuration, next to the <a href="https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/" >load shedding</a> of yesterday&rsquo;s post. This post was written in a Claude Code session that reread the repository, the configuration and ten days of Home Assistant history to get the numbers above. My part: the soldering, the plumbing, the bucket, and deciding which alerts deserve to wake somebody up.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/a-zigbee-water-meter-and-leak-alerts-that-ask-before-they-shout/cover.jpg"/></item><item><title>Load shedding at home: stay under the Linky's 18 kVA, one load at a time</title><link>https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/</link><pubDate>Tue, 08 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/</guid><description>Automatic load shedding in Home Assistant, built on the Linky&amp;rsquo;s own readings: a threshold below the 18 kVA contract, two readings in a row before acting, one load per step (the water heaters first, the wallbox last), and a restore in reverse order after ten quiet minutes. Why the total counts more than each phase in my data, what is never cut and why, how it survives twenty restarts a week, and the recipe for your assistant.</description><content:encoded><![CDATA[<p>My house has a three-phase Linky meter and an 18 kVA contract. On paper, that is a lot. In practice, on a winter evening, the heat pump runs, the two electric water heaters start their off-peak heating, a car charges in the garage and someone launches the dryer. <strong>The Linky does not warn: when the house draws more than the contract allows, it can open its internal breaker, and the whole house goes dark.</strong> Freezer, network, heat pump.</p>
+<p>I would rather never find out what that evening looks like.</p>
+<p>The usual answer is a load shedder: a box in the electrical panel that cuts the water heaters when the power gets too high. I already have everything it needs. The Linky tells Home Assistant how much the house draws, and every big load I could cut is already behind a relay that Home Assistant drives. So the shedder is an automation.</p>
+
+<h2 class="relative group">What I measured first
+    <div id="what-i-measured-first" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-i-measured-first" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Before writing a single rule, I asked for a week of real readings (22 to 29 November). Three facts came out, and they shaped everything else.</p>
+<p><strong>The Linky is slow.</strong> Its readings (total apparent power, and power and current per phase) arrive about every 60 seconds, and the three phases are staggered by 10 to 40 seconds. Nothing faster than a minute can be seen. This is a slow protection: it will never catch a short peak. It handles the evening where three heavy loads overlap for twenty minutes, not the kettle.</p>
+<p><strong>The total is what counts, at my place.</strong> The highest total of the week was 15.5 kW. But single phases went far beyond a third of the contract (6 kVA) without anything happening: one phase stayed between 7.4 and 8.9 kVA for 85 minutes in the middle of the night. So the trigger is the total against 18 kVA. A per-phase limit exists, as an option, off by default.</p>
+<p><strong>Where the loads are.</strong> The phase map was rebuilt from the history: the water heaters and the wallbox in single-phase mode share the same phase, the dryer and the washing machine are on another one, the heat pump is on all three. That map matters for the per-phase option: if only one phase is over, only the loads on that phase are worth cutting.</p>
+
+<h2 class="relative group">What is cut, and what never is
+    <div id="what-is-cut-and-what-never-is" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-is-cut-and-what-never-is" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Order</th>
+					<th>Load</th>
+					<th>Power</th>
+					<th>Why</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>Garage water heater</td>
+					<td>~2.4 kW</td>
+					<td>Thermal storage: an hour off changes nothing for the shower</td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>Cellar water heater</td>
+					<td>~2.9 kW</td>
+					<td>Same</td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>Wallbox (paused)</td>
+					<td>3.3 to 10 kW</td>
+					<td>Last resort: it already lowers its own current</td>
+			</tr>
+	</tbody>
+</table>
+<p>A load is a candidate only if it is actually drawing power right now (its meter above 300 W and its switch in the running position). Cutting a water heater that is already hot frees nothing.</p>
+<p>And the list of what is <strong>never</strong> cut is just as important:</p>
+<ul>
+<li><strong>the heat pump</strong>: it is the base load, comfort depends on it, and a compressor does not like being cut;</li>
+<li><strong>the dryer and the washing machine</strong>: a cycle stopped half-way is worse than the overload;</li>
+<li><strong>the garage sockets</strong> where small cars charge: there is no verified switch in front of them;</li>
+<li><strong>the towel heater</strong>: 0.6 kW, and another automation would switch it back on anyway.</li>
+</ul>
+
+<h2 class="relative group">The rules
+    <div id="the-rules" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-rules" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><strong>Threshold below the contract.</strong> 16.5 kVA, adjustable from the dashboard. The 1.5 kVA of margin covers the minute during which the house is blind.</p>
+<p><strong>Two readings, never one.</strong> The first reading above the threshold cuts nothing: it only writes down its own timestamp. A load is cut only if a later reading, at least 30 seconds newer, is still above. The clock alone is never enough: a sensor that stopped updating cannot trigger a cut.</p>
+<p><strong>One load per step.</strong> After a cut, at least 90 seconds before the next one, so the next reading shows the effect of the first. Cutting everything at once is easy. It also cuts things that did not need to be.</p>
+<p><strong>Back in reverse order, with margin.</strong> The last load cut is the first one back, and only when the house has stayed under (threshold − the power of that load − 1 kVA) for ten minutes in a row. Then the next one waits for another ten minutes. Bringing everything back at once is exactly what could trip the meter.</p>
+<p><strong>A water heater only comes back if it still should.</strong> If it was cut during off-peak hours and off-peak hours are still on, it is switched back on. If off-peak hours ended in the meantime, it stays off and its heating is marked &ldquo;incomplete&rdquo;: the catch-up that already exists (solar at midday, a night cycle) will take care of it.</p>
+<p><strong>Never fight.</strong> If someone, or another automation, switches a load back on while it is shed, the shedder lets go: the load is left alone for an hour. If the house is still over, it cuts the next one in the list.</p>
+<p><strong>Nothing left to cut: tell a human.</strong> One notification, with the reading and the big loads measured at that moment, and not again for 30 minutes.</p>
+<p><strong>No reading, no decision.</strong> If the Linky stops answering, nothing is cut and nothing is restored. Loads already shed stay shed, which is the safe side.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/en/load-shedding-keep-the-house-under-the-linky-limit/load-shedding-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/load-shedding-flow.svg" alt="One load at a time, the last one back first. The animation plays on its own; open the player to go one step at a time." loading="lazy">
+  </a>
+  <figcaption><span>One load at a time, the last one back first. The animation plays on its own; open the player to go one step at a time.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/en/load-shedding-keep-the-house-under-the-linky-limit/load-shedding-flow.html" target="_blank" rel="noopener">Play it step by step</a><a href="https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/load-shedding-flow.dav">Diagram source (.dav)</a></span>
+  </figcaption>
+</figure>
+
+<h2 class="relative group">The hard part was not the rule
+    <div id="the-hard-part-was-not-the-rule" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-hard-part-was-not-the-rule" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The rule above fits in a few lines. Most of the work was elsewhere.</p>
+<p><strong>Home Assistant restarts.</strong> At my place, about twenty times a week (updates, configuration changes). A shedder that forgets what it cut at restart leaves a water heater off until someone notices. So the state lives in helpers that survive a restart: one flag per load (&ldquo;shed by us&rdquo;), and the time the &ldquo;quiet&rdquo; stretch started. After a restart, nothing comes back early, and nothing is forgotten.</p>
+<p><strong>The water heaters already had their own automations.</strong> Off-peak start, solar extension at midday, a smart night cycle, and a detector that says &ldquo;the tank is hot&rdquo; when the power stays under 50 W for five minutes. A shed water heater also draws less than 50 W. Without care, the shedder would have made the house believe that both tanks were hot. Every one of these automations was read, and two of them got a condition: while the shedder holds a water heater, its silence means nothing.</p>
+<p><strong>The notifications.</strong> One notification while shedding is active, updated in place as loads are cut and restored, and removed when everything is back. No new push for each restore.</p>
+
+<h2 class="relative group">Tested before the first real evening
+    <div id="tested-before-the-first-real-evening" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#tested-before-the-first-real-evening" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A shedder that triggers on a real overload is not something I want to discover in production. The package is tested in the same Home Assistant image as the house, with the relays and the wallbox replaced by fake switches, and with the real water heater automations next to it. The test posts Linky readings with timestamps in the past to skip the waits, and really restarts Home Assistant in the middle of a restore.</p>
+<p><strong>79 checks</strong>: a single reading above (nothing happens), a sustained overload (one load per step, in the right order), the restore (last first, after ten minutes), the restart in the middle, nothing left to cut, the Linky unavailable, the pause, someone switching a water heater back on by hand, and the per-phase option.</p>
+
+<h2 class="relative group">Nine days in real life
+    <div id="nine-days-in-real-life" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#nine-days-in-real-life" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>It has been running since 29 November. <strong>It has not cut anything.</strong> The house never stayed above 16.5 kVA for two readings in a row.</p>
+<p>That is not a disappointment, it is what insurance looks like. But it also means this post describes rules that have only been tested, not lived. The first real evening will be the true test, and the logbook is ready for it: every cut and every restore writes a line with the reading, the threshold and the reason. I will come back with that evening&rsquo;s numbers.</p>
+
+<h2 class="relative group">The recipe for your assistant
+    <div id="the-recipe-for-your-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-recipe-for-your-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>As for <a href="https://blog.mornati.net/velux-solar-shutters-and-frost-never-force-and-check-it-in-the-data/" >my frozen roof shutters</a>, I am not publishing my YAML. It is 600 lines full of my relays, my phases and my water heater automations, and none of it exists at your place. What travels is the intent, the order, the guardrails and the cases to test.</p>
+<p>Give this recipe to your assistant (Claude, ChatGPT, whichever one you use), ideally connected to your Home Assistant. It asks it to start from your meter and your loads, and to check its assumptions in your history before writing anything.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: automatic load shedding under the meter&#39;s subscribed power (Home Assistant)
+Source: https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/
+
+You are going to help me build this automation in MY Home Assistant. Don&#39;t copy someone else&#39;s code: start from my meter and my devices.
+
+BEFORE WRITING ANYTHING
+1. Find my meter readings: total apparent power (VA) and, if available, power and current per phase. Tell me how often each one really updates (look at the history, not the documentation).
+2. Find my subscribed power (kVA) and whether my supply is single-phase or three-phase.
+3. List the big loads that I can switch from Home Assistant (water heaters, wallbox, heaters...): the switch that controls each one, its power meter, its usual power, and the phase it is on (deduce it from the history: which phase rises when the load starts).
+4. List the automations that already turn these loads on or off (off-peak schedules, solar surplus, &#34;tank is hot&#34; detectors...).
+5. Read at least one week of history: maximum total, maximum per phase, and whether a phase ever went beyond (subscribed power / 3) without the meter cutting.
+6. Ask me the useful questions, then wait for my answers: the order of the loads, what must NEVER be cut, the threshold, how I want to be notified.
+If you don&#39;t have access to my Home Assistant, ask me for this information instead of assuming it.
+
+WHAT I WANT
+A. A threshold below the subscribed power (start at 1.5 kVA below), adjustable from a helper.
+B. Overload = the total above the threshold. Optional: a per-phase current limit, disabled by default.
+C. Two readings, never one: the first reading above stores its own timestamp (last_reported of the sensor, not now()). A load is cut only on a later reading, at least 30 s newer, that is still above.
+D. One load per step, in a fixed order (thermal storage first, the car last), at least 90 s between two cuts. A load is a candidate only if it draws power now (meter &gt; 300 W and switch in the running position). If only one phase is over, only the loads on that phase are candidates.
+E. Restore in reverse order (last cut, first back), one at a time, when the total has stayed under (threshold - that load&#39;s power - 1 kVA) for 10 minutes in a row. The reading must be less than 3 minutes old.
+F. A water heater comes back on only if the cycle that had it on would still run it now (off-peak still on, solar heating still on). Otherwise it stays off and its heating is marked incomplete for the existing catch-up.
+G. One notification while shedding is active, updated in place, removed when everything is back. If nothing is left to cut and it is still over: one alert with the reading and the big loads, at most every 30 minutes.
+H. A logbook line for every cut and every restore: load, power, reading, threshold, reason.
+
+GUARDRAILS (non-negotiable)
+- Meter reading unavailable or not a number: cut nothing, restore nothing. Loads already cut stay cut.
+- The state (&#34;cut by the shedder&#34;, the start of the quiet stretch) lives in helpers that survive a restart. After a restart, nothing comes back early and nothing is forgotten. An overload mark older than 3 minutes at start is dropped.
+- Never fight: if a person or another automation turns a cut load back on, clear its flag and leave it alone for an hour.
+- Check every existing automation of these loads: a cut load must not be taken for a load that finished (a water heater drawing &lt; 50 W because it was cut is NOT a hot tank).
+- A pause switch: while on, nothing new is cut; what is already cut comes back by the normal rule, never all at once.
+- Never cut: the heat pump, a washing machine or a dryer in the middle of a cycle, a load without a verified switch.
+
+TEST CASES (real facts, November 2026, three-phase 18 kVA)
+1. One reading at 16.8 kVA, the next one at 15.9 kVA -&gt; nothing is cut.
+2. 17.1 kVA on two readings 60 s apart, both water heaters running -&gt; the first water heater of the list is cut, and only that one.
+3. Still above 90 s later -&gt; the second water heater is cut. Still above after that -&gt; the wallbox is paused.
+4. Total at 12.4 kVA for 10 minutes, last cut = a 2.9 kW water heater, threshold 16.5 -&gt; it comes back (12.4 &lt; 16.5 - 2.9 - 1 = 12.6). The other one waits for 10 more minutes.
+5. Home Assistant restarts 4 minutes into those 10 minutes -&gt; nothing comes back early, and the countdown is not lost.
+6. A water heater cut at 23:00 during off-peak hours, off-peak ends at 06:30 before the restore -&gt; it stays off, marked incomplete.
+7. Someone switches a cut water heater back on by hand -&gt; the shedder lets go for an hour and cuts the next load if still over.
+8. The meter goes unavailable while two loads are cut -&gt; nothing changes until it is back.
+9. One phase between 7.4 and 8.9 kVA for 85 minutes, total under the subscribed power, no cut by the meter -&gt; nothing to do (in my data, the meter cuts on the total). Check this in YOUR history before relying on it.
+
+METHOD
+First give me a short plan and your questions. Then write the automation with my entities and explain each threshold. Start with a dry run: the same rules, but only logbook lines (&#34;would cut X&#34;), for a week. Then show me how to test it with fake readings (timestamps in the past to skip the waits, and a real restart in the middle) before letting it switch anything.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+<p>Two tips. Let it measure first: the week of history is what tells you whether your meter cuts on the total or per phase, and which loads really overlap. And keep it slow: with readings every minute, a shedder that tries to be fast only cuts more than it needs to.</p>
+
+<h2 class="relative group">How it was made
+    <div id="how-it-was-made" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-made" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The package was written in a Claude Code session on the repository of my Home Assistant configuration. The session started by reading a week of Linky history to establish the facts above (the reading rate, the weekly maximum, the phases that went over without a trip, the phase of each load), then proposed a plan with its questions. My part: the order of the loads, the list of what must never be cut, and the threshold. Then came the code, and the test that replays it in the real Home Assistant image, which is also where the conflicts with the water heater automations showed up. This post was written by another session, which reread the package, the tests and nine days of the shedder&rsquo;s own history.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/load-shedding-keep-the-house-under-the-linky-limit/cover.jpg"/></item><item><title>Velux solar shutters and frost: never force, close before, open after</title><link>https://blog.mornati.net/velux-solar-shutters-and-frost-never-force-and-check-it-in-the-data/</link><pubDate>Thu, 03 Dec 2026 06:00:00 +0000</pubDate><guid>https://blog.mornati.net/velux-solar-shutters-and-frost-never-force-and-check-it-in-the-data/</guid><description>Three rules for solar roof shutters in winter: close once at nightfall when frost is coming, postpone the morning opening, never retry a shutter that refused. The numbers from 23 to 28 November: 17 closings without a single refusal, 14 successful postponed openings, 3 refusals, all on the north slope. And why I no longer publish my YAML, but a recipe for the AI instead.</description><content:encoded><![CDATA[<p>On the evening of 23 November, at 20:42, the house closed the bedroom shutters like it does every evening. On the roof, it was −1.2 °C. <strong>One shutter closed. The other three made noise for twenty-five seconds, then went back exactly where they were: wide open.</strong></p>
+<p>I did what everybody does. I tried again. Four times, between 20:44 and 21:00. Four more refusals.</p>
+<p>It was the worst thing I could do.</p>
+
+<h2 class="relative group">What Velux says
+    <div id="what-velux-says" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-velux-says" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>My five roof windows have Velux solar roller shutters (the SSL range): a small panel, a battery, a motor, no wires. They are driven by the VELUX ACTIVE gateway, which Home Assistant sees through HomeKit.</p>
+<p>On frost, the manufacturer is clear, and so is the manual:</p>
+<ul>
+<li>after a damp spell (rain, fog, or simply the air of a bedroom being aired), <strong>condensation settles on the side rails and the slats, then freezes</strong>;</li>
+<li>the motor has an <strong>overload protection</strong>: if it feels abnormal resistance, it stops so it doesn&rsquo;t damage the mechanism (<a href="https://www.bauhaus.ch/product-documents/velux_ssl_fr.pdf"  target="_blank" rel="noreferrer">SSL shutter manual</a>);</li>
+<li>you must <strong>never force it</strong>, and you wait for the thaw. At best, Velux support suggests opening the window a little so the warmth of the room helps a bit.</li>
+</ul>
+<p>The ice can be in the rails and in the top casing without being visible from outside. And according to a reseller&rsquo;s fact sheet, the motor stays locked for about ten minutes after a refusal: my four retries had no chance, they only wore out the mechanism.</p>
+<p>The battery had nothing to do with it. The shutters had moved normally after several grey days, and they all refused on exactly the first evening of frost.</p>
+
+<h2 class="relative group">What Home Assistant doesn&rsquo;t see
+    <div id="what-home-assistant-doesnt-see" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-home-assistant-doesnt-see" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The Velux app shows &ldquo;blocked&rdquo;. Home Assistant gets nothing. I checked what the gateway publishes over HomeKit for each shutter: the target position, the current position, and the movement state. No fault, no obstacle detected.</p>
+<p>But the refusal leaves a <strong>very clear signature</strong> in the history:</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Real closing</th>
+					<th>Refusal</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>State</td>
+					<td><code>closing</code> → <code>closed</code></td>
+					<td><code>closing</code> → <code>open</code></td>
+			</tr>
+			<tr>
+					<td>Position</td>
+					<td>100 → 34 → 0</td>
+					<td>100 → 100</td>
+			</tr>
+			<tr>
+					<td>Duration</td>
+					<td>13 seconds</td>
+					<td>20 to 60 seconds</td>
+			</tr>
+	</tbody>
+</table>
+<p>A shutter that starts, then comes back to where it was without having moved more than 10%, is a blocked shutter. That is the whole detector. Replayed over ten days of history, it found the 7 refusals of 23 November without a single false alarm on the 55 other movements.</p>
+
+<h2 class="relative group">Three rules
+    <div id="three-rules" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#three-rules" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><strong>1. Close before the frost, only once.</strong> As soon as it is dark outside (no light is lost), if frost is coming: 2 °C or less, or 5 °C or less with a forecast low of 0 °C during the night. One command, once per evening, and nothing more.</p>
+<p><strong>2. Postpone the morning opening.</strong> At 7:15 on school days, it is still freezing. The opening is not sent, it is put on hold. It goes out only once, later, when it is above 1 °C, or from 0 °C if the sun is out. At 15:00, if nothing was possible, the wait is dropped and I get a message: the shutters stay closed.</p>
+<p><strong>3. Never retry.</strong> Every movement is watched. A refusal triggers an alert (&ldquo;probably frost, do not retry&rdquo;), and the shutter is marked as blocked for 12 hours: no automation will send it a command. If someone retries it by hand within ten minutes, a second message reminds them why it is better to wait.</p>
+<p>What about humidity? Physically, it matters: no water, no ice. But at my place, in November, it sits between 85 and 96% <strong>every evening</strong>, including the ones where everything closes without trouble. It tells nothing apart. So it is logged with every movement, along with the dew point, but it is not part of the rule. Temperature decides.</p>
+
+<h2 class="relative group">Five days of real data
+    <div id="five-days-of-real-data" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#five-days-of-real-data" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<div class="chart">
+  <canvas id="chart-0c730f6765243068d6e1051700d34cde"></canvas>
+  <script type="text/javascript">
+    window.addEventListener("DOMContentLoaded", (event) => {
+      const ctx = document.getElementById("chart-0c730f6765243068d6e1051700d34cde");
+      const chart = new Chart(ctx, {
+        
+type: 'line',
+data: {
+  labels: ["23 11h", "23 12h", "23 13h", "23 14h", "23 15h", "23 16h", "23 17h", "23 18h", "23 19h", "23 20h", "23 21h", "23 22h", "23 23h", "24 00h", "24 01h", "24 02h", "24 03h", "24 04h", "24 05h", "24 06h", "24 07h", "24 08h", "24 09h", "24 10h", "24 11h", "24 12h", "24 13h", "24 14h", "24 15h", "24 16h", "24 17h", "24 18h", "24 19h", "24 20h", "24 21h", "24 22h", "24 23h", "25 00h", "25 01h", "25 02h", "25 03h", "25 04h", "25 05h", "25 06h", "25 07h", "25 08h", "25 09h", "25 10h", "25 11h", "25 12h", "25 13h", "25 14h", "25 15h", "25 16h", "25 17h", "25 18h", "25 19h", "25 20h", "25 21h", "25 22h", "25 23h", "26 00h", "26 01h", "26 02h", "26 03h", "26 04h", "26 05h", "26 06h", "26 07h", "26 08h", "26 09h", "26 10h", "26 11h", "26 12h", "26 13h", "26 14h", "26 15h", "26 16h", "26 17h", "26 18h", "26 19h", "26 20h", "26 21h", "26 22h", "26 23h", "27 00h", "27 01h", "27 02h", "27 03h", "27 04h", "27 05h", "27 06h", "27 07h", "27 08h", "27 09h", "27 10h", "27 11h", "27 12h", "27 13h", "27 14h", "27 15h", "27 16h", "27 17h", "27 18h", "27 19h", "27 20h", "27 21h", "27 22h", "27 23h", "28 00h", "28 01h", "28 02h", "28 03h", "28 04h", "28 05h", "28 06h", "28 07h", "28 08h", "28 09h"],
+  datasets: [
+    { label: "Outdoor temperature (°C)", data: [2.8, 4.1, 5.0, 5.8, 4.6, 3.0, 1.4, 0.2, -0.5, -1.2, -1.5, -1.8, -1.9, -2.4, -2.6, -2.7, -2.9, -2.9, -3.1, -3.1, -2.9, -2.9, -2.5, -0.9, 0.8, 2.4, 3.9, 5.2, 4.3, 2.9, 1.7, 1.0, 0.5, 0.1, -0.3, -0.7, -0.9, -1.0, -1.1, -1.1, -1.2, -1.5, -1.8, -1.7, -1.8, -1.6, -1.6, -0.5, 1.4, 1.9, 1.6, 1.4, 1.5, 1.3, 1.1, 1.1, 1.1, 1.4, 1.3, 1.4, 1.3, 1.2, 1.0, 0.8, 0.6, -0.3, -1.1, -1.6, -1.9, -2.2, -2.3, -1.1, 0.2, 1.3, 2.3, 3.0, 1.9, 0.3, -0.9, -1.4, -1.7, -2.2, -2.7, -3.1, -2.6, -1.8, -1.2, -1.0, -0.9, -0.9, -2.3, -3.2, -3.7, -4.0, -4.0, -1.8, 0.7, 2.6, 3.8, 4.5, 3.3, 1.6, 0.0, -1.4, -1.6, -1.8, -2.2, -2.9, -3.1, -2.6, -2.2, -2.1, -2.3, -2.4, -3.2, -3.2, -3.0, -2.8, -2.4], borderColor: '#2b46d6', backgroundColor: '#2b46d6', pointRadius: 0, borderWidth: 2, tension: 0.3 },
+    { label: "Closed fine", data: [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 2.0, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 1.2, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, -0.5, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.9, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], showLine: false, pointStyle: 'triangle', rotation: 180, pointRadius: 8, borderColor: '#15171c', backgroundColor: '#7fe3cf' },
+    { label: "Opened fine", data: [null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.0, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.4, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, -2.5], showLine: false, pointStyle: 'triangle', pointRadius: 8, borderColor: '#15171c', backgroundColor: '#ffe14a' },
+    { label: "Refused (shutter blocked)", data: [null, null, null, null, null, null, null, null, null, -1.2, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 0.1, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, -2.5], showLine: false, pointStyle: 'crossRot', pointRadius: 9, borderWidth: 3, borderColor: '#e4002b', backgroundColor: '#e4002b' }
+  ]
+},
+options: {
+  scales: { x: { ticks: { maxTicksLimit: 12 } }, y: { suggestedMin: -5, suggestedMax: 6 } },
+  plugins: { legend: { labels: { usePointStyle: true } } }
+}
+
+      });
+    });
+  </script>
+</div>
+
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>When</th>
+					<th>Outside</th>
+					<th>Result</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>23 Nov, usual closing</td>
+					<td>20:42</td>
+					<td>−1.2 °C</td>
+					<td><strong>3 shutters out of 4 refuse</strong>, then 4 retries refused</td>
+			</tr>
+			<tr>
+					<td>24 to 27 Nov, closing before the frost</td>
+					<td>16:50 to 17:10</td>
+					<td>−0.5 to 2.0 °C</td>
+					<td><strong>17 closings, 0 refusals</strong></td>
+			</tr>
+			<tr>
+					<td>24 to 27 Nov, postponed opening</td>
+					<td>11:00 to 11:20</td>
+					<td>0.0 to 0.4 °C</td>
+					<td>14 openings, <strong>2 refusals</strong></td>
+			</tr>
+			<tr>
+					<td>28 Nov, opening by hand</td>
+					<td>9:23</td>
+					<td>−2.5 °C</td>
+					<td>4 openings, <strong>1 refusal</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>In the evening, the problem is gone. The nights still went down to −4.5 °C, but the shutters had already been down for hours.</p>
+<p>In the morning, it is less clear-cut, and that is the interesting part.</p>
+
+<h2 class="relative group">The morning of 28 November
+    <div id="the-morning-of-28-november" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-morning-of-28-november" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Saturday, no school, no automatic opening at 7:15. At 9:23, someone opens the five shutters by hand. It is −2.5 °C. By my rule, that is three and a half degrees too early.</p>
+<p><strong>Four shutters open without a fuss. The fifth refuses.</strong> The alert arrives within a minute, nobody retries it, and it stayed closed.</p>
+<p>Put next to the two refusals of the week, a pattern appears:</p>
+<ul>
+<li>the two openings refused under the automation happened at <strong>0.1 °C</strong>, just above my &ldquo;sun&rdquo; threshold;</li>
+<li>the <strong>three opening refusals come from the same two shutters</strong>, the ones on the north-north-east slope, opposite the solar panels. In the morning, they don&rsquo;t see the sun;</li>
+<li>the shutters on the sunny slope opened at −2.5 °C.</li>
+</ul>
+<p>My rule treats the five shutters the same way, with a light sensor placed on the sunny side. For the north slope, it says nothing. Air temperature is not enough: what matters is what the roof has received.</p>
+
+<h2 class="relative group">The date that tells you where to look
+    <div id="the-date-that-tells-you-where-to-look" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-date-that-tells-you-where-to-look" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>What I like most about this automation is not the rule. It is the log.</p>
+<p>Every shutter movement produces a dated event: which shutter, which direction, succeeded or refused, the temperature, the humidity, the dew point. <strong>When a shutter jams, I don&rsquo;t have a vague memory (&ldquo;I think it got stuck this week&rdquo;), I have a date and a time.</strong> And with a date, you know exactly where to look in the history: the light at that moment, the temperature one hour earlier, what the other shutters did in the same second.</p>
+<p>That is how the three points in the previous section came out: not by thinking, but by rereading five days of events. And that is what lets me fix the scripts based on facts. The next changes are already under way: a more cautious opening threshold, a different condition for the north slope, and a question I haven&rsquo;t settled yet (should there be a second attempt, only one, much later, for a shutter that stayed closed?).</p>
+<p>This log also feeds <a href="https://blog.mornati.net/jev-home-assistant-letting-a-decision-model-judge-my-automations/" >Jev, the decision model</a> that I query alongside my rules. For now it only observes: with a single evening of incident in memory, it can&rsquo;t know more than the rule does. We&rsquo;ll come back to it at the end of winter.</p>
+
+<h2 class="relative group">Why I no longer publish my YAML
+    <div id="why-i-no-longer-publish-my-yaml" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-i-no-longer-publish-my-yaml" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>For years, I pasted the code of my automations into my posts, <a href="https://blog.mornati.net/homeassistant-close-cover-to-control-the-home-temperature-v2/" >like I did for shutters and heat</a>. I don&rsquo;t do it anymore, and this one shows why: 470 lines, full of entity names that only exist at my place, thresholds tuned for my roof, a light sensor that looks at my terrace. Copying that wouldn&rsquo;t get you anywhere. You would have to rewrite everything.</p>
+<p>What travels from one house to another is not the code. It is <strong>the intent, the rules, the guardrails, and the cases that went wrong</strong>. And today, an AI assistant is very good at writing a Home Assistant automation from that, especially if it can look at your devices.</p>
+<p>So here is the recipe for this post. Give it to your assistant (Claude, ChatGPT, whichever one you use), ideally connected to your Home Assistant. It asks the assistant to start from your shutters and your sensors, not mine, and it includes my real cases as tests.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: motorised roof shutters and frost (Home Assistant)
+Source: https://blog.mornati.net/velux-solar-shutters-and-frost-never-force-and-check-it-in-the-data/
+
+You are going to help me build this automation in MY Home Assistant. Don&#39;t copy someone else&#39;s code: start from my devices.
+
+BEFORE WRITING ANYTHING
+1. List my roof shutters (cover entities) and tell me what they expose: position, opening/closing states, any obstacle or fault attribute.
+2. Find my sources for: the outdoor temperature, the hour-by-hour weather forecast, the outdoor light (illuminance sensor, otherwise the sun&#39;s elevation).
+3. Look at which automations already open or close these shutters, and at what time.
+4. Ask me the useful questions, then wait for my answers: orientation of each shutter (which slope sees the sun in the morning), rooms involved, time at which we can close without bothering anyone, how I want to be notified.
+If you don&#39;t have access to my Home Assistant, ask me for this information instead of assuming it.
+
+THE PROBLEM
+When moisture freezes in the side rails, the shutter motor refuses to move (overload protection). The manufacturer says never to force it and to wait for the thaw. Retrying is useless and wears out the mechanism.
+
+WHAT I WANT
+A. Detect a refusal. Observed signature: the shutter goes to closing (or opening), then returns to its starting state in less than a minute, with a position that moved by less than 10%. Check this signature in MY history before relying on it. A shutter that became unavailable during the movement is not a refusal.
+B. Close before the frost. When it is dark outside and frost is coming, close the shutters that are still open, a single command, only once per evening.
+C. Postpone the morning opening. If it is freezing at the scheduled time, don&#39;t send the command: put it on hold and send it only once when conditions are good. Past a cut-off time, give up and notify me.
+D. Keep a log. Every movement: date and time, shutter, direction, succeeded or refused, temperature, humidity, dew point. This log is what will be used to correct the thresholds.
+
+STARTING THRESHOLDS (to be calibrated for my home, don&#39;t take them for granted)
+- Close: temperature &lt;= 2 °C, or &lt;= 5 °C with a forecast low &lt;= 0 °C during the night.
+- &#34;Night&#34;: less than 10 lx and sun below 3° of elevation.
+- Open: temperature &gt; 1 °C. Careful, &#34;0 °C with sun&#34; turned out to be too tight.
+- Refused shutter: considered blocked for 12 h, excluded from all automatic commands.
+- Giving up on the pending opening: 15:00.
+Handle each roof slope separately: a shutter in the shade in the morning thaws much later than a shutter in the sun.
+
+GUARDRAILS (non-negotiable)
+- One command per decision. Never a retry loop, anywhere.
+- Temperature sensor unavailable or unknown: do nothing.
+- Never block a manual command. If someone retries a shutter less than 10 minutes after a refusal, send a reminder, nothing more.
+- A block must expire on its own: a shutter blocked while closing stays open, and no movement will come to clear it.
+
+TEST CASES (real facts, November 2026)
+1. 17:15, night has fallen, 1.6 °C, 85% humidity, forecast low below 0 °C -&gt; must close. (Without the rule, the closing at 20:42 at −1.2 °C was refused by 3 shutters out of 4.)
+2. Shutter at 100%, goes to closing, returns to open at 100% after 25 s -&gt; refusal detected, alert, no retry.
+3. Shutter 100 -&gt; 34 -&gt; 0 in 13 s -&gt; normal movement, no alert.
+4. 7:15, −3 °C -&gt; opening put on hold, no command sent.
+5. 11:10, 0.1 °C, sun: 4 shutters open, the one on the north slope refuses -&gt; the opening threshold for this slope must be more cautious.
+6. 15:00, bright afternoon, 1.5 °C -&gt; does not close (it is daylight).
+7. Evening at 9 °C, no frost forecast -&gt; no action.
+8. Three shutters refuse in the same second -&gt; all three are recorded as blocked, none is missed.
+
+METHOD
+First give me a short plan and your questions. Then write the automation with my entities, explain each threshold, and show me how to test it on my history before enabling it. Start with the detector and the log alone (they send no commands), and only add the automatic closings and openings after that.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/velux-solar-shutters-and-frost-never-force-and-check-it-in-the-data/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+<p>Two tips. Let the assistant ask its questions before it writes anything, that is where your setup gets into the automation. And keep the log: it is what will tell you, three weeks from now, which threshold was wrong.</p>
+
+<h2 class="relative group">How it was made
+    <div id="how-it-was-made" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-made" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The automation was designed on the very evening of 23 November, in a Claude Code session on the repository of my Home Assistant configuration: reading the history of the previous ten days, researching what Velux says, a plan with four questions for me, then the code and a test that replays the real states. This post was written five days later, in another session, which reread the production history (the events of each movement, the temperatures hour by hour) to get the numbers above. That rereading is what brought out the north slope, and a third session is now fixing the rules. My part: the pointless retries of the first evening, the answers to the questions, and the orientation of the roof.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/velux-solar-shutters-and-frost-never-force-and-check-it-in-the-data/cover.jpg"/></item><item><title>Personalize your bash with GIT/SVN and colors</title><link>https://blog.mornati.net/personalize-your-bash-with-gitsvn-and-colors/</link><pubDate>Sun, 10 Nov 2013 23:00:00 +0000</pubDate><guid>https://blog.mornati.net/personalize-your-bash-with-gitsvn-and-colors/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you work every day on a Linux shell and need to manage projects using Git or SVN version control systems, it could be useful to see information about them directly in your bash prompt.</p>
+<p>You can easily do that with some changes to the <strong>/etc/bashrc</strong> file of your Linux.</p>
+
+<h2 class="relative group">Configuration
+    <div id="configuration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuration" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Go to the end of that file and add the following lines:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">parse_git_branch<span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">  git branch 2&gt; /dev/null <span class="p">|</span> sed -e <span class="s1">&#39;/^[^*]/d&#39;</span> -e <span class="s1">&#39;s/* \(.*\)/(git::\1)/&#39;</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span>
+</span></span><span class="line"><span class="cl">parse_svn_branch<span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">  parse_svn_url <span class="p">|</span> sed -e <span class="s1">&#39;s#^&#39;</span><span class="s2">&#34;</span><span class="k">$(</span>parse_svn_repository_root<span class="k">)</span><span class="s2">&#34;</span><span class="s1">&#39;##g&#39;</span> <span class="p">|</span> awk -F / <span class="s1">&#39;{print &#34;(svn::&#34;$1 &#34;/&#34; $2 &#34;)&#34;}&#39;</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span>
+</span></span><span class="line"><span class="cl">parse_svn_url<span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">  svn info 2&gt;/dev/null <span class="p">|</span> grep -e <span class="s1">&#39;^URL*&#39;</span> <span class="p">|</span> sed -e <span class="s1">&#39;s#^URL: *\(.*\)#\1#g &#39;</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span>
+</span></span><span class="line"><span class="cl">parse_svn_repository_root<span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">  svn info 2&gt;/dev/null <span class="p">|</span> grep -e <span class="s1">&#39;^Repository Root:*&#39;</span> <span class="p">|</span> sed -e <span class="s1">&#39;s#^Repository Root: *\(.*\)#\1/#g &#39;</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># vim:ts=4:sw=4</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># Colors in Terminal</span>
+</span></span><span class="line"><span class="cl"><span class="k">if</span> <span class="o">[</span> <span class="nv">$USER</span> <span class="o">=</span> root <span class="o">]</span><span class="p">;</span> <span class="k">then</span>
+</span></span><span class="line"><span class="cl">        <span class="nv">PS1</span><span class="o">=</span><span class="s1">&#39;\[\033[1;31m\][\u@\h \W]\$\[\033[0m\] &#39;</span>
+</span></span><span class="line"><span class="cl"><span class="k">else</span>
+</span></span><span class="line"><span class="cl">        <span class="c1">#PS1=&#39;\[\033[01;32m\]\u@\h\[\033[00m\] \[\033[01;34m\]\W\[\033[00m\]\[\033[1;32m\]\$\[\033[m\] &#39;</span>
+</span></span><span class="line"><span class="cl">        <span class="nv">PS1</span><span class="o">=</span><span class="s2">&#34;\[\033[01;32m\]\u@\h\[\033[00m\] \[\033[01;34m\]\W\[\033[00m\]\[\033[1;32m\]\[\033[31m\]</span><span class="k">$(</span>parse_git_branch<span class="k">)$(</span>parse_svn_branch<span class="k">)</span><span class="s2">\[\033[00m\]\[\033[1;32m\]\$\[\033[m\] &#34;</span></span></span></code></pre></div></div>
+<p>We&rsquo;ve added some Bash functions to call git and svn commands and retrieve information about your version control status. Then we override the <strong>PS1</strong> variable, which Bash uses to customize the prompt, adding colors (red for root user) and calling the defined functions.</p>
+
+<h2 class="relative group">Usage
+    <div id="usage" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#usage" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The result, when you enter a repository folder, is the following (for a git project):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">mmornati@desktop raskiidoc<span class="o">(</span>git::master<span class="o">)</span>$</span></span></code></pre></div></div>
+<p>This indicates the repository type (<em>git</em>) and the current branch name (<em>master</em>).</p>
+<p><a href="https://res.cloudinary.com/blog-mornati-net/image/upload/v1391641030/Schermata-2013-11-11-alle-22_54_07_unzcjv.png"  target="_blank" rel="noreferrer"><figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Schermata 2013-11-11 alle 22.54.07"
+    src="https://blog.mornati.net/images/personalize-your-bash-with-gitsvn-and-colors/00-Schermata-2013-11-11-alle-22_54_07_unzcjv.png"
+    ></figure>
+</a>
+<a href="https://res.cloudinary.com/blog-mornati-net/image/upload/v1391641029/Schermata-2013-11-11-alle-22_54_38_uph4k5.png"  target="_blank" rel="noreferrer"><figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Schermata 2013-11-11 alle 22.54.38"
+    src="https://blog.mornati.net/images/personalize-your-bash-with-gitsvn-and-colors/01-Schermata-2013-11-11-alle-22_54_38_uph4k5.png"
+    ></figure>
+</a></p>
+]]></content:encoded></item></channel></rss>

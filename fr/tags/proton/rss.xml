@@ -1,0 +1,1565 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Proton on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/proton/</link><description>Recent content in Proton on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 30 Aug 2026 09:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/proton/rss.xml" rel="self" type="application/rss+xml"/><item><title>Chercher dans Proton Photos comme dans Google Photos : comment j'ai construit proton-faces</title><link>https://blog.mornati.net/fr/proton-faces-search-proton-photos/</link><pubDate>Sun, 30 Aug 2026 09:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/proton-faces-search-proton-photos/</guid><description>Le chiffrement de bout en bout fait que Proton ne peut pas indexer mes photos. J&amp;rsquo;ai donc construit un moteur de recherche en deux conteneurs qui le fait localement, sur mon matériel, sans jamais rien réécrire vers Proton.</description><content:encoded><![CDATA[<p>Il y a quelques semaines, j&rsquo;écrivais sur la <a href="https://blog.mornati.net/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/" >migration de 354 Go de Google Photos vers Proton</a>. La migration a fonctionné, ma bibliothèque est en sécurité, les albums sont intacts. Mais en m&rsquo;installant dans Proton Photos, une absence discrète n&rsquo;a cessé de me tarauder : <strong>la recherche</strong>.</p>
+<p>Pas la recherche « trier par date ». Celle de Google. Tapez « chien » et obtenez toutes les photos avec un chien. Tapez « plage » et revivez chaque plage où vous êtes allé. Touchez un visage et regardez toutes les photos de cette personne s&rsquo;aligner. Cette magie n&rsquo;est pas une fonctionnalité de Proton, et elle ne le sera jamais — pour une très bonne raison.</p>
+<p>Alors je l&rsquo;ai construite moi-même. Voici <a href="https://github.com/mmornati/proton-faces"  target="_blank" rel="noreferrer">proton-faces</a> : un moteur de recherche auto-hébergé et privé pour Proton Photos. Personnes, objets et lieux, entièrement sur mon propre matériel, en lecture seule vis-à-vis de Proton, avec zéro télémétrie.</p>
+
+<h2 class="relative group">Le point douloureux
+    <div id="le-point-douloureux" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-point-douloureux" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Proton Photos est chiffré de bout en bout. Chaque photo que vous uploadez est chiffrée côté client avec une clé que Proton ne détient pas. C&rsquo;est tout l&rsquo;intérêt du service — mais cela a une conséquence que la plupart des gens n&rsquo;imaginent pas :</p>
+<blockquote><p><strong>Proton ne peut littéralement pas rechercher vos photos, parce que Proton ne peut pas voir vos photos.</strong></p>
+</blockquote><p>La barre de recherche de Google Photos fonctionne parce que votre service « gratuit » est construit sur le scan de chaque pixel de chaque photo sur les serveurs de Google. Dès que vous migrez vers un fournisseur chiffré de bout en bout, cette fonctionnalité doit vivre ailleurs. Le seul endroit où elle peut vivre, c&rsquo;est votre propre matériel.</p>
+<p>Le cahier des charges était donc clair : une recherche inversée auto-hébergée sur ma bibliothèque Proton. Avec des contraintes fortes :</p>
+<ul>
+<li><strong>Lecture seule vis-à-vis de Proton.</strong> Rien n&rsquo;est jamais uploadé, modifié ou supprimé. Ma bibliothèque chiffrée reste intacte.</li>
+<li><strong>Pas de téléchargement complet de la bibliothèque.</strong> Je ne vais pas rapatrier 354 Go localement juste pour l&rsquo;indexer.</li>
+<li><strong>Privé.</strong> Pas d&rsquo;API cloud, pas de télémétrie. Les seuls appels réseau doivent aller vers les serveurs de Proton.</li>
+<li><strong>Une vraie UI de recherche.</strong> Pas un script qui imprime des noms de fichiers.</li>
+</ul>
+
+<h2 class="relative group">L&rsquo;architecture : deux conteneurs, une règle
+    <div id="larchitecture--deux-conteneurs-une-règle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#larchitecture--deux-conteneurs-une-r%c3%a8gle" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le design a été dicté par le chiffrement de Proton et par son SDK. La règle qui façonne tout :</p>
+<blockquote><p><strong>Un seul composant parle à Proton.</strong></p>
+</blockquote><p>J&rsquo;ai divisé le système en deux conteneurs. <code>proton-bridge</code> est le seul à connaître vos identifiants Proton et à parler à l&rsquo;API de Proton. <code>app</code> fait tout l&rsquo;apprentissage machine, l&rsquo;indexation, la recherche et l&rsquo;interface web — et il ne parle jamais qu&rsquo;au bridge, via HTTP sur un réseau Docker privé appelé <code>internal</code>.</p>
+<pre class="not-prose mermaid">flowchart LR
+    subgraph proton["Proton (cloud)"]
+        API[("photos-api.proton.me<br/>(chiffré de bout en bout)")]
+    end
+
+    subgraph host["Votre serveur — Docker"]
+        direction TB
+        subgraph bridge["proton-bridge (Bun)"]
+            BSDK["SDK Proton Drive<br/>init() · auth · crypto · cache"]
+        end
+        subgraph app["app (Python · FastAPI)"]
+            ASQL[("SQLite<br/>photos · people · faces · clips")]
+            ACLIP["CLIP ViT-B-32<br/>(ONNX, CPU)"]
+            AINS["InsightFace buffalo_l<br/>(RetinaFace + ArcFace)"]
+            AUI["Web UI (vanilla JS)"]
+        end
+        DATA[("DATA_DIR/<br/>thumbs · index.sqlite3")]
+    end
+
+    USER(["Vous · navigateur"]) -->|HTTP :8080| AUI
+    AUI -. "recherche / visages" .-> ACLIP
+    AUI -. "personnes" .-> AINS
+    ACLIP --> ASQL
+    AINS --> ASQL
+    ASQL --> DATA
+    BSDK <-->|"vignette / pleine rés.<br/>(chunks, sans Content-Length)"| API
+    bridge -. "HTTP :8090<br/>(NDJSON)" .-> app
+    app -->|"POST /thumbnails<br/>écrit DATA_DIR/work"| bridge
+    app -->|"GET /photo/uid/full"| bridge</pre><table>
+	<thead>
+			<tr>
+					<th>Conteneur</th>
+					<th>Runtime</th>
+					<th>Rôle</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>proton-bridge</code></td>
+					<td>Bun + SDK Proton Drive (dans le dépôt)</td>
+					<td>Le <strong>seul</strong> composant qui parle à Proton (auth, vignettes)</td>
+			</tr>
+			<tr>
+					<td><code>app</code></td>
+					<td>Python 3.11 + FastAPI</td>
+					<td>Tout le ML, l&rsquo;indexation, l&rsquo;API de recherche, l&rsquo;interface web</td>
+			</tr>
+	</tbody>
+</table>
+<p>Le bridge est volontairement idiot. Il s&rsquo;authentifie avec votre session Proton existante, fait un diff de votre timeline photos, télécharge des vignettes de 512px, et diffuse les photos en pleine résolution à la demande. Rien d&rsquo;autre. Toute l&rsquo;intelligence vit côté Python, qui ne voit jamais d&rsquo;identifiant Proton.</p>
+
+<h2 class="relative group">Approche : pourquoi le bridge est compilé dans le dépôt de Proton lui-même
+    <div id="approche--pourquoi-le-bridge-est-compilé-dans-le-dépôt-de-proton-lui-même" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#approche--pourquoi-le-bridge-est-compil%c3%a9-dans-le-d%c3%a9p%c3%b4t-de-proton-lui-m%c3%aame" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici le premier terrier de lapin. Le paquet npm publié <code>@protontech/drive-sdk</code> encapsule l&rsquo;API chiffrée de Proton — mais il <strong>ne peut pas fonctionner seul</strong>, parce que son module d&rsquo;authentification n&rsquo;est pas publié sur npm. Vous obtenez la crypto, pas la connexion.</p>
+<p>Le CLI Proton Drive (du monorepo <a href="https://github.com/ProtonDriveApps/sdk"  target="_blank" rel="noreferrer">ProtonDriveApps/sdk</a>) possède cette mécanique. Le bridge fait donc quelque chose d&rsquo;un peu inhabituel : au lieu de dépendre du paquet npm, il est <strong>construit dans le monorepo du SDK au moment de la construction de l&rsquo;image</strong>, épinglé au tag git <code>cli/v0.8.0</code>, et compilé en binaire autonome avec <code>bun build --compile</code>. Le seul fichier que j&rsquo;écris est <code>bridge/src/bridge.ts</code> — 278 lignes de points de terminaison HTTP qui réutilisent les mécanismes <code>init()</code>, d&rsquo;authentification et de crypto du CLI. Le commentaire en tête du fichier expose l&rsquo;intention :</p>
+<blockquote><p><em>« Compiled as the entry point of the Proton Drive CLI repository, so it reuses the CLI&rsquo;s own <code>init()</code> machinery (auth, crypto, cache, feature flags). »</em></p>
+</blockquote><p>Concrètement, le bridge appelle <code>init({ clientUidPrefix: 'sdk-js-cli', appVersion: 'cli-drive@0.8.0', sdkVersion: 'js@0.21.0', enablePersistedEvents: false, enableMetrics: false, flags: { DriveCryptoEncryptBlocksWithPgpAead: true, DriveSmallFileUpload: true } })</code>. Notez le <code>enableMetrics: false</code> : même la télémétrie du SDK de Proton est désactivée. Votre session est chargée depuis <code>data/auth-session.json</code> via la variable d&rsquo;environnement <code>PROTON_DRIVE_CREDENTIALS_STORE=unsafe_file</code> (le CLI la garde normalement dans votre trousseau système / store <code>pass</code> ; ici on monte directement le fichier). Au démarrage, le bridge appelle <code>ctx.auth.isLoggedIn()</code> et l&rsquo;expose dans le corps de <code>/health</code>.</p>
+<p>Le résultat : un binaire statique unique qui s&rsquo;authentifie, déchiffre et diffuse — construit à partir du propre code de Proton, donc je ne réimplémente pas leur chiffrement, et stable face aux évolutions de l&rsquo;API. Il expose une petite API HTTP délibérée :</p>
+<ul>
+<li><code>GET /health</code> — <code>{ ok, loggedIn }</code></li>
+<li><code>GET /timeline</code> — flux NDJSON de <strong>nœuds photo complets</strong> (uid, name, captureTime, sha1, mediaType, albums)</li>
+<li><code>GET /timeline/ids</code> — flux NDJSON de <strong>uid + captureTime uniquement</strong> (le diff économique utilisé par l&rsquo;indexeur)</li>
+<li><code>POST /nodes</code> — flux NDJSON des métadonnées complètes pour un lot d&rsquo;uids</li>
+<li><code>POST /thumbnails</code> — corps <code>{&quot;uids&quot;: [...]}</code> → télécharge par lot des vignettes WebP <code>Type1</code> de 512px dans <code>DATA_DIR/work/&lt;uid&gt;.webp</code></li>
+<li><code>GET /photo/{uid}/full</code> — diffuse la photo en <strong>pleine résolution, déchiffrée</strong>, à la demande</li>
+</ul>
+
+<h3 class="relative group">L&rsquo;astuce NDJSON
+    <div id="lastuce-ndjson" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lastuce-ndjson" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>La timeline d&rsquo;une bibliothèque de 100 000 photos peut prendre longtemps à paginer — et les clés de nœud aussi à déchiffrer. Le serveur HTTP de Bun tue les connexions inactives au bout de 255 secondes ; si je mettais toute la bibliothèque en mémoire tampon avant de répondre, les clients verraient « serveur déconnecté » bien avant le premier octet. Le bridge diffuse donc la timeline en <strong>NDJSON (JSON délimité par des sauts de ligne)</strong>, une photo par ligne. Pour garder la connexion vivante pendant que la page suivante est récupérée, il émet des lignes de commentaire <code>#</code> toutes les 15 secondes avec un compteur de progression — le client traite les lignes <code>#</code> comme de la progression, pas comme des données. Les longues paginations diffusent indéfiniment, et le côté Python commence le diff avant même que le bridge ait fini de lister.</p>
+
+<h3 class="relative group">La bizarrerie du streaming en pleine résolution
+    <div id="la-bizarrerie-du-streaming-en-pleine-résolution" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-bizarrerie-du-streaming-en-pleine-r%c3%a9solution" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Diffuser la photo en pleine est plus difficile qu&rsquo;il n&rsquo;y paraît. Le <code>getSeekableStream()</code> du SDK renvoie un <code>BufferedSeekableStream</code> dont le constructeur se verrouille immédiatement (il s&rsquo;empare du reader dans le constructeur), et ne peut donc pas être passé à <code>Response</code> / <code>Bun.serve()</code>. Je réutilise le pattern <code>downloadToPath</code> du CLI : <code>downloader.downloadToStream(writable)</code> dans un adaptateur <code>WritableStream</code> qui pousse les chunks dans un <code>ReadableStream</code> neuf, puis <code>await dlController.completion()</code> et on ferme le controller.</p>
+<p>Une deuxième décision subtile : <strong>la réponse omet délibérément <code>Content-Length</code></strong>. Le SDK expose <code>getClaimedSizeInBytes()</code> — mais cette valeur peut différer du nombre d&rsquo;octets réellement déchiffrés (à cause de l&rsquo;enveloppe crypto), et un <code>Content-Length</code> qui ne correspond pas fait croire au client que le flux a été tronqué. Le chunked transfer encoding contourne tout le problème. Les en-têtes de la réponse sont simplement <code>Content-Type: application/octet-stream</code>, <code>Cache-Control: no-store</code> et <code>X-Photo-Uid: &lt;uid&gt;</code>.</p>
+
+<h3 class="relative group">La reprise côté bridge aussi
+    <div id="la-reprise-côté-bridge-aussi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-reprise-c%c3%b4t%c3%a9-bridge-aussi" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le point de terminaison <code>thumbnails</code> saute tout uid dont <code>DATA_DIR/work/&lt;uid&gt;.webp</code> existe déjà (un simple <code>Bun.file(dest).exists()</code>). Donc si l&rsquo;indexeur redémarre en plein milieu d&rsquo;un lot, le bridge ne re-télécharge pas ce que l&rsquo;exécution précédente avait déjà écrit.</p>
+
+<h2 class="relative group">Le pipeline : cinq boucles et une machine à états
+    <div id="le-pipeline--cinq-boucles-et-une-machine-à-états" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-pipeline--cinq-boucles-et-une-machine-%c3%a0-%c3%a9tats" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Tout tourne en boucles d&rsquo;arrière-plan dans le processus FastAPI, chacune sur sa propre temporisation. La machine à états vit dans SQLite (mode WAL, <code>foreign_keys=ON</code>), une ligne par photo, avec les statuts persistés <code>new</code>, <code>downloading</code>, <code>done</code>, <code>error</code>, <code>deleted</code>. L&rsquo;étape de reconnaissance elle-même est <em>transitoire</em> — un <code>threading.Lock</code> Python garde la transition <code>downloading → done</code> ; rien dans la base n&rsquo;indique jamais <code>processing</code>. Parce que la progression est persistée dans SQLite, le tout est <strong>entièrement reprenable</strong> — redémarrez le conteneur et il reprend exactement là où il s&rsquo;était arrêté, y compris toute photo dont la ligne <code>downloading</code> n&rsquo;a plus de fichier de travail (le worker le re-téléchargera tout simplement).</p>
+<pre class="not-prose mermaid">sequenceDiagram
+    autonumber
+    participant Sync as boucle sync (300s)
+    participant DL as downloader
+    participant W as worker (×WORKERS)
+    participant Cl as boucle cluster (1800s)
+    participant GPS as boucle gps (21600s)
+    participant Br as proton-bridge
+    participant DB as SQLite
+
+    Sync->>Br: GET /timeline/ids (NDJSON, ids seuls)
+    Br-->>Sync: {uid, captureTime} × N
+    Sync->>DB: diff distant vs stocké
+    Sync->>Br: POST /nodes {uids: new}
+    Br-->>Sync: NDJSON nœuds (uid, name, sha1, albums, ...)
+    Sync->>DB: UPSERT photos (status='new') · mark_deleted(absence)
+    Note over Sync,DB: reset aussi status='error' → 'new' (reprise des échecs transitoires)
+
+    DL->>DB: claim_photo_for_download(uid) [new → downloading]
+    DL->>Br: POST /thumbnails {uids: 30}
+    Br-->>DL: {results: [...]}
+    DL->>DL: écrit DATA_DIR/work/<uid>.webp (ou « no image preview » → done pour les vidéos)
+    DL->>W: enqueue uid (file interne)
+
+    W->>DB: claim_photo_for_processing(uid) [downloading → done]
+    W->>W: PIL ouvre WebP 512px → BGR
+    W->>W: InsightFace.detect_faces (ArcFace 512-d)
+    W->>W: CLIP.embed_pil (ViT-B/32 512-d)
+    W->>DB: INSERT faces / INSERT clip
+    W->>DL: work.replace(DATA_DIR/thumbs/<uid>.webp) (move atomique)
+    W->>DB: set_photo_done(uid, gps?, place?)
+
+    Cl->>DB: HDBSCAN sur les embeddings de visages non assignés
+    Cl->>DB: INSERT people (clusters incrémentaux)
+
+    GPS->>GPS: sha1 Takeout local → cache (gps_sha1_cache.json)
+    GPS->>DB: UPDATE photos SET gps_lat, gps_lng WHERE sha1=...
+    GPS->>GPS: reverse_geocode_many (GeoNames hors ligne)
+    GPS->>DB: UPDATE photos SET place=... WHERE gps IS NOT NULL AND place IS NULL</pre><p>Les cinq boucles :</p>
+<ol>
+<li><strong>Boucle de synchronisation</strong> (toutes les 300 s) : interroge <code>/timeline/ids</code> (le listing économique d&rsquo;uids), fait le diff avec <code>SELECT uid FROM photos</code>, marque les photos disparues en <code>deleted</code>, puis récupère les métadonnées complètes uniquement pour les nouveaux uids via <code>POST /nodes</code>. Comme auto-réparation pour les erreurs transitoires, elle réinitialise aussi chaque ligne <code>status='error'</code> en <code>status='new'</code> à chaque cycle.</li>
+<li><strong>Boucle de téléchargement</strong> : réclame les photos en <code>new</code> (<code>UPDATE … WHERE status='new'</code> atomique), demande les vignettes au bridge par <strong>lots de 30</strong> — c&rsquo;est la limite de taille de page de l&rsquo;API Proton — et les écrit en WebP dans <code>DATA_DIR/work/</code>. Si le bridge renvoie <code>&quot;no image preview&quot;</code> (les vidéos n&rsquo;ont pas d&rsquo;aperçu), la photo est marquée <code>done</code> avec une vignette vide ; on a fait de notre mieux, et il n&rsquo;y a rien à indexer sur une vidéo.</li>
+<li><strong>Travailleurs de reconnaissance</strong> (<code>WORKERS=2</code> par défaut) : chacun tire un uid d&rsquo;une <code>queue.Queue</code> interne. Au démarrage, ou quand la file est vide, un worker récupère aussi toute photo <code>'downloading'</code> restante d&rsquo;une exécution précédente — c&rsquo;est ainsi que la reprise fonctionne sans couche de persistance de file. Pour chaque photo : on ouvre le fichier de travail avec PIL, on convertit en RGB (InsightFace veut du BGR, d&rsquo;où <code>arr[:, :, ::-1]</code>), on lance <code>embed_pil(rgb)</code> pour CLIP et <code>detect_faces(bgr)</code> pour InsightFace, on insère les visages et le vecteur CLIP, puis <strong><code>work.replace(final)</code></strong> — un renommage atomique dans le cache permanent <code>DATA_DIR/thumbs/</code> — et <code>set_photo_done</code>. La photo originale n&rsquo;est jamais conservée.</li>
+<li><strong>Boucle de clustering</strong> (toutes les 1800 s) : HDBSCAN (<code>sklearn.cluster</code>, métrique cosinus, <code>min_cluster_size=2</code>) sur les embeddings de visages non assignés, créant des lignes <code>people</code> de manière incrémentale.</li>
+<li><strong>Boucle GPS</strong> (toutes les 21600 s) : <code>backfill_gps()</code> construit une table <code>sha1 → (lat,lng)</code> à partir des sidecars de votre export Google Takeout local (mise en cache dans <code>DATA_DIR/gps_sha1_cache.json</code> — coûteux à construire une fois, économique ensuite) et l&rsquo;applique aux photos indexées ; puis <code>enrich_places()</code> fait un reverse-geocode de toute photo qui a un GPS mais pas encore de place.</li>
+</ol>
+<p>Un second geocode, inline, se produit aussi dans le worker : si la photo a déjà <code>gps_lat/gps_lng</code> (parce qu&rsquo;une boucle GPS précédente les a renseignés), le worker appelle <code>reverse_geocode(lat, lng)</code> et stocke la place en même temps que les visages / le CLIP, donc l&rsquo;onglet Lieux se remplit au fil du traitement — pas seulement sur la boucle de 6 heures.</p>
+<p>Le point de conception crucial : <strong>chaque photo est traitée une seule fois</strong>. Vignette téléchargée → reconnue → mise en cache → fichier de travail supprimé. Après cela, parcourir vos résultats ne touche plus jamais Proton.</p>
+
+<h2 class="relative group">Le schéma SQLite
+    <div id="le-schéma-sqlite" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-sch%c3%a9ma-sqlite" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;index tient dans un seul <code>index.sqlite3</code> (avec les fichiers latéraux WAL et SHM). Quatre tables, pas d&rsquo;ORM :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-sql" data-lang="sql"><span class="line"><span class="cl"><span class="n">photos</span><span class="w"> </span><span class="p">(</span><span class="n">uid</span><span class="w"> </span><span class="n">PK</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">media_type</span><span class="p">,</span><span class="w"> </span><span class="n">capture_time</span><span class="p">,</span><span class="w"> </span><span class="n">sha1</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">albums</span><span class="w"> </span><span class="n">JSON</span><span class="p">,</span><span class="w"> </span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="n">thumb_path</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">gps_lat</span><span class="p">,</span><span class="w"> </span><span class="n">gps_lng</span><span class="p">,</span><span class="w"> </span><span class="n">place</span><span class="p">,</span><span class="w"> </span><span class="n">processed_at</span><span class="p">,</span><span class="w"> </span><span class="n">error</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="n">people</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="w"> </span><span class="n">PK</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">cover_uid</span><span class="p">,</span><span class="w"> </span><span class="n">cover_face_id</span><span class="p">,</span><span class="w"> </span><span class="n">created</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="n">faces</span><span class="w">  </span><span class="p">(</span><span class="n">id</span><span class="w"> </span><span class="n">PK</span><span class="p">,</span><span class="w"> </span><span class="n">photo_uid</span><span class="w"> </span><span class="n">FK</span><span class="err">→</span><span class="n">photos</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">CASCADE</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">person_id</span><span class="w"> </span><span class="n">FK</span><span class="err">→</span><span class="n">people</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">confidence</span><span class="p">,</span><span class="w"> </span><span class="n">bbox</span><span class="w"> </span><span class="n">JSON</span><span class="w"> </span><span class="p">[</span><span class="n">x</span><span class="p">,</span><span class="n">y</span><span class="p">,</span><span class="n">w</span><span class="p">,</span><span class="n">h</span><span class="p">]</span><span class="w"> </span><span class="n">normalisé</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">embedding</span><span class="w"> </span><span class="nb">BLOB</span><span class="w"> </span><span class="n">float32</span><span class="p">[</span><span class="mi">512</span><span class="p">])</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="n">clips</span><span class="w">  </span><span class="p">(</span><span class="n">photo_uid</span><span class="w"> </span><span class="n">PK</span><span class="w"> </span><span class="n">FK</span><span class="err">→</span><span class="n">photos</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">CASCADE</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">embedding</span><span class="w"> </span><span class="nb">BLOB</span><span class="w"> </span><span class="n">float32</span><span class="p">[</span><span class="mi">512</span><span class="p">])</span></span></span></code></pre></div></div>
+<p>Les embeddings de visages et CLIP sont stockés en BLOBs <code>float32[512]</code> bruts (~2 Ko chacun). <code>bbox</code> est <code>[x, y, w, h]</code> normalisé à <code>[0..1]</code> de la vignette de 512px — l&rsquo;API s&rsquo;en sert à la fois pour dessiner les surimpressions dans la vue détaillée et pour recadrer les couvertures en pur visage (avec un facteur de padding <code>pad = 0.25</code> pour le contexte, JPEG qualité 90). Les index sur <code>photos(status)</code>, <code>photos(place)</code>, <code>photos(capture_time)</code>, <code>faces(person_id)</code>, <code>faces(photo_uid)</code> maintiennent les boucles économiques.</p>
+
+<h2 class="relative group">Les modèles : CLIP et InsightFace, sur CPU, dans Docker
+    <div id="les-modèles--clip-et-insightface-sur-cpu-dans-docker" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-mod%c3%a8les--clip-et-insightface-sur-cpu-dans-docker" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Pour la recherche d&rsquo;objets et de scènes, j&rsquo;utilise <strong>CLIP ViT-B-32</strong> (pondérations OpenAI, <code>openai/clip-vit-base-patch32</code>). CLIP plonge images et textes dans le même espace vectoriel, donc une requête anglaise banale comme « dog » peut être transformée en vecteur et comparée aux vecteurs d&rsquo;images — zero-shot, aucun entraînement nécessaire.</p>
+<p>La décision intéressante était de savoir comment l&rsquo;exécuter. J&rsquo;ai commencé avec PyTorch, puis <strong>j&rsquo;ai abandonné PyTorch au profit d&rsquo;ONNX</strong> sur le fournisseur d&rsquo;exécution CPU d&rsquo;<code>onnxruntime</code>. Les pondérations du modèle sont identiques (un export ONNX Xenova du checkpoint OpenAI), mais le runtime ONNX est nettement plus léger : pas d&rsquo;arbre de dépendances torch, image plus petite, démarrage plus rapide, et honnêtement plus rapide sur CPU. Les encodeurs de vision et de texte (<code>vision_model.onnx</code>, <code>text_model.onnx</code>) ainsi que le tokenizer (<code>tokenizer.json</code>) sont <strong>intégrés dans l&rsquo;image du conteneur à la construction</strong>, donc le conteneur <strong>n&rsquo;a aucune étape de téléchargement au moment de l&rsquo;exécution</strong> — il démarre entièrement hors ligne.</p>
+<p>Pour les visages, j&rsquo;utilise <strong>InsightFace</strong> <code>buffalo_l</code> : RetinaFace pour la détection, ArcFace pour la reconnaissance, produisant un embedding normalisé L2 de 512 dimensions par visage. InsightFace 0.7.3 a une contrainte amusante qui a épinglé toute ma pile : il repose sur les alias <code>np.bool</code> / <code>np.float</code> supprimés dans numpy 1.24+, donc l&rsquo;application tourne sur <strong>Python 3.11 avec <code>numpy&lt;1.24</code></strong> — pas les versions les plus récentes, mais une combinaison parfaitement stable.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Cadres RetinaFace dessinés sur une photo dans la visionneuse ; cliquez sur un cadre pour nommer la personne"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/02-face-detection.png"
+    ></figure>
+<p>La recherche est une simple <strong>similarité cosinus par force brute sur des tableaux numpy</strong> : on empile tous les embeddings CLIP dans une matrice <code>X</code>, on calcule <code>X @ query_vec</code> (un seul matmul — les embeddings sont normalisés L2 donc produit scalaire = cosinus), <code>np.argsort(-sims)[:limit]</code>. Pas de base de données vectorielle. Pour quelques dizaines de milliers de photos, c&rsquo;est quelques centaines de millisecondes — une base vectorielle serait purement cérémonielle à cette échelle, et un service de moins à opérer.</p>
+<p>Pour les personnes, <strong>HDBSCAN</strong> (métrique cosinus, <code>min_cluster_size=2</code>) regroupe de manière incrémentale les embeddings de visages non assignés en personnes. Une fois une personne nommée, une passe de propagation de similarité balaie tous les visages non assignés dont la similarité cosinus à un visage de cette personne est <code>&gt;= FACE_SIM_THRESHOLD</code> (par défaut <code>0.45</code>) et les étiquette automatiquement — plafonnée à 500 sosies par assignation manuelle pour qu&rsquo;un clic ne puisse pas silencieusement ré-attribuer toute votre bibliothèque.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="L&rsquo;onglet Non assignés : chaque visage détecté attendant un nom"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/03-unassigned-faces.jpg"
+    ></figure>
+
+<h2 class="relative group">Capacités de recherche
+    <div id="capacités-de-recherche" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#capacit%c3%a9s-de-recherche" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Ce que vous tapez / faites</th>
+					<th>Appuyé par</th>
+					<th>Remarques</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>« Lille », « Paris »</td>
+					<td>Reverse-geocoding GPS</td>
+					<td>Uniquement pour les photos avec métadonnées GPS</td>
+			</tr>
+			<tr>
+					<td>« chien », « voiture »</td>
+					<td>Similarité CLIP texte–image</td>
+					<td>Zero-shot, aucun entraînement nécessaire</td>
+			</tr>
+			<tr>
+					<td>Une photo de visage (upload)</td>
+					<td>Embeddings ArcFace</td>
+					<td>Renvoie les photos de la même personne</td>
+			</tr>
+			<tr>
+					<td>Un nom de personne (onglet)</td>
+					<td>Clusters HDBSCAN + vos étiquettes</td>
+					<td>Clusters construits de manière incrémentale</td>
+			</tr>
+	</tbody>
+</table>
+<p>L&rsquo;interface web est une page unique vanilla-JS en thème sombre : une barre de recherche, des onglets <strong>Photos / Personnes / Lieux / Non assignés</strong>, un champ d&rsquo;upload pour la recherche par visage, une visionneuse, et des cadres superposés sur les visages dans la vue détaillée. Cliquez sur un résultat et la photo en pleine résolution est diffusée depuis Proton <strong>uniquement à ce moment-là</strong> — elle n&rsquo;est jamais stockée localement.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="L&rsquo;accueil de proton-faces : barre de recherche, onglets et grille de vignettes diffusées"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/01-home.jpg"
+    ></figure>
+
+<h2 class="relative group">Le problème GPS : Proton n&rsquo;expose pas la localisation
+    <div id="le-problème-gps--proton-nexpose-pas-la-localisation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-probl%c3%a8me-gps--proton-nexpose-pas-la-localisation" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici une limite dure de l&rsquo;API Proton : <strong>elle n&rsquo;expose pas les données GPS ou de localisation du tout.</strong> Alors, comment fonctionne la recherche de lieux ?</p>
+<p>À partir de votre export Google Takeout. Chaque photo d&rsquo;un export Takeout a un sidecar <code>*.supplemental-metadata.json</code> contenant les coordonnées GPS d&rsquo;origine. Si vous avez encore cet export sur disque (vous l&rsquo;avez — c&rsquo;est votre seule copie des métadonnées), pointez <code>PHOTOS_MOUNT</code> dessus. L&rsquo;application :</p>
+<ol>
+<li><strong>Calcule le sha1 de vos fichiers photo Takeout locaux</strong> et les fait correspondre à la timeline Proton <strong>par hash de contenu</strong> — donc aucun téléchargement en pleine résolution n&rsquo;est jamais nécessaire pour les retrouver.</li>
+<li><strong>Reverse-geocode</strong> chaque photo qui a un GPS mais pas encore de nom de lieu, en utilisant le paquet <code>reverse_geocoder</code> — qui intègre la base GeoNames <code>cities1000</code>, donc le geocoding est <strong>entièrement hors ligne</strong>, sans appel réseau.</li>
+</ol>
+<p>La première passe de hachage sur ~136 000 fichiers est coûteuse (un SHA-1 Python mono-processus lit à la vitesse du disque), donc la table hash → GPS vit dans <code>DATA_DIR/gps_sha1_cache.json</code> ; les passes suivantes sont bon marché. Vous pouvez aussi la déclencher manuellement :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker compose <span class="nb">exec</span> app python main.py --backfill-gps
+</span></span><span class="line"><span class="cl">docker compose <span class="nb">exec</span> app python main.py --backfill-gps --rebuild-cache</span></span></code></pre></div></div>
+<p>Une réserve honnête : les photos ajoutées directement à Proton après la migration (sans export Takeout derrière elles) n&rsquo;ont pas de sidecar ni de GPS exposé par l&rsquo;API, donc elles restent sans étiquette de lieu. C&rsquo;est une limite de l&rsquo;API Proton, pas un choix de conception.</p>
+<p>Une seconde réserve honnête, issue de mon installation en cours : la boucle GPS dort <code>GPS_INTERVAL</code> secondes (par défaut <strong>6 heures</strong>) avant son premier passage, et le geocode inline ne se déclenche que pour les photos qui ont déjà <code>gps_lat/gps_lng</code>. Tant que cette première boucle n&rsquo;a pas terminé, l&rsquo;onglet Lieux est vide même si votre Takeout est monté — patience.</p>
+<p>Une fois le géocodeur passé, l&rsquo;onglet Lieux peint tout sur une carte. L&rsquo;interface web utilise <strong>Leaflet</strong> (1.9.4) plus <strong>leaflet.markercluster</strong> (1.5.3) pour les marqueurs, et <strong>OpenStreetMap</strong> pour les tuiles — <em>pas</em> Google Maps. Un thème de tuiles sombres s&rsquo;accorde au reste de l&rsquo;interface, et les marqueurs qui se chevauchent <strong>se regroupent automatiquement</strong> quand on dézoome. Les marqueurs viennent d&rsquo;une seule requête SQL <code>GROUP BY place</code> sur les photos <code>done</code> qui ont GPS+place (<code>AVG(lat/lng)</code> pour la position, nombre de photos, et la vignette en cache de la photo la plus récente comme couverture du groupe) ; chaque popup affiche la <strong>vignette cachée de 512px</strong>, la ville, le compte, et un bouton « Voir les photos » qui plonge dans la grille filtrée par lieu.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="L&rsquo;onglet Lieux : chaque lieu enrichi épinglé et regroupé sur une carte OpenStreetMap"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/04-places.jpg"
+    ></figure>
+<p>Une note de transparence sur cette carte : ouvrir l&rsquo;onglet Lieux fait que votre <strong>navigateur</strong> récupère Leaflet depuis le CDN jsDelivr et les tuiles cartographiques depuis <code>tile.openstreetmap.org</code>. <strong>Aucune donnée photo n&rsquo;est envoyée</strong> — seules les tuiles entrent, exactement comme n&rsquo;importe quel site web avec une carte intégrée — mais cela signifie que la promesse côté serveur « les seuls appels réseau vont à Proton » s&rsquo;applique aux conteneurs, pas à l&rsquo;onglet Lieux lui-même.</p>
+
+<h2 class="relative group">Disque, RAM et CPU : chiffres réels de mon installation
+    <div id="disque-ram-et-cpu--chiffres-réels-de-mon-installation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#disque-ram-et-cpu--chiffres-r%c3%a9els-de-mon-installation" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Je fais tourner proton-faces sur un mini-PC N100 avec un disque de 11 To, 16 Go de RAM et 4 cœurs. Voici à quoi ressemble une bibliothèque d&rsquo;environ 79 000 photos en régime établi et pendant l&rsquo;indexation. Les chiffres ci-dessous viennent de l&rsquo;installation live sur cette machine — <code>du</code>, <code>docker stats</code> et l&rsquo;index <code>sqlite3</code>.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Composant</th>
+					<th>Taille sur disque (live)</th>
+					<th>Notes</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>DATA_DIR</code> total</td>
+					<td><strong>~3,8 Go</strong></td>
+					<td>pendant l&rsquo;indexation (beaucoup de <code>work/</code>) ; se réduit une fois la file vidée</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/thumbs/</code> (permanent)</td>
+					<td>114 Mo / 2 876 fichiers</td>
+					<td>moy. <strong>~38 Ko / photo</strong> (WebP 512px), conforme à l&rsquo;estimation 30–60 Ko du README</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/work/</code> (file transitoire)</td>
+					<td><strong>2,7 Go</strong> / 70 700 fichiers</td>
+					<td>les workers de reconnaissance sont le goulot d&rsquo;étranglement (<code>WORKERS=2</code>), donc le downloader remplit plus vite que les workers ne vident</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/index.sqlite3</code></td>
+					<td><strong>~95 Mo</strong></td>
+					<td><code>journal_mode=WAL</code>, 4 tables, BLOBs pour les deux embeddings 512-d (visages et CLIP, ~2 Ko chacun)</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/index.sqlite3-wal</code></td>
+					<td>~4,5 Mo</td>
+					<td>fichier WAL</td>
+			</tr>
+			<tr>
+					<td>Caches SDK du bridge (dans <code>/data</code> du bridge)</td>
+					<td><strong>~910 Mo</strong> total</td>
+					<td><code>cache-crypto.sqlite</code> (~344 Mo, clés nœud/partage) + <code>cache-entities.sqlite</code> (~565 Mo, métadonnées volume/partage/photo) — ce sont les caches du SDK de Proton, régénérés au premier déchiffrement</td>
+			</tr>
+			<tr>
+					<td><code>auth-session.json</code> du bridge</td>
+					<td>292 o</td>
+					<td>minuscule ; juste vos jetons de session</td>
+			</tr>
+			<tr>
+					<td>Images Docker (tirées, sur disque)</td>
+					<td><strong>app 2,59 Go · bridge 190 Mo</strong></td>
+					<td>l&rsquo;app est volumineuse car InsightFace <code>buffalo_l</code> + les deux modèles ONNX CLIP sont intégrés au build</td>
+			</tr>
+	</tbody>
+</table>
+<p>Mémoire et CPU au runtime (<code>docker stats</code> live, l&rsquo;indexeur est en plein travail) :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Conteneur</th>
+					<th>CPU</th>
+					<th>RAM (RSS)</th>
+					<th>Notes</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>proton-faces-app-1</code></td>
+					<td>~340 % (≈3,4 cœurs)</td>
+					<td><strong>~2,2 Go</strong></td>
+					<td>pic à ~5,3 Go au premier chargement (warm-up ONNX) ; limite du conteneur 15,4 Go</td>
+			</tr>
+			<tr>
+					<td><code>proton-faces-proton-bridge-1</code></td>
+					<td>~0 % (inactif)</td>
+					<td><strong>~1,4 Go</strong></td>
+					<td>principalement les deux SQLite de cache du SDK mappés en mémoire</td>
+			</tr>
+	</tbody>
+</table>
+<p>Règle simple pour dimensionner :</p>
+<ul>
+<li><strong>Disque en régime établi</strong> (post-indexation) : <code>~38 Ko × nombre de photos</code> pour les vignettes + ~100 Mo fixes pour l&rsquo;index SQLite + ~1 Go pour les caches SDK du bridge. Ma <strong>bibliothèque de 79 000 photos devrait se stabiliser à environ 3–4 Go au total</strong> une fois l&rsquo;indexation terminée.</li>
+<li><strong>RAM en régime établi</strong> : ~2,5 Go pour l&rsquo;app + ~1,5 Go pour le bridge = <strong>~4 Go minimum</strong>, largement en dessous de mes 16 Go.</li>
+<li><strong>CPU pendant l&rsquo;indexation</strong> : la reconnaissance est le goulot d&rsquo;étranglement ; avec <code>WORKERS=2</code> je vois ~3,4 cœurs occupés. Plus de <code>WORKERS</code> = indexation plus rapide, aucun changement en régime établi. Les <strong>1–2 s/photo</strong> et <strong>~1 jour pour 100 000 photos</strong> du README se confirment ; mes 79 000 devraient finir dans les ~24 h suivant le démarrage à froid.</li>
+<li><strong>Le downloader est rarement le goulot d&rsquo;étranglement</strong> — il remplit <code>work/</code> bien plus vite que les workers ne le vident. Prévoyez que <code>work/</code> atteigne environ <strong>2× la taille du cache des vignettes</strong> pendant une indexation à froid, puis redescende à mesure que les workers rattrapent.</li>
+</ul>
+
+<h2 class="relative group">Performances et déploiement
+    <div id="performances-et-déploiement" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#performances-et-d%c3%a9ploiement" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le déploiement est un simple <code>docker compose</code> :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker compose pull <span class="o">&amp;&amp;</span> docker compose up -d</span></span></code></pre></div></div>
+<p>Des images pré-construites sont publiées sur GitHub Container Registry (<code>ghcr.io/mmornati/proton-faces-{bridge,app}</code>) par un workflow GitHub Actions, donc le serveur ne compile jamais rien. La configuration unique consiste à exporter votre session CLI Proton existante depuis votre store <code>pass</code> vers <code>data/auth-session.json</code> (<code>scripts/export-session.sh</code> le fait). La sauvegarde est tout aussi ennuyeuse : <code>scripts/backup.sh</code> copie l&rsquo;index SQLite ; les vignettes peuvent toujours être régénérées depuis Proton.</p>
+
+<h2 class="relative group">Confidentialité
+    <div id="confidentialité" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#confidentialit%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;histoire de confidentialité est tout l&rsquo;intérêt, donc soyons explicites :</p>
+<ul>
+<li><strong>Pas de télémétrie, pas d&rsquo;API cloud.</strong> Les <strong>conteneurs serveur</strong> ne parlent qu&rsquo;à Proton — et le seul composant qui parle à Proton est le bridge, strictement en lecture seule. Les métriques du SDK de Proton lui-même sont désactivées (<code>enableMetrics: false</code>) par-dessus le marché. L&rsquo;onglet Lieux est la seule exception : l&rsquo;ouvrir fait que votre navigateur récupère Leaflet depuis un CDN (jsDelivr) et les tuiles cartographiques depuis <strong>OpenStreetMap</strong>, comme toute carte web intégrée — aucune donnée photo n&rsquo;est envoyée.</li>
+<li><strong>Rien n&rsquo;est jamais réécrit.</strong> Pas d&rsquo;uploads, pas d&rsquo;écritures, pas de suppressions. Proton voit quelques lectures par photo, une fois.</li>
+<li><strong>Tout le ML tourne en local.</strong> CPU, ONNX + InsightFace, modèles intégrés dans l&rsquo;image.</li>
+<li><strong>Les seuls fichiers conservés</strong> sont les petites vignettes et l&rsquo;index SQLite dans <code>DATA_DIR</code>. Les originaux restent chiffrés sur Proton.</li>
+</ul>
+<p>Vous obtenez la barre de recherche de Google Photos — « trouve maman », « plage en Corse », « toutes les photos de ce chien » — avec la garantie que rien de tout cela ne quitte jamais votre maison.</p>
+
+<h2 class="relative group">Leçons apprises
+    <div id="leçons-apprises" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le%c3%a7ons-apprises" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li><strong>Le chiffrement de bout en bout a un prix, et c&rsquo;est la recherche.</strong> Proton ne peut pas indexer vos photos parce que Proton ne peut pas les voir. Tout service photo chiffré poussera cette fonctionnalité vers votre matériel. Prévoyez-le.</li>
+<li><strong>Le SDK de Proton n&rsquo;est pas une dépendance clé en main.</strong> Le paquet npm publié ne peut pas s&rsquo;authentifier seul. Construire le bridge dans le monorepo du SDK de Proton lui-même — en réutilisant l&rsquo;authentification et la crypto de leur CLI — était plus pérenne que de réimplémenter leur chiffrement.</li>
+<li><strong>Streamer en NDJSON avec lignes de commentaire keep-alive</strong> est la façon la plus simple de servir une longue pagination HTTP sur un serveur qui a un timeout d&rsquo;inactivité. Cinq lignes de code, et ça marche.</li>
+<li><strong>Méfiez-vous du <code>Content-Length</code> sur des flux déchiffrés.</strong> Quand la taille annoncée peut diverger de la taille réellement déchiffrée, le chunked transfer encoding vous évite des bugs de type « flux tronqué ».</li>
+<li><strong>ONNX bat PyTorch pour l&rsquo;inférence CPU auto-hébergée.</strong> Mêmes pondérations, une fraction de l&rsquo;empreinte, aucun téléchargement au runtime. Si votre modèle s&rsquo;exporte en ONNX, c&rsquo;est souvent le bon choix pour une charge Docker.</li>
+<li><strong>N&rsquo;ajoutez pas de base de données vectorielle avant d&rsquo;en avoir besoin.</strong> La similarité cosinus par force brute en numpy sur des vecteurs à 512 dimensions est assez rapide à l&rsquo;échelle d&rsquo;une bibliothèque, et c&rsquo;est un service de moins à opérer.</li>
+<li><strong>Les machines à états battent les scripts.</strong> Persister le statut des photos dans SQLite rend tout le pipeline reprenable, redémarrable et observable gratuitement.</li>
+<li><strong>Les métadonnées sont le véritable actif de la migration.</strong> Votre export Takeout n&rsquo;est pas que des photos — c&rsquo;est le seul endroit où vivent vos données GPS. Gardez-le.</li>
+</ol>
+<p>Le code est sur <a href="https://github.com/mmornati/proton-faces"  target="_blank" rel="noreferrer">github.com/mmornati/proton-faces</a>, sous licence MIT. Si vous avez fait la <a href="https://blog.mornati.net/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/" >migration</a> et que la barre de recherche vous manque, ce projet comble le fossé. Vos photos restent chiffrées, votre recherche reste locale, et « où est cette photo du chien » a de nouveau une réponse.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/proton-faces-search-proton-photos/cover.jpg"/></item><item><title>Comment j'ai construit gphoto2proton pour migrer 354 Go de Google Photos vers Proton</title><link>https://blog.mornati.net/fr/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/</link><pubDate>Sat, 01 Aug 2026 18:04:49 +0000</pubDate><guid>https://blog.mornati.net/fr/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/</guid><description/><content:encoded><![CDATA[<p>Si vous lisez ceci, vous êtes probablement dans le même bateau que moi : un abonné Proton heureux qui veut quitter Google Photos, mais qui ne trouve pas de chemin de migration simple, surtout si vous n&rsquo;êtes pas sur Windows.</p>
+<p>Les applications de bureau Proton officielles gèrent le téléchargement de photos en natif sur Windows, mais sur macOS et Linux, vous êtes laissé avec le CLI <code>proton-drive</code> et une documentation qui ne vous dit pas la moitié de ce que vous devez savoir. Après avoir passé des jours à descendre dans des terriers de lapin, j&rsquo;ai construit <a href="https://github.com/mmornati/gphoto2proton"  target="_blank" rel="noreferrer">gphoto2proton</a> (avec l&rsquo;aide de Claude), et j&rsquo;ai appris de dures leçons sur l&rsquo;architecture de Proton en cours de route.</p>
+
+<h2 class="relative group">Le point douloureux
+    <div id="le-point-douloureux" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-point-douloureux" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Google Takeout vous donne vos photos sous forme d&rsquo;archives <code>.tgz</code> de plusieurs gigaoctets. Chaque archive contient vos fichiers médias ainsi que des fichiers sidecar JSON avec les métadonnées (date de capture, localisation GPS, description) et des fichiers <code>album.json</code> décrivant votre structure d&rsquo;albums.</p>
+<p>Si vous êtes sur Windows, l&rsquo;application de bureau Proton Drive fonctionne simplement : elle télécharge vers Drive et Photos. Mais sur les autres plateformes, vous manquez de fonctionnalités. La création d&rsquo;albums, en particulier, n&rsquo;a pas d&rsquo;API ou d&rsquo;outils officiels. Le CLI <code>proton-drive</code> (v0.7.0, publié le 31 juillet 2026) a les sous-commandes <code>photo upload</code> et <code>album create</code> dans son code source, mais ni le README du CLI ni la page de support officielle de Proton ne les mentionnent. Ils apparaissent dans <code>proton-drive --help</code>, mais vous devriez savoir qu&rsquo;il faut regarder.</p>
+
+<h2 class="relative group">Le problème d&rsquo;architecture : Drive ≠ Photos
+    <div id="le-problème-darchitecture--drive--photos" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-probl%c3%a8me-darchitecture--drive--photos" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici la première chose que personne ne vous dit : <strong>Proton Drive et Proton Photos ne sont pas la même chose</strong>.</p>
+<p>Ils partagent un backend (vos fichiers finissent dans le même stockage chiffré, bien que selon ce que je peux voir à travers l&rsquo;API Drive, même le stockage chiffré est différent entre les deux services), mais ils sont accédés via des API complètement différentes :</p>
+<ul>
+<li>
+<p><strong>Proton Drive</strong> utilise l&rsquo;API Drive standard : les fichiers vont dans « Mes fichiers », gérables via le SDK, les commandes <code>filesystem</code> du CLI, ou les ponts tiers comme rclone.</p>
+</li>
+<li>
+<p><strong>Proton Photos</strong> a une API séparée à <code>photos-api.proton.me</code> (non documentée) : la timeline des photos et les albums vivent dans un volume protégé que les appels API Drive réguliers ne peuvent pas toucher.</p>
+</li>
+</ul>
+<p>Cette distinction compte parce que télécharger une photo dans votre dossier Drive ne la fait <strong>pas</strong> apparaître dans votre timeline Photos. Deux opérations complètement différentes.</p>
+
+<h2 class="relative group">Approche 1 : Le binaire Go - Multiplateforme mais compromis
+    <div id="approche-1--le-binaire-go---multiplateforme-mais-compromis" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#approche-1--le-binaire-go---multiplateforme-mais-compromis" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Ma première tentative était un binaire CLI Go qui pouvait fonctionner sur macOS, Linux et Windows. Il utilisait la bibliothèque <a href="https://github.com/rclone/Proton-API-Bridge"  target="_blank" rel="noreferrer">rclone/Proton-API-Bridge</a> : un SDK tiers qui enveloppe l&rsquo;API Drive de Proton avec le chiffrement et l&rsquo;authentification nécessaires.</p>
+<p>L&rsquo;approche était élégante sur le papier :</p>
+<ol>
+<li>
+<p><strong>Lecteur en streaming</strong> : lit les archives <code>.tgz</code> directement sans extraire sur le disque (économisant 80 Go+ d&rsquo;espace temporaire par archive)</p>
+</li>
+<li>
+<p><strong>Restauration EXIF</strong> : fait passer chaque fichier через exiftool pour嵌入er le <code>photoTakenTime.timestamp</code> original du sidecar JSON de Google</p>
+</li>
+<li>
+<p><strong>Upload vers Drive</strong> : via le SDK Proton-API-Bridge, les fichiers atterrissent dans un dossier <code>gphoto2proton</code> sous Mes fichiers</p>
+</li>
+<li>
+<p><strong>Création d&rsquo;albums</strong> : via des appels HTTP directs vers le point de terminaison non documenté <code>photos-api.proton.me/photos/v1/albums</code></p>
+</li>
+</ol>
+<p>Le binaire Go fonctionne bien et est toujours la meilleure option si vous avez besoin de support multiplateforme. Mais il a une limitation fondamentale : les photos finissent dans votre dossier Drive, pas dans la timeline Photos. Vous pouvez les voir dans l&rsquo;application web Photos (Proton analyse Drive pour les photos), mais elles ne reçoivent pas le traitement complet de la timeline, les dates correctes, l&rsquo;association d&rsquo;albums, etc.</p>
+<p>La création d&rsquo;albums via l&rsquo;API Photos non documentée est aussi fragile. Elle est reverse-engineered depuis le trafic web, il n&rsquo;y a pas de contrat ou de changelog, et elle pourrait casser à n&rsquo;importe quelle mise à jour de Proton.</p>
+
+<h2 class="relative group">Approche 2 : Le script Bash - Faire ça correctement
+    <div id="approche-2--le-script-bash---faire-ça-correctement" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#approche-2--le-script-bash---faire-%c3%a7a-correctement" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Après avoir lutté avec l&rsquo;approche Go, j&rsquo;ai découvert que le CLI officiel <code>proton-drive</code> (de <a href="https://github.com/ProtonDriveApps/sdk"  target="_blank" rel="noreferrer">ProtonDriveApps/sdk</a>) a des sous-commandes <code>photo</code> et <code>album</code> non documentées qui parlent directement à l&rsquo;API Photos à travers le propre code de Proton.</p>
+<p>Cela a mené à une deuxième approche complètement différente : un script bash qui enveloppe le CLI et gère le pipeline complet :</p>
+<ol>
+<li>
+<p><strong>Extraire</strong> : <code>tar xzf</code> une archive à la fois</p>
+</li>
+<li>
+<p><strong>Appliquer les dates de capture</strong> : pour les vidéos, le CLI retombe sur le mtime du système de fichiers, donc le script lit <code>photoTakenTime.timestamp</code> du sidecar JSON et le définit via <code>touch -t</code></p>
+</li>
+<li>
+<p><strong>Upload</strong> : <code>proton-drive photo upload -c skip</code> télécharge directement vers la timeline Photos (déduplicant par hash de contenu)</p>
+</li>
+<li>
+<p><strong>Vérifier</strong> : ré-exécuter l&rsquo;upload (devrait transférer 0) + vérifier que chaque SHA1 est dans la timeline</p>
+</li>
+<li>
+<p><strong>Albums</strong> : <code>proton-drive album create</code> + <code>album add-photo</code> recrée les albums avec les photos en lots de 200</p>
+</li>
+<li>
+<p><strong>Valider</strong> : confirmer que chaque photo attendue existe dans chaque album sur le serveur</p>
+</li>
+<li>
+<p><strong>Nettoyer</strong> : supprimer les fichiers extraits, marquer l&rsquo;archive comme faite</p>
+</li>
+</ol>
+<p>Cette approche met les photos exactement où elles devraient être : dans la timeline Photos avec des albums fonctionnels. Les inconvénients :</p>
+<ul>
+<li>
+<p><strong>Linux uniquement</strong> - le script utilise <code>flock</code>, <code>stat</code> GNU, et suppose <code>pass</code> pour les identifiants</p>
+</li>
+<li>
+<p><strong>Disque intensif</strong> - extrait chaque archive de 50 Go en ~80 Go sur le disque avant de télécharger</p>
+</li>
+<li>
+<p><strong>Plus lent</strong> - pas de streaming ; cycle extraire-attendre-télécharger-attendre-nettoyer par archive</p>
+</li>
+</ul>
+
+<h2 class="relative group">Pourquoi deux approches ?
+    <div id="pourquoi-deux-approches-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#pourquoi-deux-approches-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Parce que l&rsquo;architecture de Proton m&rsquo;y a forcé. Le binaire Go est le bon outil si :</p>
+<ul>
+<li>
+<p>Vous êtes sur macOS ou Windows</p>
+</li>
+<li>
+<p>Vous voulez le streaming (pas d&rsquo;extraction disque)</p>
+</li>
+<li>
+<p>Vous êtes OK avec les photos dans Drive (pas la timeline Photos)</p>
+</li>
+</ul>
+<p>Le script bash gagne si :</p>
+<ul>
+<li>
+<p>Vous êtes sur Linux (ou pouvez spin up une box Linux)</p>
+</li>
+<li>
+<p>Vous voulez les photos dans la timeline Photos avec des albums fonctionnels</p>
+</li>
+<li>
+<p>Vous avez assez d&rsquo;espace disque pour l&rsquo;extraction temporaire</p>
+</li>
+</ul>
+<p>J&rsquo;utilise les deux : le binaire Go pour une option multiplateforme rapide, le script bash pour l&rsquo;import « correct » vers Photos.</p>
+
+<h2 class="relative group">L&rsquo;outil
+    <div id="loutil" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#loutil" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le projet est <a href="https://github.com/mmornati/gphoto2proton"  target="_blank" rel="noreferrer">gphoto2proton</a>, open-source (MIT). Il inclut :</p>
+<ul>
+<li>
+<p>Un binaire CLI Go avec lecture d&rsquo;archives en streaming, restauration EXIF, sécurité de reprise basée sur SQLite, et 126 tests qui passent</p>
+</li>
+<li>
+<p>Un script bash pour l&rsquo;import complet de la timeline Photos via le CLI <code>proton-drive</code></p>
+</li>
+<li>
+<p>Documentation complète sur <a href="https://mmornati.github.io/gphoto2proton/"  target="_blank" rel="noreferrer">gphoto2proton.mornati.net</a></p>
+</li>
+<li>
+<p>Formule Homebrew pour une installation facile sur macOS/Linux (<code>brew install gphoto2proton</code>)</p>
+</li>
+</ul>
+<p>La migration n&rsquo;est pas triviale — ~354 Go à travers 9 archives — mais le résultat en vaut la peine : toutes les photos dans Proton Photos avec les albums intacts, les dates correctes, et plus besoin de compte Google.</p>
+
+<h2 class="relative group">Exemple d&rsquo;exécution du script
+    <div id="exemple-dexécution-du-script" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#exemple-dex%c3%a9cution-du-script" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Si vous suivez la documentation, vous serez prêt à aller en quelques minutes. Je mets ici la sortie du script bash pour vous laisser voir ce qu&rsquo;il vous permet. Je pense que cela m&rsquo;épargne des jours (semaines ?) d&rsquo;opérations manuelles.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nv">TAKEOUT_DIR</span><span class="o">=</span>/media/12tb/photos ~/gphoto2proton/gphoto2proton-import.sh
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:09<span class="o">]</span> gphoto2proton-import: <span class="nv">takeout</span><span class="o">=</span>/media/12tb/photos <span class="nv">work</span><span class="o">=</span>/home/mmornati/gphoto2proton/work <span class="nv">logs</span><span class="o">=</span>/home/mmornati/gphoto2proton/logs <span class="nv">state</span><span class="o">=</span>/home/mmornati/gphoto2proton/state
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:09<span class="o">]</span> <span class="nv">CLI</span><span class="o">=</span>proton-drive <span class="nv">credentials_store</span><span class="o">=</span>pass
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> authentication OK <span class="o">(</span>store: pass<span class="o">)</span>
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> disk space OK: <span class="nv">avail</span><span class="o">=</span>309352MB, need~<span class="o">=</span>104448MB
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> skipping takeout-20260729T191209Z-001.tgz <span class="o">(</span>already <span class="k">done</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span>
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> <span class="o">====</span> takeout-20260729T191210Z-1-001.tgz <span class="o">(</span>1/8<span class="o">)</span> <span class="o">====</span>
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> extraction exists, resuming ...
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> stripping macOS metadata junk <span class="o">(</span>._*, .DS_Store<span class="o">)</span> ...
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> applying original capture dates from sidecar JSON ...
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:35<span class="o">]</span> applied capture dates from sidecar JSON to <span class="m">16562</span> files
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:35<span class="o">]</span> building manifest <span class="o">(</span>sha1sum of all media files<span class="o">)</span> ...
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:39<span class="o">]</span>   sha1sum progress: <span class="m">500</span> files hashed
+</span></span><span class="line"><span class="cl">total <span class="m">26956</span>
+</span></span><span class="line"><span class="cl">drwxr-xr-x  <span class="m">6</span> mmornati mmornati     <span class="m">4096</span> août   <span class="m">1</span> 09:26 ./
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:39<span class="o">]</span>   sha1sum progress: <span class="m">500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:44<span class="o">]</span>   sha1sum progress: <span class="m">1000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:49<span class="o">]</span>   sha1sum progress: <span class="m">1500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:54<span class="o">]</span>   sha1sum progress: <span class="m">2000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:57<span class="o">]</span>   sha1sum progress: <span class="m">2500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:02<span class="o">]</span>   sha1sum progress: <span class="m">3000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:08<span class="o">]</span>   sha1sum progress: <span class="m">3500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:13<span class="o">]</span>   sha1sum progress: <span class="m">4000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:18<span class="o">]</span>   sha1sum progress: <span class="m">4500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:32<span class="o">]</span>   sha1sum progress: <span class="m">5000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:36<span class="o">]</span>   sha1sum progress: <span class="m">5500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:41<span class="o">]</span>   sha1sum progress: <span class="m">6000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:46<span class="o">]</span>   sha1sum progress: <span class="m">6500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:52<span class="o">]</span>   sha1sum progress: <span class="m">7000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:57<span class="o">]</span>   sha1sum progress: <span class="m">7500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:02<span class="o">]</span>   sha1sum progress: <span class="m">8000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:07<span class="o">]</span>   sha1sum progress: <span class="m">8500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:17<span class="o">]</span>   sha1sum progress: <span class="m">9000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:22<span class="o">]</span>   sha1sum progress: <span class="m">9500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:28<span class="o">]</span>   sha1sum progress: <span class="m">10000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:32<span class="o">]</span>   sha1sum progress: <span class="m">10500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:39<span class="o">]</span>   sha1sum progress: <span class="m">11000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:44<span class="o">]</span>   sha1sum progress: <span class="m">11500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:50<span class="o">]</span>   sha1sum progress: <span class="m">12000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:57<span class="o">]</span>   sha1sum progress: <span class="m">12500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:03<span class="o">]</span>   sha1sum progress: <span class="m">13000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:08<span class="o">]</span>   sha1sum progress: <span class="m">13500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:13<span class="o">]</span>   sha1sum progress: <span class="m">14000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:18<span class="o">]</span>   sha1sum progress: <span class="m">14500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:23<span class="o">]</span>   sha1sum progress: <span class="m">15000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:29<span class="o">]</span>   sha1sum progress: <span class="m">15500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:34<span class="o">]</span>   sha1sum progress: <span class="m">16000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:40<span class="o">]</span>   sha1sum progress: <span class="m">16500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:45<span class="o">]</span>   sha1sum progress: <span class="m">17000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:47<span class="o">]</span>   sha1sum complete: <span class="m">17236</span> files
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:47<span class="o">]</span> expected media: <span class="m">17236</span> files <span class="o">(</span><span class="m">17197</span> unique<span class="o">)</span>
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:47<span class="o">]</span> uploading <span class="o">(</span>conflict strategy: skip<span class="o">)</span> ...</span></span></code></pre></div></div>
+
+<h2 class="relative group">Leçons apprises
+    <div id="leçons-apprises" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le%c3%a7ons-apprises" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li>
+<p><strong>La surface API de Proton est fragmentée</strong> : Drive et Photos sont des systèmes différents avec des API différentes. Ne supposez pas que télécharger vers l&rsquo;un vous donne l&rsquo;autre.</p>
+</li>
+<li>
+<p><strong>Le CLI a des fonctionnalités non documentées</strong> : le README du CLI <code>proton-drive</code> et la page de support officielle de Proton ne documentent que les commandes <code>filesystem</code>, mais <code>proton-drive --help</code> révèle le support complet de <code>photo upload</code>, <code>photo timeline</code>, <code>album create</code>, et <code>album add-photo</code>. Ils ne sont simplement pas encore documentés dans les docs écrites.</p>
+</li>
+<li>
+<p><strong>Windows a la meilleure histoire de migration</strong> : l&rsquo;application Windows officielle de Proton gère tout, de la sauvegarde à la création d&rsquo;albums. Sur les autres plateformes, vous avez besoin d&rsquo;outils personnalisés.</p>
+</li>
+<li>
+<p><strong>Les API non documentées sont un piège</strong> : ma première approche s&rsquo;appuyait sur le reverse-engineering de <code>photos-api.proton.me</code>, qui fonctionne aujourd&rsquo;hui mais n&rsquo;a aucune garantie de stabilité. L&rsquo;approche CLI est plus future-proof puisque c&rsquo;est le propre code de Proton.</p>
+</li>
+</ol>
+<p>Le code est sur <a href="https://github.com/mmornati/gphoto2proton"  target="_blank" rel="noreferrer">github.com/mmornati/gphoto2proton</a>. Si vous êtes assis sur une export Google Takeout en vous demandant comment l&rsquo;importer dans Proton, j&rsquo;espère que cela vous fera gagner du temps.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/cover.jpg"/></item><item><title>De la fuite de données à la campagne de phishing</title><link>https://blog.mornati.net/fr/from-data-leak-to-phishing-campaign/</link><pubDate>Sun, 26 Jul 2026 21:12:10 +0000</pubDate><guid>https://blog.mornati.net/fr/from-data-leak-to-phishing-campaign/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Introduction
+    <div id="introduction" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#introduction" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Ces dernières années, deux organisations françaises ont subi des violations de données significatives : Cultura (septembre 2024) et la Fédération Française de Tennis (janvier 2026). Des mois plus tard, les données fuite sont activement utilisées dans des campagnes de phishing ciblées.</p>
+<p>Cet article retrace la chaîne complète — de la violation initiale jusqu&rsquo;à l&rsquo;email de phishing arrivant dans une boîte de réception — en utilisant de véritables en-têtes d&rsquo;email comme preuve. Mais plus important encore, c&rsquo;est un <strong>exercice de formation</strong> : il montre comment une pratique simple — une adresse email par site web — vous transforme de victime passive en quelqu&rsquo;un qui peut instantanément identifier la source d&rsquo;une fuite, contenir les dégâts en un clic, et passer à autre chose.</p>
+<p>Voyons comment.</p>
+<hr>
+
+<h2 class="relative group">Les deux violations
+    <div id="les-deux-violations" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-deux-violations" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Cultura (septembre 2024)
+    <div id="cultura-septembre-2024" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cultura-septembre-2024" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Détail</th>
+					<th>Info</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Date</strong></td>
+					<td>Septembre 2024</td>
+			</tr>
+			<tr>
+					<td><strong>Vecteur d&rsquo;attaque</strong></td>
+					<td>Fournisseur de services IT externe compromis (Octave)</td>
+			</tr>
+			<tr>
+					<td><strong>Enregistrements exposés</strong></td>
+					<td>~1,5M d&rsquo;adresses email uniques</td>
+			</tr>
+			<tr>
+					<td><strong>Types de données</strong></td>
+					<td>Noms, adresses email, numéros de téléphone, adresses physiques, historique de commandes</td>
+			</tr>
+			<tr>
+					<td><strong>Ajouté à HIBP</strong></td>
+					<td>25 septembre 2025</td>
+			</tr>
+			<tr>
+					<td><strong>Source</strong></td>
+					<td><a href="https://haveibeenpwned.com/Breach/Cultura"  target="_blank" rel="noreferrer">Have I Been Pwned</a>, <a href="https://therecord.media/france-retailers-hacked-confirm-cyberattack"  target="_blank" rel="noreferrer">The Record</a></td>
+			</tr>
+	</tbody>
+</table>
+<p>Cultura est un grand détaillant français de produits culturels (livres, musique, jeux, instruments). La violation a été attribuée à une attaque sur Octave, leur fournisseur de services IT. Les données ont ensuite été publiées sur BreachForums par un utilisateur nommé <code>TanaDeMerde</code>, exposant plus de 2,1 millions de lignes de données clients.</p>
+
+<h3 class="relative group">FFT — Fédération Française de Tennis (janvier 2026)
+    <div id="fft--fédération-française-de-tennis-janvier-2026" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#fft--f%c3%a9d%c3%a9ration-fran%c3%a7aise-de-tennis-janvier-2026" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Détail</th>
+					<th>Info</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Date</strong></td>
+					<td>12 janvier 2026</td>
+			</tr>
+			<tr>
+					<td><strong>Vecteur d&rsquo;attaque</strong></td>
+					<td>Cyberattaque sur une plateforme utilisée par les clubs affiliés</td>
+			</tr>
+			<tr>
+					<td><strong>Enregistrements exposés</strong></td>
+					<td>~1,2 million de licenciés</td>
+			</tr>
+			<tr>
+					<td><strong>Types de données</strong></td>
+					<td>Noms, adresses email, numéros de téléphone, adresses postales, numéros de licence</td>
+			</tr>
+			<tr>
+					<td><strong>Communiqué officiel</strong></td>
+					<td><a href="https://www.fft.fr/actualites/communique-cyber-malveillance-fft-2026"  target="_blank" rel="noreferrer">communiqué FFT</a></td>
+			</tr>
+			<tr>
+					<td><strong>Couverture</strong></td>
+					<td><a href="https://www.lefigaro.fr/sports/tennis/tennis-la-fft-touchee-par-un-acte-de-cybermalveillance-20260112"  target="_blank" rel="noreferrer">Le Figaro</a>, <a href="https://www.01net.com/actualites/la-federation-francaise-de-tennis-fft-victime-dun-cyberattaque-les-donnees-de-milliers-de-licencies-sont-dans-la-nature.html"  target="_blank" rel="noreferrer">01net</a>, <a href="https://www.sudouest.fr/economie/cybersecurite/la-federation-francaise-de-tennis-victime-d-une-cyberattaque-certaines-donnees-des-licencies-ont-fuite-27392032.php"  target="_blank" rel="noreferrer">Sud-Ouest</a></td>
+			</tr>
+	</tbody>
+</table>
+<p>La FFT est la deuxième plus grande fédération sportive de France. Les attaquants ont obtenu l&rsquo;accès à une plateforme de gestion des clubs, exfiltrant les données personnelles de plus d&rsquo;un million de licenciés.</p>
+<hr>
+
+<h2 class="relative group">La chaîne d&rsquo;attaque
+    <div id="la-chaîne-dattaque" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-cha%c3%aene-dattaque" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Violations de données (Cultura / FFT)
+</span></span><span class="line"><span class="cl">       ↓
+</span></span><span class="line"><span class="cl">Listes email vendues ou publiées sur le dark web
+</span></span><span class="line"><span class="cl">       ↓
+</span></span><span class="line"><span class="cl">L&#39;opérateur de phishing acquiert les données, y compris les alias
+</span></span><span class="line"><span class="cl">       ↓
+</span></span><span class="line"><span class="cl">L&#39;opérateur utilise des comptes SendGrid compromis pour envoyer des emails via API
+</span></span><span class="line"><span class="cl">       ↓
+</span></span><span class="line"><span class="cl">SendGrid traite les emails via l&#39;infrastructure geopod-ismtpd
+</span></span><span class="line"><span class="cl">       ↓
+</span></span><span class="line"><span class="cl">SimpleLogin reçoit l&#39;email et le transmet à la vraie boîte aux lettres
+</span></span><span class="line"><span class="cl">       ↓
+</span></span><span class="line"><span class="cl">L&#39;email de phishing arrive dans la boîte de réception de l&#39;utilisateur (ou spam)</span></span></code></pre></div></div>
+<p>Les deux campagnes de phishing observées suivent le même schéma :</p>
+<ul>
+<li>
+<p><strong>Identité de l&rsquo;expéditeur usurpée :</strong> Faux services d&rsquo;assurance maladie / rappels de paiement</p>
+</li>
+<li>
+<p><strong>Lignes d&rsquo;objet en français :</strong> Ciblant spécifiquement les utilisateurs français</p>
+</li>
+<li>
+<p><strong>Infrastructure SendGrid :</strong> Les emails passent SPF, DKIM et DMARC parce qu&rsquo;ils originate de serveurs SendGrid légitimes</p>
+</li>
+<li>
+<p><strong>Envoyé via API SendGrid :</strong> Les en-têtes <code>X-SG-*</code> et le nom d&rsquo;hôte <code>geopod-ismtpd</code> confirment la soumission par API, pas SMTP</p>
+</li>
+</ul>
+<hr>
+
+<h2 class="relative group">L&rsquo;alias comme capteur : Une adresse par site web change tout
+    <div id="lalias-comme-capteur--une-adresse-par-site-web-change-tout" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lalias-comme-capteur--une-adresse-par-site-web-change-tout" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Avant de plonger dans les en-têtes, établissons le concept central qui a rendu cette analyse possible.</p>
+
+<h3 class="relative group">Le principe
+    <div id="le-principe" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-principe" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Au lieu de donner à chaque site web votre véritable adresse email, vous donnez à chacun un <strong>alias unique</strong> :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">cultura@votredomaine.simplelogin.com    →  pour Cultura
+</span></span><span class="line"><span class="cl">fft@votredomaine.simplelogin.com        →  pour la FFT
+</span></span><span class="line"><span class="cl">newsletter@votredomaine.simplelogin.com →  pour les newsletters
+</span></span><span class="line"><span class="cl">banque@votredomaine.simplelogin.com     →  pour votre banque</span></span></code></pre></div></div>
+<p>Chaque alias transmet à la même vraie boîte aux lettres. Pour le monde extérieur, chaque alias ressemble à une adresse email différente. Pour vous, ils arrivent tous dans une seule boîte de réception.</p>
+
+<h3 class="relative group">Pourquoi c&rsquo;est un superpouvoir
+    <div id="pourquoi-cest-un-superpouvoir" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#pourquoi-cest-un-superpouvoir" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le moment où du spam ou un email de phishing arrive sur l&rsquo;un de ces alias, vous savez <strong>exactement</strong> ce qui s&rsquo;est passé :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Vous recevez du spam sur →</th>
+					<th>Vous savez immédiatement →</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>cultura@votredomaine.simplelogin.com</code></td>
+					<td>Les données de Cultura ont été fuiteées ou vendues</td>
+			</tr>
+			<tr>
+					<td><code>fft@votredomaine.simplelogin.com</code></td>
+					<td>Les données de la FFT ont été fuiteées ou vendues</td>
+			</tr>
+			<tr>
+					<td><code>banque@votredomaine.simplelogin.com</code></td>
+					<td>Votre banque a un problème (ou leur partenaire a vendu des données)</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Pas de devinette. Pas de « est-ce que j&rsquo;ai utilisé mon Gmail ou Outlook ici ? » Pas de recherche dans le gestionnaire de mots de passe pour vérifier quelle adresse email vous avez utilisée sur quel site.</strong></p>
+
+<h3 class="relative group">Le cycle de vie de l&rsquo;élimination
+    <div id="le-cycle-de-vie-de-lélimination" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-cycle-de-vie-de-l%c3%a9limination" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Quand un alias est compromis, la solution est triviale :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">1. SUPPRIMEZ l&#39;alias compromis dans SimpleLogin (ou désactivez-le)
+</span></span><span class="line"><span class="cl">2. CRÉEZ un nouvel alias pour ce service (par ex. cultura2@...)
+</span></span><span class="line"><span class="cl">3. METTEZ À JOUR le compte avec le nouvel alias
+</span></span><span class="line"><span class="cl">4. TERMINÉ — tout email futur vers l&#39;ancien alias est silencieusement abandonné</span></span></code></pre></div></div>
+<p>C&rsquo;est tout. Vous ne changez pas votre vraie adresse email. Vous ne mettez pas à jour 50 autres comptes. Vous ne vous inquiétez pas de l&rsquo;ancien alias utilisé pour les réinitialisations de mot de passe ou l&rsquo;usurpation d&rsquo;identité.</p>
+<p>Une fois supprimé, SimpleLogin <strong>ne transmet pas</strong> les emails envoyés à cet alias. Ils sont discarded au niveau du serveur. Le phisher peut continuer à envoyer — les emails disparaissent dans un trou noir.</p>
+
+<h3 class="relative group">Sans alias
+    <div id="sans-alias" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#sans-alias" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Si vous avez utilisé votre vraie email partout et qu&rsquo;un service la fuite :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">1. Votre email est maintenant entre les mains de spammeurs, phishers et courtiers en données
+</span></span><span class="line"><span class="cl">2. Vous ne pouvez pas « défuir » votre email
+</span></span><span class="line"><span class="cl">3. Chaque email de phishing qui arrive semble légitime (c&#39;est votre vraie adresse)
+</span></span><span class="line"><span class="cl">4. Vous ne pouvez pas dire quel service l&#39;a fuiteée
+</span></span><span class="line"><span class="cl">5. Votre seule option est d&#39;abandonner l&#39;adresse et de notifier tout le monde que vous connaissez</span></span></code></pre></div></div>
+<p>C&rsquo;est l&rsquo;ancien monde. Les alias sont le nouveau monde.</p>
+<p>Maintenant, voyons comment tout cela s&rsquo;est joué en pratique avec les fuites Cultura et FFT.</p>
+<hr>
+
+<h2 class="relative group">Analyse des en-têtes d&rsquo;email
+    <div id="analyse-des-en-têtes-demail" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#analyse-des-en-t%c3%aates-demail" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Ci-dessous se trouve un véritable en-tête d&rsquo;email capturé depuis l&rsquo;un de ces emails de phishing. Les détails personnels ont été remplacés par des données d&rsquo;exemple.</p>
+
+<h3 class="relative group">En-têtes bruts (anonymisés)
+    <div id="en-têtes-bruts-anonymisés" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#en-t%c3%aates-bruts-anonymis%c3%a9s" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Return-Path: &lt;sl.lmycyibrgq2tqmrwgyztonrmeazdgnrxgy2tsxi.XXXX@simplelogin.co&gt;
+</span></span><span class="line"><span class="cl">X-Original-To: user@protonmail.com
+</span></span><span class="line"><span class="cl">Delivered-To: user@protonmail.com
+</span></span><span class="line"><span class="cl">Received: from mail-200161.simplelogin.co (mail-200161.simplelogin.co [176.119.200.161])
+</span></span><span class="line"><span class="cl"> (using TLSv1.3 with cipher TLS_AES_256_GCM_SHA384 (256/256 bits)
+</span></span><span class="line"><span class="cl">  key-exchange X25519 server-signature RSA-PSS (4096 bits) server-digest SHA512)
+</span></span><span class="line"><span class="cl"> by mailin.protonmail.ch (Postfix) with ESMTPS id XXXXX
+</span></span><span class="line"><span class="cl"> for &lt;user@protonmail.com&gt;; Fri, 03 Jul 2026 04:59:35 +0000 (UTC)
+</span></span><span class="line"><span class="cl">Authentication-Results: mail.protonmail.ch; dmarc=pass (p=quarantine dis=none)
+</span></span><span class="line"><span class="cl"> header.from=simplelogin.co
+</span></span><span class="line"><span class="cl">Authentication-Results: mail.protonmail.ch; spf=pass smtp.mailfrom=simplelogin.co
+</span></span><span class="line"><span class="cl">Authentication-Results: mail.protonmail.ch; dkim=pass (1024-bit key)
+</span></span><span class="line"><span class="cl"> header.d=simplelogin.co header.i=@simplelogin.co
+</span></span><span class="line"><span class="cl">Arc-Seal: i=1; a=rsa-sha256; d=simplelogin.co; s=arc-20230626; ...
+</span></span><span class="line"><span class="cl">Arc-Message-Signature: i=1; a=rsa-sha256; d=simplelogin.co; s=arc-20230626; ...
+</span></span><span class="line"><span class="cl">Dkim-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=simplelogin.co; s=dkim; ...
+</span></span><span class="line"><span class="cl">Date: Fri, 03 Jul 2026 04:59:32 +0000
+</span></span><span class="line"><span class="cl">Message-Id: &lt;XXXXXXXXXX@geopod-ismtpd-15&gt;
+</span></span><span class="line"><span class="cl">Subject: Rappel de votre versement
+</span></span><span class="line"><span class="cl">X-Simplelogin-Type: Forward
+</span></span><span class="line"><span class="cl">X-Simplelogin-Emaillog-Id: XXXXXXXXXX
+</span></span><span class="line"><span class="cl">X-Simplelogin-Envelope-To: shopping@user.simplelogin.com
+</span></span><span class="line"><span class="cl">From: &#34;Spoofed Company - noreply at fake-domain.com&#34;
+</span></span><span class="line"><span class="cl"> &lt;noreply_at_fake-domain_com_random@simplelogin.co&gt;
+</span></span><span class="line"><span class="cl">To: shopping@user.simplelogin.com
+</span></span><span class="line"><span class="cl">List-Unsubscribe: &lt;mailto:unsubscribe@simplelogin.co?subject=un.XXX&gt;</span></span></code></pre></div></div>
+
+<h3 class="relative group">Principales découvertes des en-têtes
+    <div id="principales-découvertes-des-en-têtes" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principales-d%c3%a9couvertes-des-en-t%c3%aates" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+
+<h4 class="relative group">1. La protection d&rsquo;alias de SimpleLogin
+    <div id="1-la-protection-dalias-de-simplelogin" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-la-protection-dalias-de-simplelogin" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<p>L&rsquo;email a été envoyé à <code>shopping@user.simplelogin.com</code> — un alias créé pour Cultura. SimpleLogin l&rsquo;a transmis à la vraie boîte aux lettres <code>user@protonmail.com</code>. L&rsquo;expéditeur original ne voit jamais l&rsquo;adresse réelle.</p>
+<p><strong>Cependant</strong>, parce que l&rsquo;alias a été utilisé sur le site de Cultura et que Cultura a été violé, l&rsquo;alias lui-même s&rsquo;est retrouvé dans les données fuiteées. Le phisher sait maintenant exactement quel alias cibler.</p>
+
+<h4 class="relative group">2. L&rsquo;expéditeur original est encodé, pas caché
+    <div id="2-lexpéditeur-original-est-encodé-pas-caché" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-lexp%c3%a9diteur-original-est-encod%c3%a9-pas-cach%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<p>SimpleLogin réécrit l&rsquo;en-tête <code>From:</code>, mais l&rsquo;expéditeur revendiqué original fuite à travers :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">From: &#34;Spoofed Company - noreply at fake-domain.com&#34;
+</span></span><span class="line"><span class="cl">     &lt;noreply_at_fake-domain_com_random@simplelogin.co&gt;</span></span></code></pre></div></div>
+<p>Le nom d&rsquo;affichage préserve l&rsquo;identité réclamée originale. La partie locale de l&rsquo;email utilise la convention : <code>originaluser_at_originaldomain_random@simplelogin.co</code>. En inversant la substitution <code>_at_</code>, vous pouvez extraire l&rsquo;expéditeur réclamé : <code>noreply@fake-domain.com</code>.</p>
+<p><strong>C&rsquo;est un indicateur de phishing</strong>, pas une vraie trace — le domaine est usurpée.</p>
+
+<h4 class="relative group">3. L&rsquo;infrastructure d&rsquo;envoi : geopod-ismtpd de SendGrid
+    <div id="3-linfrastructure-denvoi--geopod-ismtpd-de-sendgrid" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-linfrastructure-denvoi--geopod-ismtpd-de-sendgrid" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<p>Le domaine du <code>Message-Id</code> est <code>geopod-ismtpd-15</code>. C&rsquo;est un nom d&rsquo;hôte interne SendGrid bien documenté.</p>
+<p>Fortra (octobre 2024) a documenté cet indicateur exact :</p>
+<blockquote><p>« Le champ reçu contient aussi communément &lsquo;geopod-ismtpd,&rsquo; qui a été classé par les rapports d&rsquo;abus SendGrid comme étant associé au phishing, spam et usurpation. »</p>
+</blockquote><p>L&rsquo;en-tête Received brut de SendGrid montrerait <code>by geopod-ismtpd-15 (SG) with ESMTP id</code>, mais SimpleLogin supprime les en-têtes Received SendGrid intermédiaires pendant la transmission. Seul le suffixe du <code>Message-Id</code> reste comme preuve.</p>
+<p>Kaseya/INKY (janvier 2026) a confirmé dans leur analyse d&rsquo;une campagne de phishing SendGrid séparée :</p>
+<blockquote><p>« Un saut lit : &lsquo;Received from &hellip; by geopod-ismtpd-15 (SG) with HTTP id &hellip;&rsquo;, indiquant que les serveurs geopod-ismtpd de SendGrid ont généré le message. La présence de &lsquo;geopod-ismtpd&rsquo; et &lsquo;(unknown)&rsquo; dans les en-têtes Received est un indicateur commun que l&rsquo;email a originates de SendGrid. »</p>
+</blockquote>
+<h4 class="relative group">4. SPF/DKIM/DMARC passent tous — Parce que c&rsquo;est une infrastructure légitime
+    <div id="4-spfdkimdmarc-passent-tous--parce-que-cest-une-infrastructure-légitime" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-spfdkimdmarc-passent-tous--parce-que-cest-une-infrastructure-l%c3%a9gitime" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<p>L&rsquo;email passe les trois vérifications d&rsquo;authentification parce qu&rsquo;il a été envoyé via les serveurs autorisés de SendGrid. Un serveur de réception voit :</p>
+<ul>
+<li>
+<p><code>spf=pass</code> — Les IPs de SendGrid sont autorisées par l&rsquo;enregistrement SPF de simplelogin.co</p>
+</li>
+<li>
+<p><code>dkim=pass</code> — La signature DKIM de SimpleLogin est valide</p>
+</li>
+<li>
+<p><code>dmarc=pass</code> — L&rsquo;alignement est maintenu</p>
+</li>
+</ul>
+<p>Pour le serveur de réception, cela ressemble à un email légitime de SimpleLogin, pas une tentative de phishing. La couche d&rsquo;authentification ne peut pas distinguer entre un email transmis légitime et un email de phishing envoyé via un compte expéditeur compromis en amont.</p>
+<hr>
+
+<h2 class="relative group">Les deux emails de phishing reçus
+    <div id="les-deux-emails-de-phishing-reçus" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-deux-emails-de-phishing-re%c3%a7us" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Email 1 : Alias Cultura ciblé
+    <div id="email-1--alias-cultura-ciblé" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#email-1--alias-cultura-cibl%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Champ</th>
+					<th>Valeur</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Alias utilisé</strong></td>
+					<td><code>shopping@user.simplelogin.com</code></td>
+			</tr>
+			<tr>
+					<td><strong>Expéditeur réclamé</strong></td>
+					<td><code>noreply@idx.inc</code></td>
+			</tr>
+			<tr>
+					<td><strong>Objet</strong></td>
+					<td>Rappel de votre versement</td>
+			</tr>
+			<tr>
+					<td><strong>Thème</strong></td>
+					<td>Faux rappel de paiement / remboursement d&rsquo;assurance maladie</td>
+			</tr>
+			<tr>
+					<td><strong>Message-ID</strong></td>
+					<td><code>geopod-ismtpd-15</code></td>
+			</tr>
+			<tr>
+					<td><strong>Date</strong></td>
+					<td>3 juillet 2026</td>
+			</tr>
+	</tbody>
+</table>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/from-data-leak-to-phishing-campaign/00-d9b912ac-1b65-4b92-b22c-8b247fe267d1.png"
+    ></figure>
+
+<h3 class="relative group">Email 2 : Alias FFT ciblé
+    <div id="email-2--alias-fft-ciblé" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#email-2--alias-fft-cibl%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Champ</th>
+					<th>Valeur</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Alias utilisé</strong></td>
+					<td><code>sports@user.simplelogin.com</code></td>
+			</tr>
+			<tr>
+					<td><strong>Expéditeur réclamé</strong></td>
+					<td><code>noreply@appsys.co.uk</code></td>
+			</tr>
+			<tr>
+					<td><strong>Objet</strong></td>
+					<td>Rappel : Mettez à jour votre dossier assurance</td>
+			</tr>
+			<tr>
+					<td><strong>Thème</strong></td>
+					<td>Fausse mise à jour de document d&rsquo;assurance maladie</td>
+			</tr>
+			<tr>
+					<td><strong>Message-ID</strong></td>
+					<td><code>geopod-ismtpd-1</code></td>
+			</tr>
+			<tr>
+					<td><strong>Date</strong></td>
+					<td>1er juillet 2026</td>
+			</tr>
+	</tbody>
+</table>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/from-data-leak-to-phishing-campaign/01-6e55c4c0-a8ad-4abd-ab0b-ba725ff9de03.png"
+    ></figure>
+<p>Les deux emails partagent des modèles identiques :</p>
+<ul>
+<li>
+<p>Prétendent être d&rsquo;un service français d&rsquo;assurance maladie / paiement</p>
+</li>
+<li>
+<p>Pressent le destinataire à agir (mettre à jour le dossier, confirmer le paiement)</p>
+</li>
+<li>
+<p>Utilisent exclusivement la langue française</p>
+</li>
+<li>
+<p>Envoyés via l&rsquo;infrastructure SendGrid</p>
+</li>
+<li>
+<p>Arrivés à quelques jours d&rsquo;intervalle, suggérant le même opérateur exécutant les deux listes</p>
+</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Le cycle de vie de l&rsquo;élimination en pratique
+    <div id="le-cycle-de-vie-de-lélimination-en-pratique" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-cycle-de-vie-de-l%c3%a9limination-en-pratique" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Parcourons exactement ce qui se passe lorsque vous supprimez un alias compromis.</p>
+
+<h3 class="relative group">Avant suppression
+    <div id="avant-suppression" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#avant-suppression" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;alias existe dans le système SimpleLogin. Tout email envoyé est transmis à votre vraie boîte aux lettres :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">phishing@fake.com → shopping@user.simplelogin.com → user@protonmail.com ✓</span></span></code></pre></div></div>
+
+<h3 class="relative group">Après suppression
+    <div id="après-suppression" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#apr%c3%a8s-suppression" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;alias n&rsquo;existe plus. SimpleLogin reçoit l&rsquo;email et <strong>le supprime immédiatement</strong>. Pas de rebond, pas de transmission, pas de notification à l&rsquo;expéditeur :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">phishing@fake.com → (l&#39;alias n&#39;existe pas) → ✗ abandonné silencieusement</span></span></code></pre></div></div>
+<p>Le phisher n&rsquo;a aucun moyen de savoir que l&rsquo;alias est parti. Leurs emails continuent d&rsquo;être envoyés dans le vide.</p>
+
+<h3 class="relative group">Et le compte sur le site web fuiteé ?
+    <div id="et-le-compte-sur-le-site-web-fuiteé-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#et-le-compte-sur-le-site-web-fuite%c3%a9-" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Vous pouvez vous connecter au service violé et mettre à jour votre email vers un nouvel alias. L&rsquo;attaquant ne peut pas vous suivre parce qu&rsquo;il n&rsquo;a que l&rsquo;ancien alias.</p>
+<p><strong>C&rsquo;est la perception clé que la plupart des gens manquent :</strong> votre relation avec un service est liée à un alias, pas à votre identité réelle. Quand cet alias est brûlé, vous le remplacez. Le service continue de fonctionner. Le phisher perd l&rsquo;accès à vous.</p>
+
+<h3 class="relative group">Exemple réel : Ce que j&rsquo;ai fait
+    <div id="exemple-réel--ce-que-jai-fait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#exemple-r%c3%a9el--ce-que-jai-fait" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Quand j&rsquo;ai reçu les emails de phishing :</p>
+<ol>
+<li>
+<p>J&rsquo;ai vérifié l&rsquo;en-tête <code>X-Simplelogin-Envelope-To</code> pour confirmer quel alias était ciblé</p>
+</li>
+<li>
+<p>Je me suis connecté à SimpleLogin et j&rsquo;ai <strong>supprimé</strong> les alias Cultura et FFT</p>
+</li>
+<li>
+<p>J&rsquo;ai créé de nouveaux alias pour les deux services</p>
+</li>
+<li>
+<p>J&rsquo;ai mis à jour mes comptes avec les nouveaux alias</p>
+</li>
+<li>
+<p>Temps total : environ 2 minutes</p>
+</li>
+</ol>
+<p>Le phisher peut garder mes anciens alias pour toujours. Ils sont inutiles maintenant.</p>
+<hr>
+
+<h2 class="relative group">Comment vous protéger : L&rsquo;état d&rsquo;esprit des alias
+    <div id="comment-vous-protéger--létat-desprit-des-alias" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-vous-prot%c3%a9ger--l%c3%a9tat-desprit-des-alias" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Cette section est le cœur de l&rsquo;article. Si vous ne devez retenir qu&rsquo;une chose, retenez ce processus.</p>
+
+<h3 class="relative group">La règle d&rsquo;or
+    <div id="la-règle-dor" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-r%c3%a8gle-dor" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<blockquote><p><strong>Un alias par site web. Ne jamais réutiliser. Ne jamais partager.</strong></p>
+</blockquote><p>Si vous suivez cette règle, vous transformez chaque alias en capteur. Vous saurez toujours quel service a fuite vos données. Vous pouvez toujours couper le lien en un clic.</p>
+
+<h3 class="relative group">Le cycle de vie (Mémorisez ceci)
+    <div id="le-cycle-de-vie-mémorisez-ceci" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-cycle-de-vie-m%c3%a9morisez-ceci" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Créer  →  Utiliser sur un site  →  La violation se produit  →  Le spam arrive
+</span></span><span class="line"><span class="cl">                                                  ↓
+</span></span><span class="line"><span class="cl">                                         Identifier la source (nom de l&#39;alias)
+</span></span><span class="line"><span class="cl">                                                  ↓
+</span></span><span class="line"><span class="cl">                                         Supprimer l&#39;alias (abandon silencieux)
+</span></span><span class="line"><span class="cl">                                                  ↓
+</span></span><span class="line"><span class="cl">                                         Créer un nouvel alias
+</span></span><span class="line"><span class="cl">                                                  ↓
+</span></span><span class="line"><span class="cl">                                         Mettre à jour le compte
+</span></span><span class="line"><span class="cl">                                                  ↓
+</span></span><span class="line"><span class="cl">                                         Terminé. L&#39;attaquant est bloqué.</span></span></code></pre></div></div>
+
+<h3 class="relative group">Checklist pour tous
+    <div id="checklist-pour-tous" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#checklist-pour-tous" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+
+<h4 class="relative group">1. Commencez à utiliser des alias aujourd&rsquo;hui
+    <div id="1-commencez-à-utiliser-des-alias-aujourdhui" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-commencez-%c3%a0-utiliser-des-alias-aujourdhui" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<ul>
+<li>
+<p>Inscrivez-vous à <a href="https://simplelogin.io"  target="_blank" rel="noreferrer">SimpleLogin</a> (tiers gratuit : 15 alias)</p>
+</li>
+<li>
+<p>Ou utilisez <a href="https://addy.io"  target="_blank" rel="noreferrer">addy.io</a>, <a href="https://relay.firefox.com"  target="_blank" rel="noreferrer">Firefox Relay</a>, &hellip; (tous offrent des fonctionnalités d&rsquo;alias)</p>
+</li>
+<li>
+<p>Créez une convention de nommage : <code>nomservice@votredomaine.simplelogin.com</code></p>
+</li>
+<li>
+<p>Utilisez l&rsquo;extension navigateur pour la création d&rsquo;alias en un clic</p>
+</li>
+</ul>
+
+<h4 class="relative group">2. Quand vous recevez un email inattendu
+    <div id="2-quand-vous-recevez-un-email-inattendu" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-quand-vous-recevez-un-email-inattendu" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<ol>
+<li>
+<p><strong>Ne cliquez sur rien</strong> — pas même « Se désinscrire »</p>
+</li>
+<li>
+<p><strong>Vérifiez l&rsquo;alias</strong> auquel il a été envoyé (dans SimpleLogin, regardez <code>X-Simplelogin-Envelope-To</code>)</p>
+</li>
+<li>
+<p><strong>Identifiez la source</strong> — sur quel site web avez-vous utilisé cet alias ?</p>
+</li>
+<li>
+<p><strong>Supprimez l&rsquo;alias</strong> dans SimpleLogin immédiatement</p>
+</li>
+<li>
+<p><strong>Signalez le phishing</strong> à <code>abuse@sendgrid.com</code> si l&rsquo;infrastructure SendGrid est impliquée</p>
+</li>
+<li>
+<p><strong>Créez un nouvel alias</strong> pour le service que vous devez continuer à utiliser</p>
+</li>
+</ol>
+
+<h4 class="relative group">3. Si vous avez été affecté par ces violations spécifiquement
+    <div id="3-si-vous-avez-été-affecté-par-ces-violations-spécifiquement" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-si-vous-avez-%c3%a9t%c3%a9-affect%c3%a9-par-ces-violations-sp%c3%a9cifiquement" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<ol>
+<li>
+<p><strong>Supprimez</strong> les alias que vous avez utilisés sur Cultura et FFT</p>
+</li>
+<li>
+<p><strong>Créez de nouveaux alias</strong> et mettez à jour vos profils de compte sur ces sites</p>
+</li>
+<li>
+<p><strong>Surveillez</strong> le journal d&rsquo;activité de SimpleLogin pour tout autre alias recevant des emails inattendus</p>
+</li>
+<li>
+<p><strong>Signalez</strong> les emails de phishing à SendGrid à <code>abuse@sendgrid.com</code> avec les en-têtes complets</p>
+</li>
+</ol>
+
+<h4 class="relative group">4. Hygiène générale
+    <div id="4-hygiène-générale" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-hygi%c3%a8ne-g%c3%a9n%c3%a9rale" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<ul>
+<li>
+<p>Utilisez un <strong>gestionnaire de mots de passe</strong> et ne réutilisez jamais les mots de passe (les alias protègent votre email, les mots de passe protègent vos comptes — vous avez besoin des deux)</p>
+</li>
+<li>
+<p>Activez le <strong>chiffrement PGP</strong> sur SimpleLogin pour que le contenu des emails transmis soit chiffré</p>
+</li>
+<li>
+<p>Vérifiez régulièrement <a href="https://haveibeenpwned.com"  target="_blank" rel="noreferrer">Have I Been Pwned</a></p>
+</li>
+<li>
+<p>Configurez l&rsquo;<strong>extension navigateur</strong> de SimpleLogin pour la création d&rsquo;alias en un clic</p>
+</li>
+<li>
+<p>Utilisez des <strong>sous-domaines</strong> dans SimpleLogin pour organiser les alias par catégorie (courses, finances, social, etc.)</p>
+</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Conclusion
+    <div id="conclusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#conclusion" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Les violations Cultura et FFT démontrent un cycle complet : les données sont volées, vendues sur le dark web, acquises par les opérateurs de phishing, et transformées en armes via une infrastructure email légitime comme SendGrid. L&rsquo;utilisation de comptes SendGrid compromis signifie que ces emails passent toutes les vérifications d&rsquo;authentification, les rendant difficiles à bloquer au niveau de la passerelle.</p>
+<p><strong>Mais l&rsquo;histoire ne s&rsquo;arrête pas à « ils ont mon email. »</strong> À cause des alias, l&rsquo;histoire se termine par : « Je sais exactement d&rsquo;où cela vient, j&rsquo;ai supprimé l&rsquo;alias en 30 secondes, et l&rsquo;attaquant envoie maintenant des emails dans un trou noir. »</p>
+<p>C&rsquo;est le changement d&rsquo;état d&rsquo;esprit que les alias permettent :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Ancien état d&rsquo;esprit</th>
+					<th>État d&rsquo;esprit alias</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>« Mon email a été fuite, je suis impuissant »</td>
+					<td>« Mon alias a été fuite, je sais la source »</td>
+			</tr>
+			<tr>
+					<td>« Je dois changer mon email partout »</td>
+					<td>« Je supprime un alias, c&rsquo;est fait »</td>
+			</tr>
+			<tr>
+					<td>« Je ne sais pas quel site a vendu mes données »</td>
+					<td>« Le nom de l&rsquo;alias me le dit immédiatement »</td>
+			</tr>
+			<tr>
+					<td>« Le spam continue d&rsquo;arriver pour toujours »</td>
+					<td>« L&rsquo;alias est parti, le spam est abandonné »</td>
+			</tr>
+	</tbody>
+</table>
+<p>Les violations de données sont inevitables. Les entreprises continueront d&rsquo;être piratées. Mais vous pouvez concevoir votre identité numérique pour qu&rsquo;une violation chez un service soit <strong>contenue</strong> — elle affecte exactement un alias et rien d&rsquo;autre.</p>
+<p>Le nom d&rsquo;hôte <code>geopod-ismtpd</code> reste un indicateur fiable de l&rsquo;abus de SendGrid. Si vous le voyez dans des emails inattendus, signalez-le. Et si vous n&rsquo;avez pas encore commencé à utiliser des alias email, aujourd&rsquo;hui est le jour de commencer.</p>
+<p><strong>Un site web. Un alias. Pas d&rsquo;exception.</strong></p>
+<hr>
+
+<h2 class="relative group">Références
+    <div id="références" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#r%c3%a9f%c3%a9rences" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>
+<p><a href="https://haveibeenpwned.com/Breach/Cultura"  target="_blank" rel="noreferrer">Violation de données Cultura sur Have I Been Pwned</a></p>
+</li>
+<li>
+<p><a href="https://www.fft.fr/actualites/communique-cyber-malveillance-fft-2026"  target="_blank" rel="noreferrer">Communiqué officiel FFT (12 janvier 2026)</a></p>
+</li>
+<li>
+<p><a href="https://www.fortra.com/blog/active-phishing-campaign-twilio-sendgrid-abuse"  target="_blank" rel="noreferrer">Blog Fortra : Campagne de phishing active — Abus de Twilio SendGrid (oct. 2024)</a></p>
+</li>
+<li>
+<p><a href="https://www.kaseya.com/blog/how-threat-actors-use-sendgrid-and-callback-phishing-for-openai-scam"  target="_blank" rel="noreferrer">Kaseya/INKY : Arnaque à la facture OpenAI motivée par l&rsquo;abus de SendGrid (jan. 2026)</a></p>
+</li>
+<li>
+<p><a href="https://www.abuseipdb.com/check/167.89.118.83"  target="_blank" rel="noreferrer">Rapports AbuseIPDB pour geopod-ismtpd</a></p>
+</li>
+<li>
+<p><a href="https://github.com/simple-login/app/blob/master/docs/api.md"  target="_blank" rel="noreferrer">Documentation API SimpleLogin</a></p>
+</li>
+<li>
+<p><a href="https://therecord.media/france-retailers-hacked-confirm-cyberattack"  target="_blank" rel="noreferrer">The Record : Détaillants français piratés</a></p>
+</li>
+</ul>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/from-data-leak-to-phishing-campaign/cover.jpg"/></item></channel></rss>

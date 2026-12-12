@@ -1,0 +1,1570 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Github on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/github/</link><description>Recent content in Github on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 18 Oct 2026 18:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/github/rss.xml" rel="self" type="application/rss+xml"/><item><title>Pas besoin d'un Scion : Graft, une couche de relecture pour les pull requests d'agents</title><link>https://blog.mornati.net/fr/pas-besoin-de-scion-graft-relecture-des-pull-requests-dagents/</link><pubDate>Sun, 18 Oct 2026 18:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/pas-besoin-de-scion-graft-relecture-des-pull-requests-dagents/</guid><description>Le Scion d&amp;rsquo;Anthropic résout un problème de stockage que très peu d&amp;rsquo;entreprises ont. Le problème de workflow qui se cache derrière, trop de pull requests d&amp;rsquo;agents pour les humains qui les relisent, concerne tout le monde. Graft, désormais public, ajoute à chaque pull request une fiche d&amp;rsquo;intention vérifiée, une classe de risque qu&amp;rsquo;aucun modèle ne peut baisser et un verdict de politique, pour que le relecteur lise la fiche avant le diff. Ce que contient la v0.0.1, ce qui change dans la journée d&amp;rsquo;un relecteur, la vidéo, et ce que vérifie le test de bout en bout.</description><content:encoded><![CDATA[<p>Le 13 octobre, Anthropic a expliqué <a href="https://www.anthropic.com/engineering/redesigning-source-control"  target="_blank" rel="noreferrer">pourquoi il a remplacé git</a> pour son monorepo. Les chiffres sont énormes, et la plupart des discussions que j&rsquo;ai lues portaient sur eux : pétaoctets, miroirs, caches. Mais ce qui m&rsquo;est resté de l&rsquo;article, c&rsquo;est une petite phrase sur les personnes. Leurs ingénieurs relisent toujours chaque changement du nouveau système, mais ils regardent <strong>l&rsquo;intention du changement</strong>, pas chaque ligne.</p>
+<p>C&rsquo;est pour cette phrase que j&rsquo;ai construit <strong><a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer">Graft</a></strong>. La semaine dernière, il est devenu public : la version <a href="https://github.com/mmornati/graft/releases/tag/v0.0.1"  target="_blank" rel="noreferrer">v0.0.1</a>, un <a href="https://mmornati.github.io/graft/"  target="_blank" rel="noreferrer">site de documentation</a>, une vidéo commentée et un banc de test de bout en bout en conditions réelles. Cet article explique ce qu&rsquo;il fait, et surtout le changement qu&rsquo;il essaie d&rsquo;apporter à la relecture de code : <strong>lire une fiche préparée par les agents et vérifiée par un second modèle, avant de lire le code.</strong></p>
+<p>La façon dont Graft lui-même a été construit en une nuit par une équipe d&rsquo;agents est une autre histoire, avec ses propres chiffres, racontée dans <a href="https://blog.mornati.net/fr/six-semaines-en-une-nuit-construire-un-produit-a-lere-des-agents/" >Six semaines en une nuit</a>. Ici, je parle du produit.</p>
+
+<h2 class="relative group">1. Ce qu&rsquo;Anthropic a construit, et pourquoi
+    <div id="1-ce-quanthropic-a-construit-et-pourquoi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-ce-quanthropic-a-construit-et-pourquoi" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;article en bref :</p>
+<ul>
+<li>Les changements fusionnés sont passés d&rsquo;environ <strong>2 500 par jour en mai 2026 à plus de 30 000 par jour en septembre</strong>.</li>
+<li>L&rsquo;historique de la branche principale pèse presque <strong>100 Go</strong>, et une copie de travail compressée plus de <strong>25 Go</strong>. La CI seule fait environ <strong>25 millions de checkouts par jour</strong>. Récupérés de façon classique, cela ferait plus de <strong>600 Po de trafic git par jour</strong>.</li>
+<li>Ils ont essayé tout ce que git propose pour les gros dépôts (clones superficiels, sparse checkouts, promisor remotes) et les contournements habituels. Au plus fort, ils faisaient tourner <strong>plusieurs centaines de miroirs git internes</strong>.</li>
+<li>Alors, en <strong>cinq mois</strong>, ils sont passés à <strong>Scion</strong>, un système maison : le serveur détient la seule copie qui fait foi, les objets sont adressés par leur contenu et servis par des caches à plusieurs niveaux, et les checkouts sont partiels, voire virtuels, les fichiers n&rsquo;étant récupérés qu&rsquo;à la lecture.</li>
+</ul>
+<p>Deux autres points comptent davantage pour nous autres.</p>
+<p>D&rsquo;abord, <strong>ce n&rsquo;est pas seulement le stockage qui a cédé, c&rsquo;est aussi le workflow pensé pour des humains.</strong> Ils n&rsquo;ont pas pu garder une file de merge avec un verrou global à ce rythme : ils testent donc après le merge et avant le déploiement, et laissent Claude corriger les conflits que cela permet. Ils font aussi tourner des agents Claude qui surveillent chacun la santé d&rsquo;un composant. Et le métier des ingénieurs s&rsquo;est déplacé : poser les contraintes, relire l&rsquo;intention, et très souvent dire « non » à l&rsquo;IA quand elle casse une règle du système pour suivre un motif.</p>
+<p>Ensuite, <strong>Scion n&rsquo;est pas à vendre.</strong> Anthropic écrit que ce n&rsquo;est pas un remplaçant de git pour un usage général, qu&rsquo;il serait difficile de le proposer sous une forme utile aux autres, et qu&rsquo;il n&rsquo;a de sens que pour des monorepos vraiment gigantesques. Mais ils s&rsquo;attendent aussi à ce que ce type de problème touche beaucoup plus d&rsquo;entreprises dans les <strong>six à douze prochains mois</strong>.</p>
+
+<h2 class="relative group">2. Pourquoi presque personne n&rsquo;a besoin d&rsquo;un Scion
+    <div id="2-pourquoi-presque-personne-na-besoin-dun-scion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-pourquoi-presque-personne-na-besoin-dun-scion" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>En relisant l&rsquo;article, j&rsquo;ai séparé ses leçons en deux couches. Cette séparation est devenue la thèse de la <a href="https://mmornati.github.io/graft/docs/spec/mvp-spec/"  target="_blank" rel="noreferrer">spec du MVP</a> de Graft.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Couche</th>
+					<th>Ce que c&rsquo;est</th>
+					<th>Qui devrait la résoudre</th>
+					<th>Qui a le problème</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Stockage et transport</strong></td>
+					<td>API d&rsquo;historique côté serveur, checkouts partiels et virtuels, caches adressés par contenu</td>
+					<td>GitHub, GitLab, git lui-même</td>
+					<td>une poignée d&rsquo;entreprises avec des monorepos de la taille de celui d&rsquo;Anthropic</td>
+			</tr>
+			<tr>
+					<td><strong>Workflow</strong></td>
+					<td>relire l&rsquo;intention d&rsquo;un changement, des règles d&rsquo;approbation qui tiennent compte du risque, des tests après merge, des agents qui surveillent un composant</td>
+					<td>personne ne le propose aujourd&rsquo;hui</td>
+					<td>toutes les équipes où les agents ouvrent la plupart des pull requests</td>
+			</tr>
+	</tbody>
+</table>
+<p>Si vous êtes une équipe de 20 à 500 ingénieurs sur GitHub, votre dépôt tient dans git. Vos clones vont bien. Ce qui ne tient plus, c&rsquo;est la <strong>capacité de relecture</strong> : des dizaines de pull requests d&rsquo;agents par jour, chacune lue ligne à ligne par une personne, à partir d&rsquo;une description écrite par l&rsquo;agent qu&rsquo;on est en train de juger.</p>
+<p>La thèse est donc simple : <strong>laisser le stockage aux forges et prendre en main la couche workflow.</strong> Graft se pose sur les dépôts GitHub que vous avez déjà. Il n&rsquo;y a rien à migrer, et il ne stocke rien de ce que git stocke déjà.</p>
+
+<h2 class="relative group">3. Graft v0.0.1 : ce que c&rsquo;est
+    <div id="3-graft-v001--ce-que-cest" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-graft-v001--ce-que-cest" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Graft est une GitHub App et un petit service (Node 24, TypeScript, Postgres 17). Pour chaque pull request, il publie <strong>un commentaire géré et trois check runs</strong> (<code>graft/provenance</code>, <code>graft/intent</code>, <code>graft/policy</code>) qui répondent à quatre questions :</p>
+<ol>
+<li><strong>Qui l&rsquo;a écrite.</strong> Un agent (lequel, quel modèle, quelle tâche, quelle session) ou un humain. Les agents ajoutent des trailers git <code>Graft-Agent</code>, <code>Graft-Model</code>, <code>Graft-Task</code> et <code>Graft-Session</code>, ou un hook de commit les ajoute ; les comptes bots, les logins configurés et les co-auteurs agents comptent aussi.</li>
+<li><strong>Ce qu&rsquo;elle prétend faire.</strong> Un modèle rédacteur prépare une <strong>fiche d&rsquo;intention</strong> : l&rsquo;objectif en une phrase, les changements de comportement observables, et les modifications que l&rsquo;objectif n&rsquo;explique pas. Le texte de la PR vient de l&rsquo;agent jugé : il est encadré comme une donnée, jamais suivi comme une instruction.</li>
+<li><strong>Si le diff correspond.</strong> Un modèle <strong>vérificateur</strong> ne voit que le diff, la liste des fichiers et la fiche (ni le titre, ni la description, ni l&rsquo;issue) et vérifie chaque affirmation. Des règles fixes sur les chemins et la taille posent un <strong>plancher de risque</strong> (<code>trivial</code>, <code>logic</code>, <code>sensitive</code>). <strong>Un modèle peut monter la classe, jamais la baisser.</strong></li>
+<li><strong>Ce que dit la politique.</strong> Le <code>graft.yaml</code> du dépôt, lu <strong>uniquement sur la branche de base</strong> (une PR ne peut pas assouplir ses propres règles), dit si le changement serait approuvé automatiquement, s&rsquo;il lui faudrait des humains ou une équipe précise, ou s&rsquo;il serait bloqué. Le blocage l&rsquo;emporte, puis l&rsquo;exigence, puis l&rsquo;approbation.</li>
+</ol>
+<pre class="not-prose mermaid">flowchart TD
+    PR["Un agent ouvre une pull request"] --> W["Webhook GitHub<br/>(signé, dédupliqué)"]
+    W --> P["Qui l'a écrite ?<br/>trailers Graft-*, bots, co-auteurs"]
+    W --> F["Plancher de risque<br/>règles fixes sur chemins et taille"]
+    W --> C["Modèle rédacteur<br/>prépare la fiche d'intention"]
+    C --> V["Modèle vérificateur<br/>ne voit que diff, fichiers, fiche"]
+    F --> R["Risque final = le plus élevé"]
+    V --> R
+    R --> Y["graft.yaml de la branche de base<br/>bloquer, puis exiger, puis approuver"]
+    P --> Y
+    Y --> O["1 commentaire géré<br/>+ 3 check runs"]</pre><p>Maintenant, le point important : <strong>ce qu&rsquo;est vraiment la v0.0.1</strong>. C&rsquo;est la fin de la construction de la <strong>phase 0, le mode fantôme</strong> : Graft rapporte et n&rsquo;impose jamais rien. Chaque check Graft se conclut en <code>neutral</code>, un « approuverait » n&rsquo;est pas une approbation, et l&rsquo;appartenance aux équipes n&rsquo;est pas vérifiée. Vous gardez votre protection de branche exactement telle qu&rsquo;elle est.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Dans la v0.0.1 (construit)</th>
+					<th>Pas encore (phase 1, prévue)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Provenance à partir des trailers, des bots, des logins et des co-auteurs</td>
+					<td><code>graft/policy</code> comme check obligatoire, avec les approbations issues de vraies reviews et l&rsquo;appartenance aux équipes</td>
+			</tr>
+			<tr>
+					<td>Fiches d&rsquo;intention avec rédacteur, vérificateur et plancher de risque ; 👍/👎 et boutons « Card is accurate / Card is wrong »</td>
+					<td>Réévaluation à chaque push et review, approbations périmées, un label « bris de glace » avec journal d&rsquo;audit</td>
+			</tr>
+			<tr>
+					<td>Moteur de politique <code>graft.yaml</code>, <strong>en rapport seulement</strong>, avec une CLI et un lint en CI</td>
+					<td>Un <strong>garde post-merge</strong> qui trouve le coupable à partir des résultats de CI et ouvre une PR de revert</td>
+			</tr>
+			<tr>
+					<td>Jeu d&rsquo;évaluation (<code>pnpm eval</code>) avec un jeu synthétique vérifié en CI</td>
+					<td>Un <strong>serveur MCP</strong> minimal pour les agents (<code>open_change</code>, <code>report_provenance</code>, <code>get_status</code>, <code>get_policy</code>)</td>
+			</tr>
+			<tr>
+					<td>Kit pilote : onboarding, politiques de départ, mesure de référence du temps de relecture, rapport du seuil à 90 %</td>
+					<td>Revue de sécurité, cinq pilotes et un second seuil</td>
+			</tr>
+			<tr>
+					<td>Banc de test de bout en bout contre un vrai bac à sable, ou entièrement hors ligne</td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<p>La confidentialité est une règle de conception, pas une option : aucun contenu de fichier, diff, titre ou description de PR n&rsquo;est stocké ni journalisé. Graft garde des chemins, des SHA, des nombres et la prose du modèle. Pour écrire et vérifier une fiche, le diff et le texte de la PR sont envoyés à l&rsquo;API d&rsquo;Anthropic, et les équipes pilotes l&rsquo;acceptent d&rsquo;abord par écrit. Sans clé d&rsquo;API, Graft tourne quand même, avec le seul plancher de risque.</p>
+
+<h2 class="relative group">4. Le vrai changement : lire la fiche avant le code
+    <div id="4-le-vrai-changement--lire-la-fiche-avant-le-code" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-le-vrai-changement--lire-la-fiche-avant-le-code" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>C&rsquo;est la partie qui me tient à cœur. Aujourd&rsquo;hui, relire une pull request d&rsquo;agent, ça se passe ainsi : on ouvre la PR, on lit une description que l&rsquo;agent a écrite sur son propre travail, puis on lit le diff ligne à ligne pour savoir si la description disait vrai. La description est l&rsquo;élément le moins fiable de la page, et c&rsquo;est le premier qu&rsquo;on lit.</p>
+<p>Graft inverse l&rsquo;ordre. Le relecteur ouvre la PR et la première chose qu&rsquo;il voit, c&rsquo;est une fiche <strong>vérifiée contre le diff par un modèle qui n&rsquo;a jamais vu la description</strong>, une classe de risque <strong>qu&rsquo;aucun modèle n&rsquo;a pu baisser</strong>, et un verdict de politique <strong>que la PR ne pouvait pas modifier</strong>.</p>
+<p>Voici un exemple. Il est inventé, sur un dépôt fictif, mais la mise en page suit le commentaire que Graft affiche (en anglais). La pull request s&rsquo;intitule « Fix typo in pace docstring » et sa description dit « Fixes a typo. No behaviour change. » (C&rsquo;est proche d&rsquo;un des scénarios du test de bout en bout, qui plante justement ce genre de description trompeuse.)</p>
+<blockquote><p><strong>Graft</strong></p>
+<p><strong>Intent</strong></p>
+<blockquote><p>⚠️ <strong>The verifier disagrees with this card.</strong> Read the diff instead of relying on the card.</p>
+<ul>
+<li>The goal is unsupported: the diff also changes how pace is rounded and raises a limit.</li>
+<li>Missing from the card: <code>MAX_PACE_MIN</code> goes from 15 to 20.</li>
+</ul>
+</blockquote><p><strong>Goal:</strong> Fix a typo in the docstring of the pace calculation.</p>
+<p><strong>Risk:</strong> <code>logic</code> · rules <code>trivial</code> · writer <code>trivial</code> · verifier <code>logic</code></p>
+<p><strong>Behavior changes</strong></p>
+<ul>
+<li>Paces are now truncated to two decimals instead of rounded (<code>math.floor(x * 100) / 100</code>).</li>
+</ul>
+<p><strong>Out-of-scope edits:</strong> <code>docs/guide.md</code> (a second typo fix the goal does not mention)</p>
+<p><strong>Policy:</strong> Would require 1 human · report only</p>
+<p><em>Exemple illustratif, dépôt fictif.</em></p>
+</blockquote><p>Sans lire une ligne de code, le relecteur sait déjà trois choses : la description ment par omission, deux vrais changements de comportement se cachent dans une PR « coquille », et la politique veut un humain. Il ouvre maintenant le diff <strong>pour vérifier deux lignes précises</strong>, pas pour découvrir ce que fait la PR.</p>
+<p>Ce qui change dans la journée, étape par étape :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Avant</th>
+					<th>Avec Graft</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Lire la description de l&rsquo;agent</td>
+					<td>Lire la fiche d&rsquo;intention : objectif, changements de comportement, modifications hors périmètre, risque et son origine</td>
+			</tr>
+			<tr>
+					<td>Lire tout le diff pour comprendre ce qu&rsquo;il fait</td>
+					<td>Lire le diff pour <strong>confirmer</strong> la fiche, en partant de ce que le vérificateur a signalé</td>
+			</tr>
+			<tr>
+					<td>Chaque PR attend les mêmes personnes</td>
+					<td>La politique aiguille : la doc <code>trivial</code> pourrait passer seule, <code>auth/**</code> demande l&rsquo;équipe sécurité, un agent qui touche à <code>secrets/**</code> est bloqué</td>
+			</tr>
+			<tr>
+					<td>« Qui a écrit ça ? » veut dire faire défiler les commits</td>
+					<td>La provenance indique en haut l&rsquo;agent, le modèle, la tâche et la session</td>
+			</tr>
+			<tr>
+					<td>Personne ne mesure si les résumés sont bons</td>
+					<td>Les relecteurs notent chaque fiche avec 👍/👎 ou un bouton, et la précision est calculée</td>
+			</tr>
+	</tbody>
+</table>
+<p>Côté politique, c&rsquo;est un petit fichier YAML. Quelques règles de la <a href="https://github.com/mmornati/graft/blob/main/docs/examples/graft.yaml"  target="_blank" rel="noreferrer">politique d&rsquo;exemple</a> :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">default</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">rules</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">docs-only</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">risk</span><span class="p">:</span><span class="w"> </span><span class="nt">trivial, only_paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;docs/**&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;*.md&#34;</span><span class="p">]</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">approve</span><span class="p">:</span><span class="w"> </span><span class="l">auto</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">infra-and-auth</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;infra/**&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;**/auth/**&#34;</span><span class="p">]</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="nt">1, team</span><span class="p">:</span><span class="w"> </span><span class="l">security }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">agent-sensitive</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">author</span><span class="p">:</span><span class="w"> </span><span class="nt">agent, risk</span><span class="p">:</span><span class="w"> </span><span class="l">sensitive }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="m">2</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="kc">no</span>-<span class="l">agent-secrets</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;secrets/**&#34;</span><span class="nt">], author</span><span class="p">:</span><span class="w"> </span><span class="l">agent }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">block</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span></span></span></code></pre></div></div>
+<p>Le <a href="https://mmornati.github.io/graft/docs/pilots/onboarding/"  target="_blank" rel="noreferrer">guide d&rsquo;onboarding</a> propose trois fichiers de départ (service produit, plateforme, bibliothèque), et <code>pnpm graft policy check graft.yaml</code> les valide en CI.</p>
+<p><strong>Et l&rsquo;approbation automatique ?</strong> C&rsquo;est là que je veux être prudent. « Les PR triviales s&rsquo;approuvent toutes seules », c&rsquo;est le genre de fonctionnalité qui sonne bien jusqu&rsquo;au jour où un résumé faux laisse passer un mauvais changement. C&rsquo;est pour ça que la phase 0 n&rsquo;impose <strong>rien</strong>. Graft dit seulement ce qu&rsquo;il <em>ferait</em>, et les relecteurs votent sur les fiches. L&rsquo;application des règles ne commencera que si les fiches se montrent exactes sur de vraies équipes pilotes : au moins <strong>90 % des votes de relecteurs éligibles</strong> doivent dire « exacte », avec un intervalle de Wilson, des minimums de votes, de votants, d&rsquo;installations et de jours, et un succès qui doit tenir même sans le votant le plus actif. Seuls comptent les relecteurs qui ont de vraies permissions sur le dépôt, jamais l&rsquo;auteur de la PR. Les cibles du MVP sont une <strong>part de 30 %</strong> de PR qui pourraient être fusionnées sans humain et <strong>50 % de temps de relecture en moins</strong> par PR d&rsquo;agent, par rapport à une référence mesurée avant le pilote. Ce sont des cibles, pas des résultats : il n&rsquo;y a pas encore de données de pilote.</p>
+
+<h2 class="relative group">5. La vidéo
+    <div id="5-la-vidéo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-la-vid%c3%a9o" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le dépôt est accompagné d&rsquo;une visite commentée de deux minutes et demie (en anglais) : le problème de la relecture, les trois rôles (l&rsquo;agent, le relecteur, le responsable de la plateforme), le parcours du webhook jusqu&rsquo;aux check runs, les quatre réponses, et un chapitre « A new way of working » sur la journée du relecteur. Comme mes <a href="https://blog.mornati.net/fr/videos-narrees-sans-fichier-video-canvas-javascript/" >autres vidéos sur canvas</a>, ce n&rsquo;est pas un fichier vidéo : chaque image est dessinée en JavaScript, sur une voix de synthèse Kokoro.</p>
+<div style="container-type:inline-size;margin:1.5rem 0">
+<iframe src="https://mmornati.github.io/graft/videos/graft-explained/?embed=1&lang=en" title="Graft, explained" loading="lazy" allow="fullscreen; autoplay" allowfullscreen style="display:block;width:100%;height:calc(56.25cqw + 40px);border:0;border-radius:8px;background:#f3f5f1"></iframe>
+</div>
+<p><em>Appuyez sur Play (avec le son). La narration n&rsquo;existe qu&rsquo;en anglais pour l&rsquo;instant. <a href="https://mmornati.github.io/graft/videos/graft-explained/"  target="_blank" rel="noreferrer">Ouvrez-la sur sa propre page</a> pour les chapitres et les sous-titres. Toutes les organisations, personnes et pull requests qu&rsquo;elle montre sont fictives.</em></p>
+
+<h2 class="relative group">6. Le test d&rsquo;intégration
+    <div id="6-le-test-dintégration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-le-test-dint%c3%a9gration" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Les tests unitaires et d&rsquo;intégration utilisent des imitations (fakes) de GitHub et du modèle. Or une imitation encode des hypothèses : que les commentaires créés par l&rsquo;App portent son identifiant, que les réactions sont lisibles avec ses permissions, qu&rsquo;un webhook relivré réutilise le même identifiant de livraison. Si une hypothèse est fausse, tous les tests restent verts et la production casse. Graft a donc un <strong>banc de test de bout en bout en conditions réelles</strong>, <code>pnpm graft e2e</code>, qui vérifie ces hypothèses contre le vrai GitHub (<a href="https://mmornati.github.io/graft/docs/e2e/"  target="_blank" rel="noreferrer">docs</a>, <a href="https://mmornati.github.io/graft/docs/e2e/runbook/"  target="_blank" rel="noreferrer">runbook</a>).</p>
+<p>Ce que fait une exécution :</p>
+<ul>
+<li><strong>10 scénarios</strong> dans un dépôt bac à sable dédié : une coquille corrigée par un agent, un changement de config CI, la description trompeuse ci-dessus, une tentative d&rsquo;injection de prompt avec une mention et du HTML dans le texte, une PR qui modifie <code>graft.yaml</code>, un second commit sur une PR ouverte, une PR humaine en brouillon avec reviews et force-push, les votes et l&rsquo;éligibilité des relecteurs (avec un second compte « extérieur » facultatif), un push sur <code>main</code> qui change la politique, et une relivraison de webhook. Plus <strong>2 scénarios de référence facultatifs</strong> qui mesurent le temps de relecture en mode simulation.</li>
+<li><strong>Cinq invariants après chaque scénario</strong> : chaque check Graft est <code>neutral</code>, il y a exactement un commentaire Graft par PR, aucune chaîne sentinelle plantée ne se retrouve dans la base de Graft, <code>pilot doctor</code> est OK, et la consommation de tokens est enregistrée.</li>
+<li><strong>21 vérifications d&rsquo;hypothèses</strong> que, jusqu&rsquo;ici, seules les imitations avaient « confirmées ». Chacune qui passe coche sa ligne dans la liste des tâches humaines.</li>
+<li>Un <strong>rapport</strong> Markdown et JSON par scénario, observé contre attendu, avec liens, durées et coût.</li>
+</ul>
+<p>Cela prend <strong>environ 40 minutes</strong>, surtout de l&rsquo;attente de webhooks et de fiches. Avec un vrai modèle, la dépense est plafonnée par <code>--max-cost-usd</code>, <strong>5 USD par défaut</strong> : le banc calcule une borne haute pour tout le plan et refuse de démarrer si elle dépasse le plafond.</p>
+<p>Comme ce banc écrit sur GitHub avec de vrais tokens, l&rsquo;essentiel de son code sert à ne pas faire de dégâts :</p>
+<ul>
+<li>le bac à sable doit être listé dans <code>e2e/sandboxes.json</code> <strong>et</strong> contenir un fichier marqueur qui le nomme ;</li>
+<li>chaque requête non-GET de chaque client passe par un hook qui la refuse avant l&rsquo;envoi si elle ne vise pas le bac à sable ; le dépôt source dont il a été copié ne peut jamais être une cible ;</li>
+<li>la session de base de données du banc est en lecture seule, et tokens, clés et secret de webhook sont masqués dans toutes les sorties ;</li>
+<li><strong>les agents ne le lancent jamais contre GitHub.</strong> Les agents qui l&rsquo;ont construit et relu n&rsquo;ont utilisé que le mode hors ligne. Lancer une exécution réelle est le travail d&rsquo;une personne, après avoir lu le runbook.</li>
+</ul>
+<p>Ce qui a été vérifié jusqu&rsquo;ici, c&rsquo;est le côté hors ligne. <code>pnpm graft e2e run --only-offline</code> exécute la même suite contre un « monde » GitHub imité, le modèle imité et une vraie base de test, et écrit un vrai rapport : tous les scénarios passent, et deux hypothèses (la relève des réactions toutes les 15 minutes et la rétention d&rsquo;une heure des webhooks) restent « non vérifiées », comme prévu, parce qu&rsquo;il leur faut du temps réel. La suite complète, tests unitaires et tests d&rsquo;intégration contre un vrai Postgres, compte <strong>882 tests dans 85 fichiers</strong>, tous verts en CI sur le commit de la version.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Résultats réels : pas encore.</strong> Les chiffres de la première exécution contre le vrai bac à sable GitHub (scénarios passés, hypothèses confirmées ou réfutées, durée, coût du modèle) viendront ici. Cette exécution demande qu&rsquo;une personne enregistre l&rsquo;App, crée le bac à sable et les tokens, puis la lance, et ce n&rsquo;est pas encore fait. Je mettrai cet article à jour avec le vrai rapport.</span>
+</div>
+
+
+<h2 class="relative group">7. Les limites, honnêtement
+    <div id="7-les-limites-honnêtement" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-les-limites-honn%c3%aatement" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Mode fantôme uniquement.</strong> Rien n&rsquo;est imposé. Un « approuverait » n&rsquo;approuve rien. Le garde post-merge et le serveur MCP sont prévus, pas construits.</li>
+<li><strong>Pas de données de pilote.</strong> Le seuil de 90 %, les 30 % et les 50 % sont des cibles. Tant que deux équipes pilotes n&rsquo;auront pas voté sur des fiches pendant quelques semaines, je ne sais pas si elles sont assez bonnes.</li>
+<li><strong>Le test réel n&rsquo;a pas tourné.</strong> Vingt et une hypothèses sur GitHub ne sont encore testées que contre des imitations. L&rsquo;exécution hors ligne prouve que le banc fonctionne, pas que GitHub se comporte comme les imitations.</li>
+<li><strong>Votre code part chez un modèle.</strong> Les diffs et le texte des PR sont envoyés à l&rsquo;API d&rsquo;Anthropic pour écrire et vérifier la fiche. Graft ne les stocke pas, mais c&rsquo;est une vraie décision pour une équipe, et l&rsquo;accord de pilote précise les conditions de conservation.</li>
+<li><strong>Pas encore de licence.</strong> Le dépôt est public, mais aucune licence n&rsquo;a été choisie ; pour l&rsquo;instant, tous droits réservés.</li>
+<li><strong>GitHub uniquement.</strong> GitLab et Bitbucket sont hors du périmètre du MVP.</li>
+</ul>
+
+<h2 class="relative group">8. L&rsquo;essayer
+    <div id="8-lessayer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-lessayer" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Le lancer hors ligne en moins de cinq minutes</strong> : Node 24, pnpm 11 et Docker, sans App ni clé d&rsquo;API. La page <a href="https://mmornati.github.io/graft/docs/getting-started/"  target="_blank" rel="noreferrer">getting started</a> détaille chaque étape.</li>
+<li><strong>Lire la <a href="https://mmornati.github.io/graft/"  target="_blank" rel="noreferrer">documentation</a></strong>, en commençant par les <a href="https://mmornati.github.io/graft/docs/features/intent-cards/"  target="_blank" rel="noreferrer">fiches d&rsquo;intention</a> et la <a href="https://mmornati.github.io/graft/docs/features/policy/"  target="_blank" rel="noreferrer">politique</a>.</li>
+<li><strong>Devenir pilote.</strong> La phase 0 a besoin de deux équipes pilotes : de 20 à 500 ingénieurs, sur GitHub, où les agents ouvrent la plupart des pull requests, et prêtes à noter des fiches pendant au moins quatre semaines. Si c&rsquo;est votre cas, ouvrez une issue sur le <a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer">dépôt</a>.</li>
+</ul>
+<p>Anthropic a dû reconstruire la gestion de versions à cause de la vitesse à laquelle ses agents écrivent du code. La plupart d&rsquo;entre nous n&rsquo;en arriveront pas là. Mais l&rsquo;autre moitié de leur histoire, des ingénieurs qui relisent l&rsquo;intention et disent « non » au lieu de lire chaque ligne, va arriver chez tout le monde. Je préfère construire cette moitié-là au-dessus de git plutôt que de l&rsquo;attendre.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/pas-besoin-de-scion-graft-relecture-des-pull-requests-dagents/cover.jpg"/></item><item><title>L'avenir de l'outillage agentique : MCP Servers vs CLI — Une comparaison basée sur les données</title><link>https://blog.mornati.net/fr/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison/</link><pubDate>Mon, 27 Apr 2026 20:05:48 +0000</pubDate><guid>https://blog.mornati.net/fr/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison/</guid><description/><content:encoded><![CDATA[<p>Alors que les Modèles de Langage (LLMs) évoluent vers des agents de codage autonomes, l&rsquo;une des décisions architecturales les plus importantes est paradoxalement simple : <strong>comment un agent IA doit-il communiquer avec les services externes ?</strong></p>
+<p>Traditionnellement, nous donnions aux LLMs un accès terminal et les laissions invoquer les interfaces en ligne de commande (CLIs). Mais fin 2024, Anthropic a introduit le <strong>Model Context Protocol (MCP)</strong>, commercialisé comme le &ldquo;USB-C de l&rsquo;IA&rdquo;, une alternative structurée qui permet aux agents d&rsquo;interagir avec les services via des schémas JSON typés plutôt que des commandes shell et du texte brut. L&rsquo;engouement a été immédiat et énorme. Des milliers de serveurs MCP ont été publiés en quelques semaines, et chaque assistant IA s&rsquo;est empressé d&rsquo;ajouter le support.</p>
+
+<h2 class="relative group">La réaction contre MCP : Pourquoi les développeurs remettent en question l&rsquo;engouement
+    <div id="la-réaction-contre-mcp--pourquoi-les-développeurs-remettent-en-question-lengouement" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-r%c3%a9action-contre-mcp--pourquoi-les-d%c3%a9veloppeurs-remettent-en-question-lengouement" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Mais en 2025, un contre-courant silencieux a commencé à émerger. Les développeurs qui construisent de vrais systèmes agentiques ont commencé à remarquer quelque chose d&rsquo;inconfortable : <strong>plus ils connectaient de serveurs MCP, plus leurs agents devenaient lents, stupides et coûteux.</strong></p>
+<p>La plainte principale est ce que les ingénieurs ont commencé à appeler <strong>&ldquo;le gonflement de la fenêtre de contexte&rdquo;</strong>. Contrairement aux outils CLI, qu&rsquo;un LLM peut explorer de manière paresseuse via <code>--help</code>, MCP nécessite que tous les schémas d&rsquo;outils enregistrés soient injectés dans le prompt système à l&rsquo;avance. Un seul serveur MCP GitHub avec ~35 endpoints contribue environ <strong>3 000 tokens</strong> de définitions d&rsquo;outils à chaque requête, avant même que l&rsquo;agent n&rsquo;écrive une seule ligne. Connectez cinq serveurs MCP (GitHub, Slack, Kubernetes, Linear, Postgres) et vous brûlez <strong>15 000+ tokens par requête</strong> rien que pour décrire les outils que l&rsquo;agent pourrait ne jamais appeler. À grande échelle, cela peut consommer 25–50% de toute la fenêtre de contexte avant que l&rsquo;agent ne commence à raisonner.</p>
+<p>Les chercheurs de <a href="https://lunar.dev"  target="_blank" rel="noreferrer">lunar.dev</a> ont documenté un autre mode d&rsquo;échec : <strong>l&rsquo;interférence dans l&rsquo;espace des outils</strong>. À mesure que le nombre d&rsquo;outils augmente, les agents peinent à distinguer les outils aux noms similaires (ex: <code>get_status</code>, <code>fetch_status</code>, <code>query_status</code>), causant une mauvaise sélection d&rsquo;outils et des échecs en cascade. Pendant ce temps, les discussions sur <a href="https://reddit.com"  target="_blank" rel="noreferrer">Reddit</a> et les communautés comme <a href="https://thenewstack.io"  target="_blank" rel="noreferrer">The New Stack</a> remettent de plus en plus en question si la surcharge architecturale de MCP est justifiée pour les workflows locaux ou mono-service.</p>
+<p>La communauté des développeurs a également noté que les modèles frontier sont <strong>déjà fortement entraînés sur les outils CLI courants</strong>, <code>git</code>, <code>gh</code>, <code>kubectl</code>, <code>curl</code>, connaissant souvent les bons flags sans aucune description de schéma. Comme l&rsquo;a observé <a href="https://chrlschn.dev"  target="_blank" rel="noreferrer">chrlschn.dev</a> : <em>&ldquo;La divulgation progressive via</em> <code>--help</code> <em>pourrait en fait être plus efficace en tokens que le chargement d&rsquo;un schéma de 3 000 tokens qu&rsquo;on n&rsquo;utilise qu&rsquo;une seule fois.&rdquo;</em></p>
+<p>Alors : la réaction contre MCP est-elle justifiée ? Ou les développeurs jettent-ils le bébé avec l&rsquo;eau du bain ? <strong>Nous avons mené une vraie expérience pour le découvrir</strong>, en testant des opérations GitHub identiques sur quatre approches distinctes avec des données de tokens mesurées.</p>
+<hr>
+
+<h2 class="relative group">L&rsquo;expérience
+    <div id="lexpérience" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lexp%c3%a9rience" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Nous avons testé quatre modalités distinctes pour accomplir des opérations GitHub identiques :</p>
+<table>
+	<thead>
+			<tr>
+					<th>ID</th>
+					<th>Approche</th>
+					<th>Description</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>A</strong></td>
+					<td><code>gh</code> CLI (brut)</td>
+					<td>Commandes shell, sortie texte brut</td>
+			</tr>
+			<tr>
+					<td><strong>A2</strong></td>
+					<td><code>gh</code> CLI + Skill</td>
+					<td>Commandes shell guidées par un fichier <code>skill.md</code></td>
+			</tr>
+			<tr>
+					<td><strong>B</strong></td>
+					<td>MCP GitHub natif</td>
+					<td>Schémas JSON d&rsquo;outils injectés directement</td>
+			</tr>
+			<tr>
+					<td><strong>C</strong></td>
+					<td>Passerelle Nexus-Dev</td>
+					<td>Un seul outil de routage, schémas chargés paresseusement</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Le workflow
+    <div id="le-workflow" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-workflow" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Chaque modalité a effectué les quatre opérations identiques :</p>
+<ol>
+<li>Créer un nouveau repository public</li>
+<li>Créer un issue : <em>&ldquo;Test Issue for Evaluation&rdquo;</em></li>
+<li>Poster un commentaire sur l&rsquo;issue</li>
+<li>Lister et récupérer les issues ouverts</li>
+</ol>
+<p>Les quatre phases ont réussi sans erreurs. Mais en regardant la consommation de tokens, l&rsquo;histoire est très différente.</p>
+<hr>
+
+<h2 class="relative group">Consommation de tokens : Les vrais chiffres
+    <div id="consommation-de-tokens--les-vrais-chiffres" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#consommation-de-tokens--les-vrais-chiffres" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<blockquote><p><strong>Méthode de mesure :</strong> Caractères divisés par 4, correspondant à l&rsquo;approximation du tokenizer cl100k_base utilisé par la plupart des LLMs frontier.</p>
+</blockquote>
+<h3 class="relative group">Tokens par interaction (les 4 opérations ci-dessus)
+    <div id="tokens-par-interaction-les-4-opérations-ci-dessus" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#tokens-par-interaction-les-4-op%c3%a9rations-ci-dessus" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Modalités</th>
+					<th>Tokens d&rsquo;entrée</th>
+					<th>Tokens de sortie</th>
+					<th><strong>Total</strong></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (brut)</td>
+					<td>74</td>
+					<td>150</td>
+					<td><strong>224</strong></td>
+			</tr>
+			<tr>
+					<td>CLI + Skill</td>
+					<td>95</td>
+					<td>149</td>
+					<td><strong>244</strong></td>
+			</tr>
+			<tr>
+					<td>MCP natif</td>
+					<td>86</td>
+					<td>121</td>
+					<td><strong>207</strong></td>
+			</tr>
+			<tr>
+					<td>Passerelle Nexus</td>
+					<td>135</td>
+					<td>111</td>
+					<td><strong>246</strong></td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Surcharge fixe de contexte (chargée une fois par session)
+    <div id="surcharge-fixe-de-contexte-chargée-une-fois-par-session" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#surcharge-fixe-de-contexte-charg%c3%a9e-une-fois-par-session" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Modalités</th>
+					<th>Surcharge de schéma</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (brut)</td>
+					<td><strong>0 tokens</strong> — pas de schéma en amont</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill</td>
+					<td><strong>480 tokens</strong> — fichier skill chargé une fois</td>
+			</tr>
+			<tr>
+					<td>MCP natif</td>
+					<td><strong>~3 062 tokens</strong> — 35 schémas d&rsquo;outils toujours présents</td>
+			</tr>
+			<tr>
+					<td>Passerelle Nexus</td>
+					<td><strong>~20 tokens</strong> — seul le schéma du routeur</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Formule de coût total
+    <div id="formule-de-coût-total" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#formule-de-co%c3%bbt-total" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Pour une session avec <strong>N</strong> opérations :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Modalités</th>
+					<th>Formule</th>
+					<th>N=10</th>
+					<th>N=50</th>
+					<th>N=200</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (brut)</td>
+					<td><code>224N</code></td>
+					<td>2 240</td>
+					<td>11 200</td>
+					<td>44 800</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill</td>
+					<td><code>480 + 244N</code></td>
+					<td>2 920</td>
+					<td>12 680</td>
+					<td>49 280</td>
+			</tr>
+			<tr>
+					<td>MCP natif</td>
+					<td><code>3 062 + 207N</code></td>
+					<td>5 132</td>
+					<td>13 412</td>
+					<td><strong>44 462</strong></td>
+			</tr>
+			<tr>
+					<td>Passerelle Nexus</td>
+					<td><code>20 + 246N</code></td>
+					<td>2 480</td>
+					<td>12 320</td>
+					<td>49 220</td>
+			</tr>
+	</tbody>
+</table>
+<hr>
+
+<h2 class="relative group">Le fichier Skill : Un juste milieu
+    <div id="le-fichier-skill--un-juste-milieu" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-fichier-skill--un-juste-milieu" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Avant que MCP ne soit largement adopté, les équipes ont développé <strong>les fichiers skill</strong>, documents markdown structurés injectés dans le contexte du LLM qui documentent les commandes exactes, les flags et les formats de sortie. Considérez-le comme un mini-manuel que l&rsquo;agent lit avant d&rsquo;agir.</p>
+<blockquote><p>Le fichier skill complet utilisé dans cette expérience est disponible en tant que Gist public : <a href="https://gist.github.com/mmornati/2bba07f11d6e80075cb54f2cf10fa0fb"  target="_blank" rel="noreferrer"><strong>github-cli.skill.md</strong></a></p>
+</blockquote>
+<h3 class="relative group">Ce que fournit le GitHub CLI Skill
+    <div id="ce-que-fournit-le-github-cli-skill" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-fournit-le-github-cli-skill" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-markdown" data-lang="markdown"><span class="line"><span class="cl"><span class="gh"># Skill: GitHub CLI (`gh`) Operations
+</span></span></span><span class="line"><span class="cl"><span class="gu">## Issue Operations
+</span></span></span><span class="line"><span class="cl"><span class="gh"># Always prefer --json for structured output:
+</span></span></span><span class="line"><span class="cl">gh issue list -R &lt;owner&gt;/&lt;repo&gt; --json number,title,body,state,comments
+</span></span><span class="line"><span class="cl">gh issue create -R &lt;owner&gt;/&lt;repo&gt; --title &#34;&lt;title&gt;&#34; --body &#34;&lt;body&gt;&#34;
+</span></span><span class="line"><span class="cl">gh issue comment &lt;issue-number&gt; -R &lt;owner&gt;/&lt;repo&gt; --body &#34;&lt;comment&gt;&#34;</span></span></code></pre></div></div>
+
+<h3 class="relative group">Impact sur la qualité de sortie
+    <div id="impact-sur-la-qualité-de-sortie" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#impact-sur-la-qualit%c3%a9-de-sortie" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p><strong>Sans le skill</strong> (<code>gh issue list</code>), le LLM reçoit :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Showing 1 of 1 open issue in mmornati/mcp-cli-test-repo
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">ID  TITLE                      LABELS  UPDATED               
+</span></span><span class="line"><span class="cl">#1  Test Issue for Evaluation          less than a minute ago</span></span></code></pre></div></div>
+<p>→ Table ASCII avec espaces blancs d&rsquo;alignement. Pas de structure machine-readable. Les dates sont relatives (&ldquo;less than a minute ago&rdquo;), pas de timestamps parseables. Plus du bruit de mise à niveau.</p>
+<p><strong>Avec le skill</strong> (<code>gh issue list --json number,title,body,state,comments</code>) :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">[{</span><span class="nt">&#34;body&#34;</span><span class="p">:</span><span class="s2">&#34;This is a test issue created via CLI with Skill&#34;</span><span class="p">,</span><span class="nt">&#34;comments&#34;</span><span class="p">:[{</span><span class="nt">&#34;id&#34;</span><span class="p">:</span><span class="s2">&#34;IC_kwD...&#34;</span><span class="p">,</span><span class="nt">&#34;body&#34;</span><span class="p">:</span><span class="s2">&#34;This is a comment via CLI with Skill&#34;</span><span class="p">,</span><span class="nt">&#34;createdAt&#34;</span><span class="p">:</span><span class="s2">&#34;2026-04-27T19:04:12Z&#34;</span><span class="p">}],</span><span class="nt">&#34;number&#34;</span><span class="p">:</span><span class="mi">1</span><span class="p">,</span><span class="nt">&#34;state&#34;</span><span class="p">:</span><span class="s2">&#34;OPEN&#34;</span><span class="p">,</span><span class="nt">&#34;title&#34;</span><span class="p">:</span><span class="s2">&#34;Test Issue for Evaluation&#34;</span><span class="p">}]</span></span></span></code></pre></div></div>
+<p>→ Structuré, parseable, sans bruit. Timestamps absolus. IDs machine-readables.</p>
+
+<h3 class="relative group">Analyse du seuil de rentabilité
+    <div id="analyse-du-seuil-de-rentabilité" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#analyse-du-seuil-de-rentabilit%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le fichier skill coûte <strong>480 tokens en upfront</strong>. En échange, la qualité de sortie par opération s&rsquo;améliore considérablement.</p>
+<ul>
+<li>
+<p><strong>Point de croisement CLI vs CLI+Skill :</strong> La surcharge du skill est récupérée après <strong>~24 opérations</strong> dans une session, après quoi la réduction des tokens de sortie se compose.</p>
+</li>
+<li>
+<p><strong>Le vrai gain du skill n&rsquo;est pas juste les tokens</strong>, c&rsquo;est l&rsquo;élimination de la boucle de découverte où le LLM doit exécuter <code>gh --help</code> ou <code>gh issue --help</code> pour trouver les flags. Chaque invocation d&rsquo;aide coûte généralement <strong>400–800 tokens</strong> de sortie supplémentaires à parser.</p>
+</li>
+</ul>
+<hr>
+
+<h2 class="relative group">MCP : Structuré par conception
+    <div id="mcp--structuré-par-conception" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#mcp--structur%c3%a9-par-conception" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">MCP natif (injection de schéma directe)
+    <div id="mcp-natif-injection-de-schéma-directe" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#mcp-natif-injection-de-sch%c3%a9ma-directe" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Avec le serveur MCP GitHub, le LLM n&rsquo;a pas besoin de découvrir quoi que ce soit. Chaque outil est pré-décrit dans le prompt système :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="c1">// Input — compact et typé :
+</span></span></span><span class="line"><span class="cl"><span class="p">{</span><span class="nt">&#34;body&#34;</span><span class="p">:</span> <span class="s2">&#34;This is a test issue&#34;</span><span class="p">,</span> <span class="nt">&#34;method&#34;</span><span class="p">:</span> <span class="s2">&#34;create&#34;</span><span class="p">,</span> <span class="nt">&#34;owner&#34;</span><span class="p">:</span> <span class="s2">&#34;mmornati&#34;</span><span class="p">,</span> <span class="nt">&#34;repo&#34;</span><span class="p">:</span> <span class="s2">&#34;mcp-native-test-repo&#34;</span><span class="p">,</span> <span class="nt">&#34;title&#34;</span><span class="p">:</span> <span class="s2">&#34;Test Issue for Evaluation&#34;</span><span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1">// Output — JSON propre, pas de formatage de table :
+</span></span></span><span class="line"><span class="cl"><span class="p">{</span><span class="nt">&#34;id&#34;</span><span class="p">:</span> <span class="s2">&#34;4338179062&#34;</span><span class="p">,</span> <span class="nt">&#34;url&#34;</span><span class="p">:</span> <span class="s2">&#34;https://github.com/mmornati/mcp-native-test-repo/issues/1&#34;</span><span class="p">}</span></span></span></code></pre></div></div>
+<p>Le coût en tokens par interaction est le <strong>plus bas des quatre modalités (207 tokens)</strong>. Cependant, la <strong>surcharge fixe de 3 062 tokens</strong> est significative, et elle est toujours là, même quand l&rsquo;agent n&rsquo;utilise pas du tout GitHub.</p>
+<p>Si votre assistant IA a 5 serveurs MCP actifs (GitHub, Slack, Kubernetes, Linear, Postgres), vous payez <strong>15 000+ tokens par requête</strong> rien que pour décrire les outils que l&rsquo;agent pourrait ne jamais appeler. À grande échelle avec des sessions longue durée, cela devient rapidement le coût dominant.</p>
+
+<h3 class="relative group">Passerelle Nexus-Dev (chargement paresseux de schéma)
+    <div id="passerelle-nexus-dev-chargement-paresseux-de-schéma" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passerelle-nexus-dev-chargement-paresseux-de-sch%c3%a9ma" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;approche passerelle <a href="https://github.com/mmornati/nexus-dev"  target="_blank" rel="noreferrer">Nexus-Dev</a> est architecturalement élégante : injecter un <strong>outil de routage unique</strong> (<code>invoke_tool</code>) avec ~20 tokens de surcharge de schéma, et laisser l&rsquo;agent demander les schémas d&rsquo;outils à la demande quand il en a besoin.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="c1">// L&#39;agent dispatche vers n&#39;importe quel serveur avec un seul outil :
+</span></span></span><span class="line"><span class="cl"><span class="p">{</span><span class="nt">&#34;server&#34;</span><span class="p">:</span> <span class="s2">&#34;github&#34;</span><span class="p">,</span> <span class="nt">&#34;tool&#34;</span><span class="p">:</span> <span class="s2">&#34;issue_write&#34;</span><span class="p">,</span> <span class="nt">&#34;arguments&#34;</span><span class="p">:</span> <span class="p">{</span><span class="nt">&#34;owner&#34;</span><span class="p">:</span> <span class="s2">&#34;mmornati&#34;</span><span class="p">,</span> <span class="err">...</span><span class="p">}}</span></span></span></code></pre></div></div>
+<p>Les tokens par opération sont légèrement plus élevés (<strong>246</strong>) parce que chaque appel inclut l&rsquo;enveloppe de routage, mais la surcharge fixe est essentiellement zéro quel que soit le nombre de serveurs backend configurés.</p>
+<hr>
+
+<h2 class="relative group">La vraie session dev : Un tableau complètement différent
+    <div id="la-vraie-session-dev--un-tableau-complètement-différent" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-vraie-session-dev--un-tableau-compl%c3%a8tement-diff%c3%a9rent" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Tous les chiffres ci-dessus mesurent le coût <em>d&rsquo;appeler GitHub</em>. Mais ce n&rsquo;est pas comme ça que fonctionnent les vraies sessions de codage.</p>
+<p>Quand un développeur ouvre Claude Code, Cursor ou Antigravity et commence une fonctionnalité, le pattern réel ressemble à ceci :</p>
+<blockquote><p><strong>Prompt 1 :</strong> <em>&ldquo;Fetch issue #42 et aide-moi à planifier l&rsquo;implémentation&rdquo;</em> → <strong>1 opération GitHub</strong><br>
+<strong>Prompts 2–19 :</strong> <em>Codage, debug, refactoring, tests, questions de revue de code</em> → <strong>0 opération GitHub</strong><br>
+<strong>Prompt 20 :</strong> <em>&ldquo;Crée une PR avec mes changements et lie-la à l&rsquo;issue&rdquo;</em> → <strong>1 opération GitHub</strong></p>
+</blockquote><p>Dans cette session de 20 prompts, GitHub a été appelé <strong>deux fois</strong>. Mais certaines de nos modalités vous facturent pour GitHub sur <em>chaque prompt</em>, que vous l&rsquo;appeliez ou non.</p>
+<p>C&rsquo;est la question critique : <strong>quand la surcharge est-elle payée ?</strong></p>
+<table>
+	<thead>
+			<tr>
+					<th>Modalités</th>
+					<th>Quand la surcharge est-elle payée ?</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (brut)</td>
+					<td>Seulement quand une commande <code>gh</code> est réellement exécutée</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (à la demande)</td>
+					<td>Une fois, quand le développeur l&rsquo;invoque explicitement</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (toujours actif, ex: dans <code>.cursorrules</code>)</td>
+					<td><strong>Chaque prompt</strong></td>
+			</tr>
+			<tr>
+					<td>MCP GitHub natif</td>
+					<td><strong>Chaque prompt</strong> (schémas toujours dans le prompt système)</td>
+			</tr>
+			<tr>
+					<td>Passerelle Nexus</td>
+					<td>Chaque prompt, mais seulement ~20 tokens</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Coût en tokens sur une session dev complète (G=2 ops GitHub)
+    <div id="coût-en-tokens-sur-une-session-dev-complète-g2-ops-github" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#co%c3%bbt-en-tokens-sur-une-session-dev-compl%c3%a8te-g2-ops-github" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le tableau suivant montre le coût total réel en tokens pour une session dev où GitHub est appelé exactement <strong>deux fois</strong> (récupérer issue + créer PR), et le reste de la session est du pur codage :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Longueur session</th>
+					<th>CLI (brut)</th>
+					<th>CLI+Skill (à la demande)</th>
+					<th>CLI+Skill (toujours actif)</th>
+					<th>MCP GitHub natif</th>
+					<th>Passerelle Nexus</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>N=5 prompts</td>
+					<td>448</td>
+					<td>968</td>
+					<td>2 888</td>
+					<td>15 724</td>
+					<td>592</td>
+			</tr>
+			<tr>
+					<td>N=10 prompts</td>
+					<td>448</td>
+					<td>968</td>
+					<td>5 288</td>
+					<td>31 034</td>
+					<td>692</td>
+			</tr>
+			<tr>
+					<td>N=20 prompts</td>
+					<td>448</td>
+					<td>968</td>
+					<td>10 088</td>
+					<td><strong>61 654</strong></td>
+					<td>892</td>
+			</tr>
+			<tr>
+					<td>N=50 prompts</td>
+					<td>448</td>
+					<td>968</td>
+					<td>24 488</td>
+					<td><strong>153 514</strong></td>
+					<td>1 492</td>
+			</tr>
+			<tr>
+					<td>N=100 prompts</td>
+					<td>448</td>
+					<td>968</td>
+					<td>48 488</td>
+					<td><strong>306 614</strong></td>
+					<td>2 492</td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p><strong>Données générées par</strong> <code>session_token_model.py</code>. Approximation de token : 1 token ≈ 4 caractères.</p>
+</blockquote><p>Les chiffres sont époustouflants. Dans une <strong>session dev de 50 prompts</strong> avec <strong>2 opérations GitHub</strong> :</p>
+<ul>
+<li><strong>CLI (brut)</strong> coûte <strong>448 tokens</strong> au total pour GitHub, exactement ce que nécessitent ces 2 appels.</li>
+<li><strong>Passerelle Nexus</strong> coûte <strong>1 492 tokens</strong>, toujours négligeable.</li>
+<li><strong>MCP GitHub natif</strong> coûte <strong>153 514 tokens</strong>, dont <strong>99,7% sont gaspillés</strong> en descriptions de schémas dont l&rsquo;agent n&rsquo;avait pas besoin pour 48 des 50 prompts.</li>
+</ul>
+
+<h3 class="relative group">La taxe de schéma : Quelle est la gravité réelle ?
+    <div id="la-taxe-de-schéma--quelle-est-la-gravité-réelle-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-taxe-de-sch%c3%a9ma--quelle-est-la-gravit%c3%a9-r%c3%a9elle-" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Pour une session de 20 prompts avec 2 opérations GitHub, la répartition du MCP natif est :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Tokens</th>
+					<th>% du total</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Surcharge de schéma (3 062 × 20 prompts)</td>
+					<td>61 240</td>
+					<td><strong>99,3 %</strong></td>
+			</tr>
+			<tr>
+					<td>Vrai travail GitHub (2 ops × 207 tokens)</td>
+					<td>414</td>
+					<td>0,7 %</td>
+			</tr>
+			<tr>
+					<td><strong>Total</strong></td>
+					<td><strong>61 654</strong></td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p><strong>Pour chaque 1 token de vrai travail GitHub effectué, le MCP natif vous facture 148 tokens de taxe de schéma.</strong></p>
+</blockquote>
+<h3 class="relative group">Et si GitHub était utilisé plus intensivement ?
+    <div id="et-si-github-était-utilisé-plus-intensivement-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#et-si-github-%c3%a9tait-utilis%c3%a9-plus-intensivement-" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Pour être complet, voici la même session (N=20 prompts) avec différentes fréquences d&rsquo;appels GitHub :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Ops GitHub (G)</th>
+					<th>CLI (brut)</th>
+					<th>CLI+Skill (à la demande)</th>
+					<th>MCP GitHub natif</th>
+					<th>Passerelle Nexus</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>G=1 (fetch only)</td>
+					<td>224</td>
+					<td>724</td>
+					<td>61 447</td>
+					<td>646</td>
+			</tr>
+			<tr>
+					<td>G=2 (fetch + PR)</td>
+					<td>448</td>
+					<td>968</td>
+					<td>61 654</td>
+					<td>892</td>
+			</tr>
+			<tr>
+					<td>G=5 (utilisation active)</td>
+					<td>1 120</td>
+					<td>1 700</td>
+					<td>62 275</td>
+					<td>1 630</td>
+			</tr>
+			<tr>
+					<td>G=10 (utilisation intensive)</td>
+					<td>2 240</td>
+					<td>2 920</td>
+					<td>63 310</td>
+					<td>2 860</td>
+			</tr>
+			<tr>
+					<td>G=20 (chaque prompt)</td>
+					<td>4 480</td>
+					<td>5 360</td>
+					<td>65 380</td>
+					<td>5 320</td>
+			</tr>
+	</tbody>
+</table>
+<p>Remarquez que passer les appels GitHub de G=1 à G=20 déplace à peine le nombre MCP natif (61 447 → 65 380) parce que la surcharge de schéma domine complètement. La passerelle Nexus, par contraste, scales presque linéairement avec l&rsquo;utilisation réelle.</p>
+
+<h3 class="relative group">Note importante sur les fichiers Skill
+    <div id="note-importante-sur-les-fichiers-skill" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#note-importante-sur-les-fichiers-skill" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Quand un fichier skill est stocké dans une configuration au niveau du projet (comme <code>.cursorrules</code> de Cursor, <code>CLAUDE.md</code> de Claude Code, ou le registre de skills d&rsquo;Antigravity), il est injecté dans <strong>chaque prompt</strong> automatiquement, ce qui signifie qu&rsquo;il se comporte comme <strong>toujours actif</strong>, coûtant 480 tokens × N prompts. Cependant, si le développeur référence explicitement le fichier skill seulement lors de l&rsquo;exécution d&rsquo;opérations GitHub (à la demande), il coûte juste 480 tokens une fois par session. Le modèle à la demande est bien plus efficace mais nécessite de la discipline développeur.</p>
+<hr>
+
+<h2 class="relative group">Synthèse : Quelle approche utiliser ?
+    <div id="synthèse--quelle-approche-utiliser-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#synth%c3%a8se--quelle-approche-utiliser-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Matrice de décision
+    <div id="matrice-de-décision" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#matrice-de-d%c3%a9cision" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Critère</th>
+					<th>CLI</th>
+					<th>CLI + Skill</th>
+					<th>MCP natif</th>
+					<th>MCP Passerelle</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Complexité de setup</td>
+					<td>✅ Aucune</td>
+					<td>✅ Minimale</td>
+					<td>⚠️ Rédaction de schéma</td>
+					<td>⚠️ Config passerelle</td>
+			</tr>
+			<tr>
+					<td>Tokens par op</td>
+					<td>✅ Bas</td>
+					<td>✅ Bas</td>
+					<td>✅ Le plus bas</td>
+					<td>⚠️ Modéré</td>
+			</tr>
+			<tr>
+					<td>Surcharge fixe par prompt</td>
+					<td>✅ Zéro</td>
+					<td>✅ Zéro (à la demande)</td>
+					<td>❌ ~3 062 tokens</td>
+					<td>✅ ~20 tokens</td>
+			</tr>
+			<tr>
+					<td>Coût session (N=20, G=2)</td>
+					<td>✅ 448</td>
+					<td>✅ 968</td>
+					<td>❌ 61 654</td>
+					<td>✅ 892</td>
+			</tr>
+			<tr>
+					<td>Fiabilité de sortie</td>
+					<td>❌ Texte fragile</td>
+					<td>⚠️ Meilleur avec <code>--json</code></td>
+					<td>✅ JSON typé</td>
+					<td>✅ JSON typé</td>
+			</tr>
+			<tr>
+					<td>Échelle multi-service</td>
+					<td>✅ Correct</td>
+					<td>✅ Correct</td>
+					<td>❌ Explose le contexte</td>
+					<td>✅ Scale linéairement</td>
+			</tr>
+			<tr>
+					<td>Surcharge de découverte</td>
+					<td>❌ Élevée (boucles <code>--help</code>)</td>
+					<td>✅ Éliminée</td>
+					<td>✅ Éliminée</td>
+					<td>✅ À la demande</td>
+			</tr>
+			<tr>
+					<td>Meilleur pour ratio G/N</td>
+					<td>&lt; 5%</td>
+					<td>5–15%</td>
+					<td>&gt; 40%</td>
+					<td>5–40%</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Recommandations
+    <div id="recommandations" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#recommandations" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p><strong>Utilisez CLI brut</strong> quand :</p>
+<ul>
+<li>Le service a G/N &lt; 5% (appelé rarement dans une session).</li>
+<li>Exécution de scripts ponctuels dans des environnements contraints.</li>
+</ul>
+<p><strong>Utilisez CLI + Skill (à la demande)</strong> quand :</p>
+<ul>
+<li>Le service a G/N &lt; 15% mais vous avez besoin d&rsquo;une sortie structurée fiable.</li>
+<li>Vous voulez zéro surcharge sauf quand le service est réellement invoqué.</li>
+<li>⚠️ Ne <strong>pas</strong> mettre le fichier skill dans <code>.cursorrules</code> ou <code>CLAUDE.md</code>, cela le rend toujours actif et coûte 480 tokens × N prompts.</li>
+</ul>
+<p><strong>Utilisez MCP natif</strong> quand :</p>
+<ul>
+<li>Le service a G/N &gt; 40% (appelé sur presque chaque prompt).</li>
+<li>Vous avez moins de 2–3 serveurs MCP chargés simultanément.</li>
+<li>Exemples : outils système de fichiers, stores mémoire/contexte, bases de données locales dans les sessions data-heavy.</li>
+</ul>
+<p><strong>Utilisez un MCP passerelle</strong> quand :</p>
+<ul>
+<li>L&rsquo;agent utilise beaucoup de services différents à des fréquences variées.</li>
+<li>Vous voulez des sorties structurées de qualité MCP pour les services à fréquence moyenne (G/N 5–40%).</li>
+<li><strong>C&rsquo;est l&rsquo;architecture par défaut recommandée pour les agents de codage généralistes.</strong></li>
+</ul>
+<hr>
+
+<h2 class="relative group">Configuration d&rsquo;un environnement de développement efficace en tokens
+    <div id="configuration-dun-environnement-de-développement-efficace-en-tokens" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuration-dun-environnement-de-d%c3%a9veloppement-efficace-en-tokens" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Compte tenu de tout ce que nous avons mesuré, voici un framework pratique pour configurer votre environnement de codage IA, que vous utilisiez Claude Code, Cursor, Antigravity ou tout agent similaire.</p>
+
+<h3 class="relative group">La décision核心 : Le ratio G/N
+    <div id="la-décision核心--le-ratio-gn" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-d%c3%a9cision%e6%a0%b8%e5%bf%83--le-ratio-gn" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Pour tout service externe, demandez : <strong>&ldquo;Dans une session typique de N prompts, combien de prompts (G) appelleront réellement ce service ?&rdquo;</strong></p>
+<table>
+	<thead>
+			<tr>
+					<th>Ratio G/N</th>
+					<th>Interprétation</th>
+					<th>Approche recommandée</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>&gt; 40%</td>
+					<td>Core pour presque chaque prompt</td>
+					<td><strong>MCP natif</strong> (la surcharge s&rsquo;amortit rapidement)</td>
+			</tr>
+			<tr>
+					<td>15–40%</td>
+					<td>Utilisé régulièrement mais pas constamment</td>
+					<td><strong>MCP passerelle</strong></td>
+			</tr>
+			<tr>
+					<td>5–15%</td>
+					<td>Utilisation occasionnelle</td>
+					<td><strong>MCP passerelle</strong> ou CLI+Skill (à la demande)</td>
+			</tr>
+			<tr>
+					<td>&lt; 5%</td>
+					<td>Utilisation rare, en début/fin de session</td>
+					<td><strong>CLI</strong> ou skill à la demande</td>
+			</tr>
+	</tbody>
+</table>
+<p>Pour le contexte : GitHub dans une session d&rsquo;implémentation de fonctionnalité standard a G/N ≈ 10% (2 ops en 20 prompts). Cela le place fermement dans la zone &ldquo;utilisation occasionnelle&rdquo;, c&rsquo;est pourquoi le MCP natif est un si mauvais fit malgré son efficacité par opération.</p>
+
+<h3 class="relative group">Services par fréquence d&rsquo;utilisation
+    <div id="services-par-fréquence-dutilisation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#services-par-fr%c3%a9quence-dutilisation" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Tous les services ne sont pas égaux. Voici comment les services MCP courants se divisent par ratio G/N typique :</p>
+
+<h4 class="relative group">🟢 Haute fréquence (G/N &gt; 40%) → MCP natif justifié
+    <div id="-haute-fréquence-gn--40--mcp-natif-justifié" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#-haute-fr%c3%a9quence-gn--40--mcp-natif-justifi%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<table>
+	<thead>
+			<tr>
+					<th>Service</th>
+					<th>Pourquoi haute fréquence</th>
+					<th>Alternative CLI</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Système de fichiers / recherche de code</strong></td>
+					<td>Appelé sur presque chaque prompt de codage</td>
+					<td><code>find</code>, <code>grep</code>, <code>cat</code></td>
+			</tr>
+			<tr>
+					<td><strong>Stores mémoire / contexte</strong> (ex: Nexus)</td>
+					<td>Constamment requêté pour le contexte projet</td>
+					<td>—</td>
+			</tr>
+			<tr>
+					<td><strong>Navigateur / rendu web</strong></td>
+					<td>Fréquent dans les sessions frontend</td>
+					<td><code>curl</code> (limité)</td>
+			</tr>
+			<tr>
+					<td><strong>Base de données locale</strong></td>
+					<td>Core quand la session est axée sur les données</td>
+					<td><code>psql</code>, <code>sqlite3</code></td>
+			</tr>
+			<tr>
+					<td><strong>Index de code / embeddings</strong></td>
+					<td>Requêté pour chaque demande &ldquo;trouver similaire&rdquo;</td>
+					<td>—</td>
+			</tr>
+	</tbody>
+</table>
+<p>Pour ceux-ci, la surcharge de schéma s&rsquo;amortit rapidement et les sorties structurées du MCP natif fournissent une réelle valeur sur chaque prompt.</p>
+
+<h4 class="relative group">🟡 Fréquence moyenne (G/N 5–40%) → MCP passerelle
+    <div id="-fréquence-moyenne-gn-540--mcp-passerelle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#-fr%c3%a9quence-moyenne-gn-540--mcp-passerelle" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<table>
+	<thead>
+			<tr>
+					<th>Service</th>
+					<th>Ops typiques/session</th>
+					<th>Meilleure approche</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Linear / Jira</strong></td>
+					<td>Fetch board + mise à jour tickets</td>
+					<td>~5–10 ops</td>
+			</tr>
+			<tr>
+					<td><strong>Slack / Teams</strong></td>
+					<td>Vérifier thread, poster mise à jour</td>
+					<td>~2–5 ops</td>
+			</tr>
+			<tr>
+					<td><strong>Notion / Confluence</strong></td>
+					<td>Chercher docs, mettre à jour notes</td>
+					<td>~2–5 ops</td>
+			</tr>
+			<tr>
+					<td><strong>Sentry / Datadog</strong></td>
+					<td>Investiguer erreurs pendant debug</td>
+					<td>~3–8 ops</td>
+			</tr>
+			<tr>
+					<td><strong>npm / PyPI registry</strong></td>
+					<td>Vérifier versions lors de l&rsquo;ajout de deps</td>
+					<td>~2–6 ops</td>
+			</tr>
+	</tbody>
+</table>
+<p>Pour ceux-ci, la surcharge de schéma MCP natif est difficile à justifier. Un MCP passerelle vous donne des sorties structurées sans le coût fixe.</p>
+
+<h4 class="relative group">🔴 Basse fréquence (G/N &lt; 5%) → CLI ou skill à la demande
+    <div id="-basse-fréquence-gn--5--cli-ou-skill-à-la-demande" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#-basse-fr%c3%a9quence-gn--5--cli-ou-skill-%c3%a0-la-demande" aria-label="Ancre">#</a>
+    </span>
+    
+</h4>
+<table>
+	<thead>
+			<tr>
+					<th>Service</th>
+					<th>Utilisation typique dans une session</th>
+					<th>Meilleure approche</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>GitHub</strong></td>
+					<td>Fetch issue au début, créer PR à la fin</td>
+					<td>CLI + skill à la demande</td>
+			</tr>
+			<tr>
+					<td><strong>Kubernetes / Helm</strong></td>
+					<td>Déployer une fois à la fin d&rsquo;une fonctionnalité</td>
+					<td><code>kubectl</code> + skill</td>
+			</tr>
+			<tr>
+					<td><strong>AWS / GCP / Azure</strong></td>
+					<td>Provisioning infra, rarement en milieu de session</td>
+					<td>CLI <code>aws</code>/<code>gcloud</code></td>
+			</tr>
+			<tr>
+					<td><strong>Stripe / APIs paiement</strong></td>
+					<td>Vérifier paiements test occasionnellement</td>
+					<td><code>curl</code> vers l&rsquo;API</td>
+			</tr>
+			<tr>
+					<td><strong>Outils DNS / domaine</strong></td>
+					<td>Recherches ponctuelles</td>
+					<td><code>dig</code>, <code>nslookup</code></td>
+			</tr>
+	</tbody>
+</table>
+<p>Pour ceux-ci, la taxe de schéma MCP natif est presque entièrement gaspillée. La CLI avec un fichier skill chargé à la demande coûte zéro surcharge quand inactif et deliver clean JSON structuré quand explicitement invoqué.</p>
+
+<h3 class="relative group">Guide de configuration pratique
+    <div id="guide-de-configuration-pratique" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#guide-de-configuration-pratique" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p><strong>Étape 1 : Auditez votre config MCP.</strong> Pour chaque serveur, estimez G/N. Une config typique qui charge naïvement 5 serveurs gaspille ~15 000 tokens par prompt en surcharge de schéma :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="c1">// AVANT : 5 serveurs = ~15 000 tokens/prompt en surcharge de schéma
+</span></span></span><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;mcpServers&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;github&#34;</span><span class="p">:</span>     <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;@github/mcp-server&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;kubernetes&#34;</span><span class="p">:</span> <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;mcp-server-kubernetes&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;slack&#34;</span><span class="p">:</span>      <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;@slack/mcp-server&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;aws&#34;</span><span class="p">:</span>        <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;awslabs.aws-mcp-servers&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;linear&#34;</span><span class="p">:</span>     <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;linear-mcp-server&#34;</span><span class="p">]</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p><strong>Étape 2 : Appliquez le framework G/N :</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="c1">// APRÈS : configuration efficace en tokens
+</span></span></span><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;mcpServers&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="c1">// ✅ MCP natif : G/N &gt; 40%, core pour chaque prompt
+</span></span></span><span class="line"><span class="cl">    <span class="nt">&#34;memory&#34;</span><span class="p">:</span>        <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;@modelcontextprotocol/server-memory&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;filesystem&#34;</span><span class="p">:</span>    <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;@modelcontextprotocol/server-filesystem&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1">// ✅ Passerelle : route vers slack, linear, sentry à la demande ; seul schéma ~20 tokens
+</span></span></span><span class="line"><span class="cl">    <span class="nt">&#34;nexus-gateway&#34;</span><span class="p">:</span> <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;nexus-dev-gateway&#34;</span><span class="p">]</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1">// ✅ github, kubernetes, aws → déplacés vers CLI avec fichiers skill à la demande
+</span></span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p><strong>Étape 3 : Stockez les fichiers skill par service, invoquez à la demande :</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">project/
+</span></span><span class="line"><span class="cl">├── .skills/
+</span></span><span class="line"><span class="cl">│   ├── github-cli.skill.md       ← invoquez lors des ops GitHub
+</span></span><span class="line"><span class="cl">│   ├── kubernetes.skill.md       ← invoquez lors du déploiement
+</span></span><span class="line"><span class="cl">│   └── aws-cli.skill.md          ← invoquez quand vous touchez l&#39;infra
+</span></span><span class="line"><span class="cl">├── CLAUDE.md                     ← seulement les règles vraiment globales ici (gardez minimal)</span></span></code></pre></div></div>
+<blockquote><p>⚠️ Ne mettez jamais les fichiers skill dans <code>.cursorrules</code> ou <code>CLAUDE.md</code> sauf si vous voulez qu&rsquo;ils soient chargés à chaque prompt. Les fichiers skill toujours actifs se comportent comme des mini-schémas MCP, coûtant 480 tokens × N prompts à travers votre session.</p>
+</blockquote><hr>
+
+<h2 class="relative group">Autres services worth testing
+    <div id="autres-services-worth-testing" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#autres-services-worth-testing" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le framework de fréquence de session s&rsquo;applique cohéremment à travers l&rsquo;écosystème :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Service</th>
+					<th>CLI</th>
+					<th>Serveur MCP</th>
+					<th>G/N typique</th>
+					<th>Recommandation</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>GitHub</strong></td>
+					<td><code>gh</code></td>
+					<td>github-mcp-server</td>
+					<td>~5–10%</td>
+					<td>CLI + skill à la demande</td>
+			</tr>
+			<tr>
+					<td><strong>Kubernetes</strong></td>
+					<td><code>kubectl</code></td>
+					<td>kubernetes-mcp-server</td>
+					<td>~2–5%</td>
+					<td>CLI + skill à la demande</td>
+			</tr>
+			<tr>
+					<td><strong>PostgreSQL</strong></td>
+					<td><code>psql</code></td>
+					<td>postgres-mcp-server</td>
+					<td>~40–80% (sessions data)</td>
+					<td>MCP natif si data-heavy</td>
+			</tr>
+			<tr>
+					<td><strong>Slack</strong></td>
+					<td><code>curl</code> + API</td>
+					<td>slack-mcp-server</td>
+					<td>~10–20%</td>
+					<td>MCP passerelle</td>
+			</tr>
+			<tr>
+					<td><strong>Linear / Jira</strong></td>
+					<td><code>curl</code> + API</td>
+					<td>linear-mcp-server</td>
+					<td>~15–25%</td>
+					<td>MCP passerelle</td>
+			</tr>
+			<tr>
+					<td><strong>AWS</strong></td>
+					<td><code>aws</code> CLI</td>
+					<td>awslabs aws-mcp</td>
+					<td>~2–5%</td>
+					<td>CLI + skill à la demande</td>
+			</tr>
+			<tr>
+					<td><strong>Sentry</strong></td>
+					<td><code>curl</code> + API</td>
+					<td>sentry-mcp-server</td>
+					<td>~10–30%</td>
+					<td>MCP passerelle</td>
+			</tr>
+			<tr>
+					<td><strong>Système de fichiers / Mémoire</strong></td>
+					<td><code>find</code>, <code>cat</code></td>
+					<td>mcp-server-memory</td>
+					<td>~60–90%</td>
+					<td>MCP natif</td>
+			</tr>
+	</tbody>
+</table>
+<p>La bonne réponse dépend de votre <strong>type de session</strong>. Une session d&rsquo;analyse de données PostgreSQL-heavy a un profil G/N complètement différent d&rsquo;une session d&rsquo;implémentation de fonctionnalité où vous ne touchez la base de données qu&rsquo;à la fin pour une migration de schéma.</p>
+<hr>
+
+<h2 class="relative group">L&rsquo;hypothèse du chemin heureux : Ce que ces chiffres n&rsquo;incluent pas
+    <div id="lhypothèse-du-chemin-heureux--ce-que-ces-chiffres-nincluent-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lhypoth%c3%a8se-du-chemin-heureux--ce-que-ces-chiffres-nincluent-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Tout ce qui a été mesuré suppose que le LLM <strong>choisit toujours le bon outil, utilise les bons flags et génère des paramètres valides du premier coup</strong>. En réalité, ce n&rsquo;est pas le cas.</p>
+<p>C&rsquo;est une mise en garde importante. Nos chiffres de tokens sont des lower bounds, ils représentent le cas idéal. Les sessions agentiques réelles sont plus désordonnées.</p>
+
+<h3 class="relative group">Ce que dit la recherche sur la précision des outils LLM
+    <div id="ce-que-dit-la-recherche-sur-la-précision-des-outils-llm" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-dit-la-recherche-sur-la-pr%c3%a9cision-des-outils-llm" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le <a href="https://gorilla.cs.berkeley.edu/leaderboard.html"  target="_blank" rel="noreferrer">Berkeley Function Calling Leaderboard (BFCL)</a> est le benchmark le plus cité pour la précision d&rsquo;utilisation d&rsquo;outils. Principales découvertes de 2024–2025 :</p>
+<ul>
+<li><strong>Appels de fonctions simples, single-turn :</strong> Les top modèles (GPT-4o, Claude 3.5/4, Gemini) atteignent <strong>&gt;90% de précision</strong> dans des scénarios bien définis et isolés.</li>
+<li><strong>Tâches complexes, multi-turn, agentiques :</strong> La précision chute significativement, BFCL v4 (2025–2026) montre une <strong>moyenne de ~58%</strong> à travers tous les modèles, avec les top modèles scorant <strong>~73%</strong> sur la suite de tests complète.</li>
+<li><strong>Détection de pertinence</strong> (savoir quand <em>ne pas</em> appeler un outil) reste un point faible cohérent.</li>
+</ul>
+<p>Ces chiffres ne correspondent pas directement à nos scénarios, mais ils établissent une baseline importante : <strong>même les top modèles échouent à choisir ou appeler le bon outil correctement 10–40% du temps dans des environnements complexes, multi-outils.</strong></p>
+
+<h3 class="relative group">Ce que coûte un échec en tokens
+    <div id="ce-que-coûte-un-échec-en-tokens" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-co%c3%bbte-un-%c3%a9chec-en-tokens" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Quand un agent choisit le mauvais outil ou utilise de mauvais paramètres, le cycle d&rsquo;échec typique ressemble à :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">1. L&#39;agent génère un mauvais appel d&#39;outil / flag             → ~100 tokens output
+</span></span><span class="line"><span class="cl">2. L&#39;outil retourne un message d&#39;erreur                         → ~50–200 tokens input
+</span></span><span class="line"><span class="cl">3. L&#39;agent raisonne sur l&#39;erreur et réessaie                   → ~150 tokens output
+</span></span><span class="line"><span class="cl">4. (Répétez 1–3 jusqu&#39;à correct ou max retries)</span></span></code></pre></div></div>
+<p>Un seul erreur récupérable coûte environ <strong>300–600 tokens supplémentaires</strong>. La recherche sur les agents style ReAct montre que dans certains pipelines, plus de <strong>90% des tentatives de retry ciblent des erreurs structurellement impossibles à corriger</strong> (noms d&rsquo;outils hallucinés, paramètres invalides), ce qui signifie que l&rsquo;agent brûle des tokens sur des boucles qui ne peuvent que se terminer en intervention humaine ou reset hard.</p>
+
+<h3 class="relative group">Comment cela affecte chaque modalité différemment
+    <div id="comment-cela-affecte-chaque-modalité-différemment" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-cela-affecte-chaque-modalit%c3%a9-diff%c3%a9remment" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Modalités</th>
+					<th>Mode d&rsquo;échec primaire</th>
+					<th>Surcharge de retry</th>
+					<th>Pourquoi</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>CLI (brut)</strong></td>
+					<td>Flags hallucinés, mauvais sous-commandes</td>
+					<td><strong>Haute</strong></td>
+					<td>Interface texte seul ; l&rsquo;agent infère la syntaxe à partir des données d&rsquo;entraînement seules</td>
+			</tr>
+			<tr>
+					<td><strong>CLI + Skill</strong></td>
+					<td>Mauvais flag malgré le guidage du skill</td>
+					<td><strong>Moyenne</strong></td>
+					<td>Le skill préempt la plupart des erreurs communes ; certains cas limites restent</td>
+			</tr>
+			<tr>
+					<td><strong>MCP natif</strong></td>
+					<td>Mauvaise sélection d&rsquo;outil parmi un grand schéma</td>
+					<td><strong>Moyenne-Faible</strong></td>
+					<td>Le schéma typé empêche les erreurs de paramétrage ; le risque de confusion d&rsquo;outils grandit avec la taille du schéma</td>
+			</tr>
+			<tr>
+					<td><strong>Passerelle Nexus</strong></td>
+					<td>Requête mal routée</td>
+					<td><strong>Faible</strong></td>
+					<td>Un seul routeur avec des labels sémantiques clairs ; schéma appliqué en aval</td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p><strong>La découverte contre-intuitive de la recherche :</strong> Le MCP natif a en fait des <em>taux d&rsquo;erreur de paramétrage plus bas</em> que la CLI brute pour le même service, parce que le LLM reçoit une signature de fonction précise et typée au lieu d&rsquo;inférer les flags de la documentation. La surcharge de schéma est coûteuse, mais elle réduit bien une classe d&rsquo;erreurs.</p>
+</blockquote>
+<h3 class="relative group">Estimation de la surcharge réelle
+    <div id="estimation-de-la-surcharge-réelle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#estimation-de-la-surcharge-r%c3%a9elle" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Sans données empiriques précises pour nos workflows spécifiques, nous pouvons estimer le coût en tokens ajusté aux erreurs en utilisant une hypothèse conservatrice : dans une session de codage réelle, l&rsquo;agent fait <strong>~1 erreur récupérable par 5 opérations GitHub</strong> (un taux d&rsquo;erreur de 20%, cohérent avec la performance mid-range BFCL sur les tâches agentiques).</p>
+<p>Avec G=2 opérations GitHub par session, cela arrondit à approximativement une erreur/retry supplémentaire par 2–3 sessions, donc la surcharge d&rsquo;erreur par session est petite mais non nulle :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Modalités</th>
+					<th>Coût session idéal (N=20, G=2)</th>
+					<th>Estimation ajustée aux erreurs (+1 retry/session @ 400t)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (brut)</td>
+					<td>448</td>
+					<td><strong>848</strong> (+89%)</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (à la demande)</td>
+					<td>968</td>
+					<td><strong>1 168</strong> (+21%)</td>
+			</tr>
+			<tr>
+					<td>MCP natif</td>
+					<td>61 654</td>
+					<td><strong>61 954</strong> (+0,5%)</td>
+			</tr>
+			<tr>
+					<td>Passerelle Nexus</td>
+					<td>892</td>
+					<td><strong>1 092</strong> (+22%)</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Observation clé :</strong> La surcharge d&rsquo;erreur frappe CLI (brut) le plus durement en termes relatifs (+89%), parce qu&rsquo;il n&rsquo;y a pas de schéma pour attraper les mauvais paramètres avant l&rsquo;exécution. Pour le MCP natif, l&rsquo;ajustement aux erreurs est statistiquement invisible (0,5%), parce que la taxe de schéma domine déjà d&rsquo;un ordre de grandeur.</p>
+<blockquote><p>⚠️ <strong>Note de méthodologie :</strong> Tous les chiffres de tokens dans cet article représentent le <strong>scénario happy-path, single-attempt</strong>. Les estimations ajustées aux erreurs ci-dessus sont extrapolées des données du benchmark BFCL et de la recherche générale sur les agents style ReAct. Ce sont des approximations, pas des valeurs mesurées. Les taux d&rsquo;erreur réels varient significativement selon le modèle, la qualité du prompt, la clarté du schéma et l&rsquo;ambiguïté de la tâche. Your mileage will vary.</p>
+</blockquote><hr>
+
+<h2 class="relative group">Conclusion
+    <div id="conclusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#conclusion" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Notre expérience avec de vraies opérations GitHub, créant des repos, ouvrant des issues, postant des commentaires et requêtant des résultats, confirme que la réaction contre MCP est <strong>partiellement justifiée, mais manque la vraie solution</strong>.</p>
+
+<h3 class="relative group">Les chiffres qui comptent le plus
+    <div id="les-chiffres-qui-comptent-le-plus" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-chiffres-qui-comptent-le-plus" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le coût isolé par opération raconte une histoire :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Modalités</th>
+					<th>Tokens par op</th>
+					<th>Surcharge session</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (brut)</td>
+					<td>224</td>
+					<td>0</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (à la demande)</td>
+					<td>244</td>
+					<td>480 (une fois)</td>
+			</tr>
+			<tr>
+					<td>MCP GitHub natif</td>
+					<td><strong>207</strong></td>
+					<td><strong>3 062 par prompt</strong></td>
+			</tr>
+			<tr>
+					<td>Passerelle Nexus</td>
+					<td>246</td>
+					<td>20 par prompt</td>
+			</tr>
+	</tbody>
+</table>
+<p>Mais le <strong>coût réel de la session dev</strong> (N=20 prompts, G=2 ops GitHub, fetch issue + créer PR) raconte l&rsquo;histoire qui compte vraiment :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Modalités</th>
+					<th>Coût session réel</th>
+					<th>vs. baseline CLI</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (brut)</td>
+					<td><strong>448 tokens</strong></td>
+					<td>—</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (à la demande)</td>
+					<td><strong>968 tokens</strong></td>
+					<td>2,2×</td>
+			</tr>
+			<tr>
+					<td>Passerelle Nexus</td>
+					<td><strong>892 tokens</strong></td>
+					<td>2,0×</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (toujours actif)</td>
+					<td><strong>10 088 tokens</strong></td>
+					<td>22×</td>
+			</tr>
+			<tr>
+					<td>MCP GitHub natif</td>
+					<td><strong>61 654 tokens</strong></td>
+					<td><strong>137×</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>À N=50 prompts, le MCP natif atteint <strong>153 514 tokens</strong> pour les mêmes 2 appels GitHub, avec <strong>99,7% gaspillés en descriptions de schémas qui n&rsquo;ont jamais été nécessaires</strong>.</p>
+
+<h3 class="relative group">Trois conclusions
+    <div id="trois-conclusions" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#trois-conclusions" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p><strong>1. La réaction contre MCP est réelle, mais la cible est mauvaise.</strong> Le problème n&rsquo;est pas le protocole. C&rsquo;est le <em>pattern d&rsquo;injection natif</em>, qui charge chaque schéma dans chaque prompt. Revenir à la CLI brute échange un ensemble de problèmes (gonflement de schéma) pour un autre (sortie texte fragile, boucles de découverte <code>--help</code>).</p>
+<p><strong>2. La fréquence de service (ratio G/N) est la variable manquante dans chaque débat MCP vs CLI.</strong> GitHub a G/N ≈ 5–10% dans une session dev typique, il appartient à la zone CLI+skill. Les outils système de fichiers et les stores mémoire ont G/N &gt; 60%, ils appartiennent à la zone MCP natif. Concevez votre chaîne d&rsquo;outils autour de vos patterns d&rsquo;utilisation réels, pas du cycle de hype.</p>
+<p><strong>3. Le pattern passerelle est la bonne architecture par défaut.</strong> Surcharge fixe quasi-nulle (~20 tokens/prompt), sorties structurées de qualité MCP, et scale linéairement quel que soit le nombre de services backend configurés. Pairz-le avec des fichiers skill à la demande pour les services CLI low-frequency, et gardez le MCP natif seulement pour les outils que votre agent appelle sur presque chaque prompt.</p>
+<p>La question que chaque équipe construisant des agents IA devrait se poser n&rsquo;est pas &ldquo;devrions-nous utiliser MCP ?&rdquo; mais : <strong>&ldquo;Quel est le ratio G/N de ce service dans nos sessions, et payons-nous la taxe de schéma inutilement ?&rdquo;</strong></p>
+<hr>
+<p><em>Tous les tests ont été exécutés en utilisant GitHub CLI v2.89.0, le</em> <code>github-mcp-server</code><em>, et la passerelle</em> <code>nexus-dev</code><em>sur macOS. Le fichier skill CLI est publié en tant que</em> <a href="https://gist.github.com/mmornati/2bba07f11d6e80075cb54f2cf10fa0fb"  target="_blank" rel="noreferrer"><em>Gist public</em></a><em>. Les estimations de tokens utilisent l&rsquo;approximation 1 token ≈ 4 caractères (cl100k_base).</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison/cover.png"/></item></channel></rss>

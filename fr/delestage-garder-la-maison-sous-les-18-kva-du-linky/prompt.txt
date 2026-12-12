@@ -1,0 +1,45 @@
+RECETTE : délestage automatique sous la puissance souscrite du compteur (Home Assistant)
+Source : https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/
+
+Tu vas m'aider à construire cette automatisation dans MON Home Assistant. Ne copie pas le code de quelqu'un d'autre : pars de mon compteur et de mes appareils.
+
+AVANT D'ÉCRIRE QUOI QUE CE SOIT
+1. Trouve les relevés de mon compteur : puissance apparente totale (VA) et, si elles existent, puissance et courant par phase. Dis-moi à quel rythme chacun se met vraiment à jour (regarde l'historique, pas la documentation).
+2. Trouve ma puissance souscrite (kVA) et si mon installation est en monophasé ou en triphasé.
+3. Liste les grosses charges que je peux piloter depuis Home Assistant (cumulus, borne de recharge, radiateurs...) : l'interrupteur qui commande chacune, son compteur de puissance, sa puissance habituelle et la phase sur laquelle elle est (déduis-la de l'historique : quelle phase monte quand la charge démarre).
+4. Liste les automatisations qui allument ou éteignent déjà ces charges (heures creuses, surplus solaire, détecteurs « ballon chaud »...).
+5. Lis au moins une semaine d'historique : maximum du total, maximum par phase, et si une phase a déjà dépassé (puissance souscrite / 3) sans que le compteur coupe.
+6. Pose-moi les questions utiles, puis attends mes réponses : l'ordre des charges, ce qui ne doit JAMAIS être coupé, le seuil, comment je veux être prévenu.
+Si tu n'as pas accès à mon Home Assistant, demande-moi ces informations au lieu de les supposer.
+
+CE QUE JE VEUX
+A. Un seuil sous la puissance souscrite (commence à 1,5 kVA en dessous), réglable depuis un helper.
+B. Dépassement = le total au-dessus du seuil. En option : une limite de courant par phase, désactivée par défaut.
+C. Deux relevés, jamais un seul : le premier relevé au-dessus enregistre son propre horodatage (le last_reported du capteur, pas now()). Une charge n'est coupée que sur un relevé suivant, plus récent d'au moins 30 s, toujours au-dessus.
+D. Une charge par étape, dans un ordre fixe (le stockage thermique d'abord, la voiture en dernier), au moins 90 s entre deux coupures. Une charge n'est candidate que si elle consomme maintenant (compteur > 300 W et interrupteur en position de marche). Si une seule phase dépasse, seules les charges de cette phase sont candidates.
+E. Remise en marche dans l'ordre inverse (dernière coupée, première rallumée), une à la fois, quand le total est resté sous (seuil - puissance de cette charge - 1 kVA) pendant 10 minutes d'affilée. Le relevé doit dater de moins de 3 minutes.
+F. Un cumulus n'est rallumé que si le cycle qui l'avait allumé le ferait encore tourner maintenant (heures creuses toujours en cours, chauffe solaire toujours active). Sinon il reste éteint et sa chauffe est marquée incomplète pour le rattrapage existant.
+G. Une seule notification tant que le délestage est actif, mise à jour sur place, retirée quand tout est revenu. S'il ne reste rien à couper et que ça dépasse toujours : une alerte avec le relevé et les gros consommateurs, au plus toutes les 30 minutes.
+H. Une ligne de journal pour chaque coupure et chaque remise en marche : charge, puissance, relevé, seuil, raison.
+
+GARDE-FOUS (non négociables)
+- Relevé du compteur indisponible ou pas un nombre : ne rien couper, ne rien rallumer. Les charges déjà coupées le restent.
+- L'état (« coupée par le délestage », le début de la période calme) vit dans des helpers qui survivent au redémarrage. Après un redémarrage, rien ne revient trop tôt et rien n'est oublié. Au démarrage, une marque de dépassement de plus de 3 minutes est abandonnée.
+- Ne jamais se battre : si une personne ou une autre automatisation rallume une charge coupée, efface son drapeau et laisse-la tranquille pendant une heure.
+- Vérifie chaque automatisation existante de ces charges : une charge coupée ne doit pas être prise pour une charge qui a terminé (un cumulus à moins de 50 W parce qu'il est coupé n'est PAS un ballon chaud).
+- Un interrupteur de pause : tant qu'il est activé, rien de nouveau n'est coupé ; ce qui est déjà coupé revient selon la règle normale, jamais tout d'un coup.
+- Ne jamais couper : la pompe à chaleur, un lave-linge ou un sèche-linge en plein cycle, une charge sans interrupteur vérifié.
+
+CAS DE TEST (faits réels, novembre 2026, triphasé 18 kVA)
+1. Un relevé à 16,8 kVA, le suivant à 15,9 kVA -> rien n'est coupé.
+2. 17,1 kVA sur deux relevés à 60 s d'écart, les deux cumulus en marche -> le premier cumulus de la liste est coupé, et lui seul.
+3. Toujours au-dessus 90 s plus tard -> le second cumulus est coupé. Toujours au-dessus ensuite -> la borne est mise en pause.
+4. Total à 12,4 kVA pendant 10 minutes, dernière charge coupée = un cumulus de 2,9 kW, seuil 16,5 -> il revient (12,4 < 16,5 - 2,9 - 1 = 12,6). L'autre attend 10 minutes de plus.
+5. Home Assistant redémarre 4 minutes après le début de ces 10 minutes -> rien ne revient trop tôt, et le décompte n'est pas perdu.
+6. Un cumulus coupé à 23 h en heures creuses, les heures creuses finissent à 6 h 30 avant la remise en marche -> il reste éteint, marqué incomplet.
+7. Quelqu'un rallume à la main un cumulus coupé -> le délestage lâche prise pendant une heure et coupe la charge suivante si ça dépasse toujours.
+8. Le compteur devient indisponible pendant que deux charges sont coupées -> rien ne change jusqu'à son retour.
+9. Une phase entre 7,4 et 8,9 kVA pendant 85 minutes, total sous la puissance souscrite, aucune coupure du compteur -> rien à faire (dans mes données, le compteur coupe sur le total). Vérifie-le dans TON historique avant de t'appuyer dessus.
+
+MÉTHODE
+Donne-moi d'abord un plan court et tes questions. Ensuite écris l'automatisation avec mes entités et explique chaque seuil. Commence par un mode à blanc : les mêmes règles, mais seulement des lignes de journal (« couperait X »), pendant une semaine. Puis montre-moi comment la tester avec de faux relevés (horodatages dans le passé pour sauter les attentes, et un vrai redémarrage au milieu) avant de la laisser piloter quoi que ce soit.
