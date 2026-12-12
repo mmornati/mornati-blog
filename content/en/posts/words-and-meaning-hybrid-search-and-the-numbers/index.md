@@ -22,7 +22,7 @@ cover: cover.jpg
 showHero: true
 keyfigure: 'Hybrid 0.78, words alone 0.78: better on 8 questions, worse on 7'
 description: "Words find what you name, vectors find what you mean: hybrid search combines the two. On my benchmark's 60 questions, it puts the right answer first more often and clearly wins on commands, yet it doesn't move the average: it improves 8 questions and worsens 7. How hass-mcp merges the two lists, why rank fusion (RRF), recommended everywhere, does worse in my house, and what the whole series says about giving a house to an LLM to read."
-summary: "The last post of the series. Two ways to combine two engines (adding scores, or ranks), the detail of hass-mcp's formula, and the full benchmark: eight engines, confidence intervals, wins and losses question by question. The problem it found (two score scales that don't speak to each other), what that changes for an assistant that acts on the first result, what I didn't measure, and the series' three ideas on one page."
+summary: "The last post of the series. Two ways to combine two engines (adding scores, or ranks), the detail of hass-mcp's formula, and the full benchmark: eight engines, confidence intervals, wins and losses question by question. The problem it found (two score scales that don't speak to each other), an end-to-end test with Claude Sonnet on my real house (97% right first choices with hybrid, 92% with words only), what I didn't measure, and the series' three ideas on one page."
 ---
 
 Two questions from the benchmark, two engines, and the first result of each.
@@ -127,6 +127,35 @@ The reason mirrors the previous one. Rank fusion gives **both juries the same we
 
 The right fusion, for this house, is probably in between: ranks rather than raw scores, with more weight on words, or word scores normalised per question. But with 60 questions, tuning those weights would mean tuning them *on* the benchmark: you'd first need more questions, and to keep some aside to check.
 
+### And with a real assistant?
+
+The benchmark measures search alone. An assistant chooses its words, filters, tries again. So I asked the 60 questions to **Claude Sonnet**, through Claude Code on the command line (`claude -p`). It had only hass-mcp's tools, read-only, connected to my real house. One conversation per question, two setups: words only (vectors switched off), and hybrid. It was asked to finish with the entities it would use.
+
+| Per question (60 questions, one conversation each) | Words only | Hybrid |
+|---|---|---|
+| Right entity first (original list) | 83% | 88% |
+| Right entity first (after review) | 92% | **97%** |
+| Right entity among those named (after review) | 98% | 97% |
+| Tool calls | 1.6 | 1.5 |
+| Tokens read by the conversation | 59,000 | 58,700 |
+| of which tool answers (median) | 843 | 1,101 |
+| Duration (median) | 7.4 s | 7.7 s |
+
+The "review" is the same method as in the first post. On 6 questions, the model found right answers my list lacked, and I checked them against the registries. For instance, the MQTT group that drives all the living room spots, or the house's instantaneous power as measured by the Ecojoko meter. Other answers were rejected: the router instead of the internet box, the cameras for "someone prowling".
+
+Four things stand out.
+
+**The assistant does far better than search alone**: 92 to 97% right first choices, against 70 to 75% on the benchmark. It doesn't search the user's sentence, it rewrites it. "Coupe la prise du frigo du garage" (switch off the garage fridge plug) becomes `prise frigo garage`: the verb goes, and so does the hybrid failure shown above. It adds a filter (`domain: light`) when the question is about lights. It translates, and it runs a second search when the first one isn't convincing. It chose `hybrid` mode in over 80% of its searches without being asked, because the tool's description recommends it.
+
+**Hybrid wins 3 questions and loses none.** That is +5 points of right first choices, with an interval of 0 to +12. Small, but this time everything points the same way. The three wins are telling:
+*   "Freezing Outside": the exact name, which the model itself rewrote as `outdoor temperature`. With words only, it stopped at the outdoor temperature. With hybrid, a second search (`freeze frost outside`) found the right sensor by meaning.
+*   "Le linge est-il sec" (is the laundry dry): only vectors find `binary_sensor.clothes_dryer`.
+*   "La box internet marche bien" (is the internet box working): hybrid finds the Livebox's connection status. With words only, it finds the router's.
+
+**Tokens aren't where you'd expect.** A conversation reads about 59,000 tokens. Almost all of it comes from Claude Code's instructions and the description of the 36 tools. The search answer weighs about 1,000 tokens. Picking a better engine costs almost nothing in tokens. A wrong engine costs a wrong action.
+
+**The remaining failures are ambiguous questions, not failed searches.** For "someone is prowling around the house", the model looked at the cameras rather than the person detectors. For "is the wine kept cool", it took the cellar temperature rather than the wine cooler. A human might have hesitated too.
+
 ### What it means for an assistant
 
 *   **The first result matters more than the average.** An assistant that acts ("turn off", "switch off") often takes the first one. A search that puts the right answer second isn't "almost right": it turns off the wrong light.
@@ -135,7 +164,7 @@ The right fusion, for this house, is probably in between: ranks rather than raw 
 
 ### What I didn't measure
 
-*   **A real assistant, end to end.** This benchmark measures search, not conversation. How many tool calls, tokens and right actions an LLM gets with each engine remains to be measured.
+*   **Several runs.** Each question was asked to the assistant only once, and an LLM doesn't always answer the same way. The 5-point gap between words and hybrid would deserve three or five runs.
 *   **Other houses.** 60 questions written about *my* house, with *my* names. A house named cleanly in the UI, in a single language, would give other numbers, probably kinder to words.
 *   **Other embedding models.** The MTEB leaderboard lists dozens, bigger and often better. Mine was chosen for its size and its languages.
 
@@ -153,7 +182,7 @@ This work produced [a fix for hass-mcp](https://github.com/mmornati/hass-mcp/pul
 
 ## How this was made
 
-The benchmark is the one from the [first post](/why-an-llm-cannot-find-the-living-room-light/): 60 questions in five families, right answers chosen from the registries then completed by reviewing every engine's top five, a frozen copy of my house from 12 December 2026, hass-mcp 1.1.3, an M4 MacBook. Hybrid is the `hybrid` mode of `search_entities`, as it runs in my house. Rank fusion combines the same two lists of 50 candidates, with Cormack and colleagues' formula. The intervals are paired bootstraps with 10,000 draws. The text was written with Claude Code, and every number comes from a measurement made that day.
+The benchmark is the one from the [first post](/why-an-llm-cannot-find-the-living-room-light/): 60 questions in five families, right answers chosen from the registries then completed by reviewing every engine's top five, a frozen copy of my house from 12 December 2026, hass-mcp 1.1.3, an M4 MacBook. Hybrid is the `hybrid` mode of `search_entities`, as it runs in my house. Rank fusion combines the same two lists of 50 candidates, with Cormack and colleagues' formula. The end-to-end test used Claude Code 2.1.337 in `claude -p` mode, with the Sonnet model, no built-in tools and no MCP server other than hass-mcp 1.1.3 in read-only mode. Two servers stayed up for the whole test, one without vectors and one with a ready index. The 120 conversations would have cost about 3 dollars at API prices. The intervals are paired bootstraps with 10,000 draws. The text was written with Claude Code, and every number comes from a measurement made that day.
 
 ## Sources
 

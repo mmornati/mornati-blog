@@ -22,7 +22,7 @@ cover: cover.jpg
 showHero: true
 keyfigure: 'Hybride 0,78, mots seuls 0,78 : meilleure sur 8 questions, moins bonne sur 7'
 description: "Les mots trouvent ce qu'on nomme, les vecteurs trouvent ce qu'on veut dire : la recherche hybride combine les deux. Sur les 60 questions de mon banc d'essai, elle met plus souvent la bonne réponse en premier, gagne nettement sur les commandes, et ne change pourtant pas la moyenne : elle améliore 8 questions et en dégrade 7. Comment hass-mcp fusionne les deux listes, pourquoi la fusion par rangs (RRF), recommandée partout, fait moins bien chez moi, et ce que la série entière dit de la façon de donner une maison à lire à un LLM."
-summary: "Dernier article de la série. Deux façons de combiner deux moteurs (additionner des scores, ou des rangs), le détail de la formule de hass-mcp, et le banc d'essai complet : huit moteurs, intervalles de confiance, gains et pertes question par question. Le problème trouvé (deux échelles de scores qui ne se parlent pas), ce que ça change pour un assistant qui agit sur le premier résultat, ce que je n'ai pas mesuré, et les trois idées de la série en une page."
+summary: "Dernier article de la série. Deux façons de combiner deux moteurs (additionner des scores, ou des rangs), le détail de la formule de hass-mcp, et le banc d'essai complet : huit moteurs, intervalles de confiance, gains et pertes question par question. Le problème trouvé (deux échelles de scores qui ne se parlent pas), un test de bout en bout avec Claude Sonnet sur ma vraie maison (97 % de bons premiers choix en hybride, 92 % en mots seuls), ce que je n'ai pas mesuré, et les trois idées de la série en une page."
 ---
 
 Deux questions du banc d'essai, deux moteurs, et le premier résultat de chacun.
@@ -127,6 +127,35 @@ La raison est symétrique de la précédente. La fusion par rangs donne **le mê
 
 La bonne fusion, pour cette maison, est probablement entre les deux : des rangs plutôt que des scores bruts, avec plus de poids pour les mots, ou des scores de mots normalisés par question. Mais avec 60 questions, ajuster ces poids reviendrait à les ajuster *sur* le banc d'essai : il faudrait d'abord plus de questions, et en garder une partie de côté pour vérifier.
 
+### Et avec un vrai assistant ?
+
+Le banc mesure la recherche seule. Un assistant, lui, choisit ses mots, filtre, recommence. J'ai donc posé les 60 questions à **Claude Sonnet**, à travers Claude Code en ligne de commande (`claude -p`). Il n'avait que les outils de hass-mcp, en lecture seule, branchés sur ma vraie maison. Une conversation par question, deux configurations : les mots seuls (vecteurs coupés), et l'hybride. On lui demandait de terminer par les entités qu'il utiliserait.
+
+| Par question (60 questions, une conversation chacune) | Mots seuls | Hybride |
+|---|---|---|
+| Bonne entité en premier (liste d'origine) | 83 % | 88 % |
+| Bonne entité en premier (après relecture) | 92 % | **97 %** |
+| Bonne entité parmi celles citées (après relecture) | 98 % | 97 % |
+| Appels d'outils | 1,6 | 1,5 |
+| Tokens lus par la conversation | 59 000 | 58 700 |
+| dont réponses des outils (médiane) | 843 | 1 101 |
+| Durée (médiane) | 7,4 s | 7,7 s |
+
+La « relecture » est la même méthode qu'au premier article. Sur 6 questions, le modèle a trouvé des réponses justes qui manquaient à ma liste, et je les ai vérifiées dans les registres. Par exemple, le groupe MQTT qui pilote tous les spots du salon, ou la puissance instantanée de la maison mesurée par l'Ecojoko. D'autres réponses ont été refusées : le routeur au lieu de la box, les caméras pour « quelqu'un rôde ».
+
+Quatre choses ressortent.
+
+**L'assistant fait bien mieux que la recherche seule** : 92 à 97 % de bons premiers choix, contre 70 à 75 % sur le banc. Il ne cherche pas la phrase de l'utilisateur, il la réécrit. « Coupe la prise du frigo du garage » devient `prise frigo garage` : le verbe disparaît, et l'échec de l'hybride vu plus haut avec lui. Il ajoute un filtre (`domain: light`) quand la question parle de lumières. Il traduit, et il relance une deuxième recherche quand la première ne convainc pas. Il a choisi le mode `hybrid` dans plus de 80 % de ses recherches, sans qu'on le lui demande, parce que la description de l'outil le conseille.
+
+**L'hybride gagne 3 questions et n'en perd aucune.** C'est +5 points de bons premiers choix, avec un intervalle de 0 à +12. C'est petit, mais cette fois tout va dans le même sens. Les trois gains sont instructifs :
+*   « Freezing Outside » : le nom exact, que le modèle a lui-même réécrit en `outdoor temperature`. En mots seuls, il s'est arrêté sur la température extérieure. En hybride, une deuxième recherche (`freeze frost outside`) a trouvé le bon capteur par le sens.
+*   « Le linge est-il sec » : seuls les vecteurs trouvent `binary_sensor.clothes_dryer`.
+*   « La box internet marche bien » : l'hybride trouve l'état de la connexion de la Livebox. En mots seuls, il trouve celui du routeur.
+
+**Les tokens ne sont pas où on les attend.** Une conversation lit environ 59 000 tokens. Presque tout vient des instructions de Claude Code et de la description des 36 outils. La réponse de la recherche, elle, pèse environ 1 000 tokens. Choisir un meilleur moteur ne coûte presque rien en tokens. Une erreur de moteur coûte une mauvaise action.
+
+**Les échecs restants sont des questions ambiguës, pas des recherches ratées.** Pour « quelqu'un rôde autour de la maison », le modèle a regardé les caméras plutôt que les détecteurs de personnes. Pour « le vin est-il au frais », il a pris la température de la cave plutôt que la cave à vin. Un humain aurait pu hésiter aussi.
+
 ### Ce que ça veut dire pour un assistant
 
 *   **Le premier résultat compte plus que la moyenne.** Un assistant qui agit (« éteins », « coupe ») prend souvent le premier. Une recherche qui met la bonne réponse en deuxième position n'est pas « presque juste » : elle éteint la mauvaise lumière.
@@ -135,7 +164,7 @@ La bonne fusion, pour cette maison, est probablement entre les deux : des rangs 
 
 ### Ce que je n'ai pas mesuré
 
-*   **Un vrai assistant de bout en bout.** Ce banc mesure la recherche, pas la conversation. Combien d'appels d'outils, de tokens et de bonnes actions un LLM obtient avec chaque moteur reste à mesurer.
+*   **Plusieurs passages.** Chaque question n'a été posée qu'une fois à l'assistant, et un LLM ne répond pas toujours pareil. L'écart de 5 points entre mots et hybride mériterait trois ou cinq passages.
 *   **D'autres maisons.** 60 questions écrites sur *ma* maison, avec *mes* noms. Une maison nommée proprement dans l'interface, en une seule langue, donnerait d'autres chiffres, sans doute plus flatteurs pour les mots.
 *   **D'autres modèles d'embedding.** Le classement MTEB en liste des dizaines, plus gros et souvent meilleurs. Le mien a été choisi pour sa taille et ses langues.
 
@@ -153,7 +182,7 @@ Ce travail a donné [une correction pour hass-mcp](https://github.com/mmornati/h
 
 ## Comment c'est fait
 
-Le banc d'essai est celui du [premier article](/fr/pourquoi-un-llm-ne-trouve-pas-la-lumiere-du-salon/) : 60 questions en cinq familles, des bonnes réponses choisies dans les registres puis complétées par une relecture des cinq premiers résultats de chaque moteur, une copie figée de ma maison du 12 décembre 2026, hass-mcp 1.1.3, un MacBook à puce M4. L'hybride est le mode `hybrid` de `search_entities`, tel qu'il tourne chez moi. La fusion par rangs combine les deux mêmes listes de 50 candidats, avec la formule de Cormack et ses collègues. Les intervalles sont des bootstraps appariés à 10 000 tirages. Le texte a été écrit avec Claude Code, et chaque chiffre vient d'une mesure faite ce jour-là.
+Le banc d'essai est celui du [premier article](/fr/pourquoi-un-llm-ne-trouve-pas-la-lumiere-du-salon/) : 60 questions en cinq familles, des bonnes réponses choisies dans les registres puis complétées par une relecture des cinq premiers résultats de chaque moteur, une copie figée de ma maison du 12 décembre 2026, hass-mcp 1.1.3, un MacBook à puce M4. L'hybride est le mode `hybrid` de `search_entities`, tel qu'il tourne chez moi. La fusion par rangs combine les deux mêmes listes de 50 candidats, avec la formule de Cormack et ses collègues. Le test de bout en bout a utilisé Claude Code 2.1.337 en mode `claude -p`, avec le modèle Sonnet, sans aucun outil intégré et sans autre serveur MCP que hass-mcp 1.1.3 en lecture seule. Deux serveurs sont restés lancés pendant tout le test, l'un sans vecteurs et l'autre avec un index prêt. Les 120 conversations auraient coûté environ 3 dollars au tarif de l'API. Les intervalles sont des bootstraps appariés à 10 000 tirages. Le texte a été écrit avec Claude Code, et chaque chiffre vient d'une mesure faite ce jour-là.
 
 ## Sources
 

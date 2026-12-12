@@ -22,7 +22,7 @@ cover: cover.jpg
 showHero: true
 keyfigure: 'Ibrida 0,78, sole parole 0,78: migliore su 8 domande, peggiore su 7'
 description: "Le parole trovano quello che nomini, i vettori trovano quello che intendi: la ricerca ibrida combina le due cose. Sulle 60 domande del mio banco di prova mette più spesso la risposta giusta al primo posto, vince nettamente sui comandi, eppure non sposta la media: migliora 8 domande e ne peggiora 7. Come hass-mcp fonde le due liste, perché la fusione per ranghi (RRF), raccomandata ovunque, a casa mia fa peggio, e cosa dice tutta la serie sul modo di dare una casa da leggere a un LLM."
-summary: "Ultimo articolo della serie. Due modi di combinare due motori (sommare i punteggi, o i ranghi), il dettaglio della formula di hass-mcp, e il banco di prova completo: otto motori, intervalli di confidenza, guadagni e perdite domanda per domanda. Il problema trovato (due scale di punteggi che non si parlano), cosa cambia per un assistente che agisce sul primo risultato, cosa non ho misurato, e le tre idee della serie in una pagina."
+summary: "Ultimo articolo della serie. Due modi di combinare due motori (sommare i punteggi, o i ranghi), il dettaglio della formula di hass-mcp, e il banco di prova completo: otto motori, intervalli di confidenza, guadagni e perdite domanda per domanda. Il problema trovato (due scale di punteggi che non si parlano), un test dall'inizio alla fine con Claude Sonnet sulla mia vera casa (97% di prime scelte giuste con l'ibrida, 92% con le sole parole), cosa non ho misurato, e le tre idee della serie in una pagina."
 ---
 
 Due domande del banco di prova, due motori, e il primo risultato di ciascuno.
@@ -127,6 +127,35 @@ La ragione è simmetrica alla precedente. La fusione per ranghi dà **lo stesso 
 
 La fusione giusta, per questa casa, sta probabilmente nel mezzo: ranghi invece dei punteggi grezzi, con più peso alle parole, oppure punteggi di parole normalizzati per domanda. Ma con 60 domande, regolare questi pesi vorrebbe dire regolarli *sul* banco di prova: servirebbero prima più domande, tenendone una parte da parte per verificare.
 
+### E con un vero assistente?
+
+Il banco misura la sola ricerca. Un assistente invece sceglie le parole, filtra, riprova. Ho quindi fatto le 60 domande a **Claude Sonnet**, tramite Claude Code da riga di comando (`claude -p`). Aveva solo gli strumenti di hass-mcp, in sola lettura, collegati alla mia vera casa. Una conversazione per domanda, due configurazioni: solo parole (vettori spenti), e ibrida. Gli si chiedeva di finire con le entità che avrebbe usato.
+
+| Per domanda (60 domande, una conversazione ciascuna) | Solo parole | Ibrida |
+|---|---|---|
+| Entità giusta al primo posto (lista originale) | 83% | 88% |
+| Entità giusta al primo posto (dopo la rilettura) | 92% | **97%** |
+| Entità giusta tra quelle citate (dopo la rilettura) | 98% | 97% |
+| Chiamate di strumenti | 1,6 | 1,5 |
+| Token letti dalla conversazione | 59.000 | 58.700 |
+| di cui risposte degli strumenti (mediana) | 843 | 1.101 |
+| Durata (mediana) | 7,4 s | 7,7 s |
+
+La «rilettura» è lo stesso metodo del primo articolo. Su 6 domande il modello ha trovato risposte giuste che mancavano alla mia lista, e le ho verificate nei registri. Per esempio il gruppo MQTT che comanda tutti i faretti del soggiorno, o la potenza istantanea della casa misurata dall'Ecojoko. Altre risposte sono state rifiutate: il router al posto della box, le telecamere per «qualcuno si aggira».
+
+Saltano all'occhio quattro cose.
+
+**L'assistente fa molto meglio della sola ricerca**: dal 92 al 97% di prime scelte giuste, contro il 70-75% del banco. Non cerca la frase dell'utente, la riscrive. «Coupe la prise du frigo du garage» (spegni la presa del frigo del garage) diventa `prise frigo garage`: il verbo sparisce, e con lui il fallimento dell'ibrida visto sopra. Aggiunge un filtro (`domain: light`) quando la domanda parla di luci. Traduce, e rilancia una seconda ricerca quando la prima non lo convince. Ha scelto la modalità `hybrid` in più dell'80% delle ricerche senza che glielo chiedessimo, perché la descrizione dello strumento la consiglia.
+
+**L'ibrida vince 3 domande e non ne perde nessuna.** Sono +5 punti di prime scelte giuste, con un intervallo da 0 a +12. È poco, ma stavolta tutto va nella stessa direzione. I tre guadagni sono istruttivi:
+*   «Freezing Outside»: il nome esatto, che il modello stesso ha riscritto in `outdoor temperature`. Con le sole parole si è fermato alla temperatura esterna. Con l'ibrida, una seconda ricerca (`freeze frost outside`) ha trovato il sensore giusto per significato.
+*   «Le linge est-il sec» (il bucato è asciutto?): solo i vettori trovano `binary_sensor.clothes_dryer`.
+*   «La box internet marche bien» (la box internet funziona?): l'ibrida trova lo stato della connessione della Livebox. Con le sole parole trova quello del router.
+
+**I token non sono dove ci si aspetta.** Una conversazione legge circa 59.000 token. Quasi tutti vengono dalle istruzioni di Claude Code e dalla descrizione dei 36 strumenti. La risposta della ricerca pesa circa 1.000 token. Scegliere un motore migliore non costa quasi niente in token. Un motore che sbaglia costa un'azione sbagliata.
+
+**I fallimenti rimasti sono domande ambigue, non ricerche fallite.** Per «qualcuno si aggira intorno alla casa» il modello ha guardato le telecamere invece dei rilevatori di persone. Per «il vino è al fresco?» ha preso la temperatura della cantina invece della cantinetta. Anche una persona avrebbe potuto esitare.
+
 ### Cosa vuol dire per un assistente
 
 *   **Il primo risultato conta più della media.** Un assistente che agisce («spegni», «stacca») prende spesso il primo. Una ricerca che mette la risposta giusta al secondo posto non è «quasi giusta»: spegne la luce sbagliata.
@@ -135,7 +164,7 @@ La fusione giusta, per questa casa, sta probabilmente nel mezzo: ranghi invece d
 
 ### Cosa non ho misurato
 
-*   **Un vero assistente, dall'inizio alla fine.** Questo banco misura la ricerca, non la conversazione. Quante chiamate di strumenti, quanti token e quante azioni giuste ottiene un LLM con ogni motore resta da misurare.
+*   **Più passaggi.** Ogni domanda è stata fatta all'assistente una volta sola, e un LLM non risponde sempre allo stesso modo. Lo scarto di 5 punti tra parole e ibrida meriterebbe tre o cinque passaggi.
 *   **Altre case.** 60 domande scritte sulla *mia* casa, con i *miei* nomi. Una casa con nomi puliti nell'interfaccia, in una sola lingua, darebbe altri numeri, probabilmente più favorevoli alle parole.
 *   **Altri modelli di embedding.** La classifica MTEB ne elenca decine, più grandi e spesso migliori. Il mio è stato scelto per le sue dimensioni e le sue lingue.
 
@@ -153,7 +182,7 @@ Questo lavoro ha prodotto [una correzione per hass-mcp](https://github.com/mmorn
 
 ## Come è stato fatto
 
-Il banco di prova è quello del [primo articolo](/it/perche-un-llm-non-trova-la-luce-del-soggiorno/): 60 domande in cinque famiglie, risposte giuste scelte nei registri e poi completate rileggendo i primi cinque risultati di ogni motore, una copia congelata di casa mia del 12 dicembre 2026, hass-mcp 1.1.3, un MacBook con chip M4. L'ibrida è la modalità `hybrid` di `search_entities`, come gira a casa mia. La fusione per ranghi combina le stesse due liste di 50 candidati, con la formula di Cormack e colleghi. Gli intervalli sono bootstrap appaiati a 10.000 estrazioni. Il testo è stato scritto con Claude Code, e ogni numero viene da una misura fatta quel giorno.
+Il banco di prova è quello del [primo articolo](/it/perche-un-llm-non-trova-la-luce-del-soggiorno/): 60 domande in cinque famiglie, risposte giuste scelte nei registri e poi completate rileggendo i primi cinque risultati di ogni motore, una copia congelata di casa mia del 12 dicembre 2026, hass-mcp 1.1.3, un MacBook con chip M4. L'ibrida è la modalità `hybrid` di `search_entities`, come gira a casa mia. La fusione per ranghi combina le stesse due liste di 50 candidati, con la formula di Cormack e colleghi. Il test dall'inizio alla fine ha usato Claude Code 2.1.337 in modalità `claude -p`, con il modello Sonnet, senza strumenti integrati e senza altri server MCP oltre a hass-mcp 1.1.3 in sola lettura. Due server sono rimasti accesi per tutto il test, uno senza vettori e uno con l'indice pronto. Le 120 conversazioni sarebbero costate circa 3 dollari ai prezzi dell'API. Gli intervalli sono bootstrap appaiati a 10.000 estrazioni. Il testo è stato scritto con Claude Code, e ogni numero viene da una misura fatta quel giorno.
 
 ## Fonti
 
