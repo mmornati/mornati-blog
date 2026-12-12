@@ -154,7 +154,7 @@ Trois choses ressortent.
 *   Une ontologie se trompe de façon lisible. Le banc d'essai a trouvé une erreur de vocabulaire, et l'a localisée.
 *   Ce qu'elle ne sait pas faire : comprendre une phrase qui ne contient aucun des bons mots. C'est le sujet du prochain article.
 
-**Prochain article, samedi :** chercher par le sens. Ce qu'est un embedding, comment « où est-ce qu'il fait froid dehors » trouve `binary_sensor.freezing_outside` sans un seul mot en commun, et pourquoi les vecteurs seuls font moins bien que ce dictionnaire de 28 concepts.
+**Prochain article, samedi :** chercher par le sens. Ce qu'est un embedding, comment « le linge est-il sec ? » trouve le capteur du sèche-linge sans un seul mot en commun, et pourquoi les vecteurs seuls font moins bien que ce dictionnaire de 28 concepts.
 
 ## Comment c'est fait
 

@@ -154,7 +154,7 @@ Saltano all'occhio tre cose.
 *   Un'ontologia sbaglia in modo leggibile. Il banco di prova ha trovato un errore di vocabolario, e l'ha localizzato.
 *   Quello che non sa fare: capire una frase che non contiene nessuna delle parole giuste. È il tema del prossimo articolo.
 
-**Prossimo articolo, sabato:** cercare per significato. Cos'è un embedding, come «dove fa freddo fuori» trova `binary_sensor.freezing_outside` senza nessuna parola in comune, e perché i vettori da soli fanno peggio di questo dizionario di 28 concetti.
+**Prossimo articolo, sabato:** cercare per significato. Cos'è un embedding, come «il bucato è asciutto?» trova il sensore dell'asciugatrice senza nessuna parola in comune, e perché i vettori da soli fanno peggio di questo dizionario di 28 concetti.
 
 ## Come è stato fatto
 

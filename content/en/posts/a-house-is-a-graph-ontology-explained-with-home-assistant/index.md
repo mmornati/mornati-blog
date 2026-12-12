@@ -154,7 +154,7 @@ Three things stand out.
 *   An ontology is wrong in a readable way. The benchmark found a vocabulary mistake, and pinpointed it.
 *   What it can't do: understand a sentence that contains none of the right words. That is the subject of the next post.
 
-**Next post, Saturday:** searching by meaning. What an embedding is, how "where is it cold outside" finds `binary_sensor.freezing_outside` without a single word in common, and why vectors alone do worse than this 28-concept dictionary.
+**Next post, Saturday:** searching by meaning. What an embedding is, how "is the laundry dry?" finds the dryer sensor without a single word in common, and why vectors alone do worse than this 28-concept dictionary.
 
 ## How this was made
 
