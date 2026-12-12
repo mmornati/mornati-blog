@@ -12,7 +12,7 @@ tags:
 - perplexity
 - benchmark
 - decision-models
-date: '2026-12-12T18:00:00.000000+00:00'
+date: '2026-12-12T18:00:00+01:00'
 draft: false
 slug: 48-decision-models-in-three-months-jev-is-no-longer-alone-or-first
 translationKey: decision-models-market-dec-2026
