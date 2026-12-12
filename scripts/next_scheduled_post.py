@@ -10,33 +10,19 @@ script to decide whether to dispatch a deploy:
 * otherwise prints the earliest still-future post date for logging, or
   nothing when no future/scheduled post exists.
 
-Runs in a few hundred ms and never touches the Hugo build.
+Runs in a few hundred ms and never touches the Hugo build. Post dates are
+read by `scheduled_posts.load_posts` (the same code behind `make scheduled`),
+from the working tree, which in CI is the checked-out main.
 """
 
-import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from subprocess import CalledProcessError, check_output, DEVNULL
 
+from scheduled_posts import load_posts
+
 ROOT = Path(__file__).resolve().parent.parent
-CONTENT = ROOT / "content"
-
-FM_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.S)
-
-
-def parse_datetime(value: str):
-    """Parse a frontmatter date (ISO-ish) as an aware UTC datetime."""
-    value = value.strip()
-    if value.endswith(("Z", "z")):
-        value = value[:-1] + "+00:00"
-    try:
-        dt = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt
 
 
 def last_deploy_time() -> datetime:
@@ -52,24 +38,8 @@ def last_deploy_time() -> datetime:
 
 
 def post_dates() -> list:
-    """All non-draft post frontmatter `date` values (aware UTC)."""
-    dates = []
-    for lang in ("en", "it", "fr"):
-        for index in (CONTENT / lang / "posts").glob("*/index.md"):
-            m = FM_RE.match(index.read_text(encoding="utf-8"))
-            if not m:
-                continue
-            draft = False
-            date = None
-            for line in m.group(1).splitlines():
-                if line.startswith("draft:"):
-                    draft = line[6:].strip().lower() == "true"
-                elif line.startswith("date:"):
-                    date = parse_datetime(line[5:].strip().strip("'\""))
-            if draft or date is None:
-                continue
-            dates.append(date)
-    return dates
+    """All non-draft post frontmatter `date` values (aware datetimes)."""
+    return [p.date for p in load_posts() if not p.draft and p.date is not None]
 
 
 def main() -> int:

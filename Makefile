@@ -3,7 +3,7 @@ SHELL := /bin/bash
 HUGO_IMAGE := hugomods/hugo:0.164.0
 COMPOSE := docker compose
 
-.PHONY: help migrate clean build build-native serve down cloudinary flipboard diagrams diagrams-check review
+.PHONY: help migrate clean build build-native serve down cloudinary flipboard diagrams diagrams-check review scheduled
 
 # DynamicArchitectViewer CLI, pinned: bump it on purpose, after reading the release.
 DAV_CLI := dynamic-architect-viewer-cli@1.5.4
@@ -19,7 +19,11 @@ help:
 	@echo "  make flipboard  - backfill blog posts into per-language Flipboard magazines"
 	@echo "  make diagrams   - export every content/**/*.dav to an animated SVG + HTML player"
 	@echo "  make diagrams-check - fail when an exported diagram is missing or out of date"
+	@echo "  make scheduled  - list the posts waiting to be published, with checks (ARGS=\"--all --prs --until 2027-01-01 --json --local\")"
 	@echo "  make review     - local review UI on http://127.0.0.1:8791 (POST=content/en/posts/<folder>/index.md to open one)"
+
+scheduled:
+	python3 scripts/scheduled_posts.py $(ARGS)
 
 review:
 	python3 scripts/review/review.py serve $(if $(POST),--open $(POST))
