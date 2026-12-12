@@ -19,7 +19,7 @@ slug: un-pc-qui-en-fait-trop-la-meme-alerte-analysee-trois-fois-par-une-ia
 translationKey: pc-doing-too-much-three-ai-analyses
 cover: cover.jpg
 showHero: true
-description: "Un PC de la maison contacte des centaines d'adresses Internet en quelques minutes, et mon monitoring l'étiquette « scan réseau ». À la main, c'était un jeu et un site plein de publicités. L'analyse automatique par IA, elle, concluait « je ne sais pas », incident après incident. J'ai rejoué la même alerte en lui donnant un peu plus à lire à chaque fois : voici ce que chaque cran a apporté, ce qu'il a coûté, et le trou qu'elle a trouvé dans ma propre collecte."
+description: "Un PC de la maison contacte des centaines d'adresses Internet en quelques minutes, et mon monitoring l'étiquette « scan réseau ». À la main, c'était un jeu et un site plein de publicités. L'analyse automatique par IA, elle, concluait « je ne sais pas », incident après incident. J'ai rejoué la même alerte en lui donnant un peu plus à lire à chaque fois : voici ce que chaque cran a apporté, ce qu'il a coûté, et le « trou » qu'elle a trouvé, qui était en fait ma propre règle."
 summary: "Onze analyses automatiques d'affilée finissaient en « non concluant ». Avec le contexte de l'alerte, une méthode écrite et des comptages sans adresses, l'IA démontre que ce n'est pas un scan. Avec le nom de l'appareil, elle dit aussi que c'est normal pour lui. Entre les deux, un bug de modestie, une comparaison faite sur le mauvais appareil, et une question : combien faut-il lui en dire ?"
 ---
 
@@ -37,7 +37,7 @@ Cet article raconte deux enquêtes sur la même alerte. La première, je l'ai fa
 
 Depuis [le miroir de trafic](/fr/qui-utilise-vraiment-ma-fibre-copier-le-trafic-de-la-maison-vers-un-raspberry-pi/), chaque flux réseau de la maison arrive dans mon outil d'observabilité, dans un flux appelé `netflow`. L'alerte `network_device_fanout` compte, toutes les 15 minutes, combien d'adresses Internet différentes chaque appareil a contactées, et sur combien de ports. Au-delà de **300 adresses ou 100 ports**, elle se déclenche. Un appareil normal reste sous les 120 adresses et les 20 ports.
 
-L'idée est simple : un appareil qui parle soudain à des centaines de machines, c'est la signature d'un scan, d'un ver, d'un proxy ou d'un client pair-à-pair. Sauf que c'est aussi la signature d'autre chose, et c'est toute l'histoire.
+L'idée est simple : un appareil qui parle soudain à des centaines de machines, c'est la signature d'un scan, d'un ver, d'un proxy ou d'un client peer-to-peer (P2P). Sauf que c'est aussi la signature d'autre chose, et c'est toute l'histoire.
 
 ## L'enquête à la main : des pubs, pas un scan
 
@@ -96,7 +96,7 @@ Et cette fois, la démonstration y est :
 * **302 adresses mais seulement 6 ports**, 1 449 flux, 14,6 Mo. L'alerte s'est déclenchée sur les adresses, à deux unités du seuil, pas sur les ports ;
 * des rafales à 249 et 272 adresses par tranche de 5 minutes, avec **28 à 78** entre deux ;
 * **environ 10 % de SYN sans réponse** sur le port 443 : la plupart des connexions ont abouti ;
-* du HTTPS et du QUIC, un seul résolveur DNS, aucun éventail de ports hauts : ni scan, ni pair-à-pair.
+* du HTTPS et du QUIC, un seul résolveur DNS, aucun éventail de ports hauts : ni scan, ni P2P.
 
 C'est, à peu de choses près, le raisonnement que j'avais fait à la main la veille. Sans le whois, mais avec la méthode.
 
@@ -106,7 +106,7 @@ Et il y a un défaut qu'elle ne pouvait pas voir. Elle annonce que « la même h
 
 ## Le bug de modestie
 
-Entre-temps, j'avais aussi rejoué l'incident de la veille au soir. Le rapport était bon : « usage ordinaire ou synchronisation cloud, pas un scan, ni un ver, ni du pair-à-pair », avec des preuves solides. Mais dans l'outil, l'incident restait classé **non concluant, confiance faible**.
+Entre-temps, j'avais aussi rejoué l'incident de la veille au soir. Le rapport était bon : « usage ordinaire ou synchronisation cloud, pas un scan, ni un ver, ni du P2P », avec des preuves solides. Mais dans l'outil, l'incident restait classé **non concluant, confiance faible**.
 
 La raison est presque comique. L'outil ne classe un incident en « cause identifiée » que si **une hypothèse** porte le statut `root_cause` et s'appuie sur **une preuve décisive**. Le modèle, lui, écrivait « cause probable ». Et une cause probable est notée faible.
 
@@ -152,7 +152,7 @@ Ouvrir le nom de l'appareil et les noms de domaines consultés, c'est donner au 
 
 C'est un choix pour ma maison, pas une règle universelle. Ce qui m'importait, c'était de pouvoir le faire **flux par flux**, en sachant exactement ce qui part. Et je constate une asymétrie qui me plaît : je donne le prénom à un modèle pour trente secondes, mais je ne le publie pas sur ce blog pour toujours.
 
-## Ce qu'elle a trouvé que je n'avais pas vu
+## Le « trou » qu'elle a trouvé, c'était ma propre règle
 
 La partie « ce que je n'ai pas pu vérifier » de la dernière analyse contenait ceci :
 
@@ -160,13 +160,15 @@ La partie « ce que je n'ai pas pu vérifier » de la dernière analyse contenai
 
 Et dans les prochaines étapes : « vérifier pourquoi `netnames` n'a aucune ligne pour cet appareil ».
 
-J'ai vérifié. Sur les dernières 24 heures, `netnames` contient des noms DNS ou TLS pour **33 appareils de la maison**. Le PC n'y apparaît pas, ni par son adresse MAC, ni par son IPv4, ni par son IPv6. Pourtant, `netflow` voit très bien son trafic. **Un appareil entier manquait dans ma collecte**, et je ne l'avais jamais remarqué.
+J'ai vérifié. Sur les dernières 24 heures, `netnames` contient des noms DNS ou TLS pour **33 appareils de la maison**. Le PC n'y apparaît pas, ni par son adresse MAC, ni par son IPv4, ni par son IPv6. Pourtant, `netflow` voit très bien son trafic : il passe par le miroir, comme celui de tous les autres.
 
-Je ne sais pas encore pourquoi. Il est branché en Ethernet par CPL, et son trafic ne passe peut-être pas là où `netnames` écoute. Ce sera le prochain chantier. Mais c'est exactement ce que j'attends d'une analyse automatique : pas seulement une réponse, mais **une liste honnête de ce qu'elle n'a pas pu voir**. Le jour où j'aurai réparé ça, elle pourra dire « des domaines de jeu et des régies publicitaires », comme je l'avais fait à la main.
+Ma première idée était un problème de câblage, puisque le PC est branché par CPL. Fausse piste. La réponse était dans le service qui alimente `netnames`, et c'est moi qui l'avais écrit fin novembre : **quelques appareils de la maison, dont celui-ci, en sont exclus exprès**. Leurs noms restent dans un flux à part, que ni [Paeon](/fr/paeon-un-collegue-d-astreinte-pour-mon-serveur-maison/) ni l'analyse automatique n'ont le droit de lire. L'IA n'a rien vu parce que je lui avais interdit de voir.
+
+Ce n'est donc pas une panne. C'est un cran du curseur, réglé il y a quelques semaines, que j'avais oublié. Et c'est le meilleur argument pour lire la section « non vérifié » : l'analyse ne savait pas *pourquoi* elle ne voyait rien, mais elle a dit précisément *ce qu'elle* ne voyait pas, et ça m'a ramené à ma propre règle. Si un jour j'ouvre ce flux, elle pourra dire « des domaines de jeu et des régies publicitaires », comme je l'avais fait à la main. Pour l'instant, il reste fermé.
 
 ## Ce que ça coûte
 
-Une analyse du cran 1 a lu environ 74 000 tokens, dont 59 000 en cache, et en a écrit 4 300. Aux tarifs que j'utilise pour Claude Sonnet, ça fait **environ 8 centimes de dollar** par incident, pour une trentaine de secondes. C'est mon estimation à partir des compteurs du rapport, pas une facture.
+Une analyse du cran 1 a lu environ 74 000 tokens, dont 59 000 en cache, et en a écrit 4 300. Avec la grille publique de Claude Sonnet (2 $ le million de tokens en entrée, 0,10 $ en cache, 10 $ en sortie), ça fait **environ 8 à 9 centimes de dollar** par incident, pour une trentaine de secondes. La console Claude ne détaille pas le coût analyse par analyse, seulement par jour et par modèle : c'est un calcul à partir des compteurs du rapport, pas une ligne de facture.
 
 Le cran 2 fait deux fois plus d'appels d'outils, mais des appels courts : l'ordre de grandeur reste le même.
 
@@ -175,7 +177,7 @@ Le cran 2 fait deux fois plus d'appels d'outils, mais des appels courts : l'ordr
 * **Écrivez la méthode dans la description de l'alerte.** C'est le meilleur investissement de toute cette histoire : la même phrase sert à l'humain qui reçoit la notification et à l'IA qui l'analyse.
 * **Avoir accès à tout ne suffit pas.** Mon analyse voyait toutes les données et ne trouvait rien. Avec moins de données, mais du contexte et une méthode, elle a trouvé.
 * **Commencez par les comptages.** On démontre « ce n'est pas un scan » sans voir une seule adresse. Ouvrez le reste seulement quand une question précise le demande.
-* **Lisez la section « non vérifié ».** C'est là que se trouvaient le défaut de comparaison du cran 1 et le trou dans ma collecte.
+* **Lisez la section « non vérifié ».** C'est là que se trouvaient le défaut de comparaison du cran 1 et une règle de confidentialité que j'avais oubliée.
 * **« Probable » n'est pas « faible ».** Si votre outil classe les verdicts, vérifiez qu'une explication bénigne bien démontrée peut y être classée comme une cause.
 
 Quant au PC, il va bien. Il joue, et il charge des sites pleins de publicités. Le seuil, lui, va monter.

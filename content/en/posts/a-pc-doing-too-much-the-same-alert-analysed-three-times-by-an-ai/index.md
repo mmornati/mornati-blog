@@ -19,7 +19,7 @@ slug: a-pc-doing-too-much-the-same-alert-analysed-three-times-by-an-ai
 translationKey: pc-doing-too-much-three-ai-analyses
 cover: cover.jpg
 showHero: true
-description: "A PC at home reaches hundreds of Internet addresses in a few minutes, and my monitoring labels it a network scan. By hand, it turned out to be a game and an ad-heavy website. The automatic AI analysis, meanwhile, said \"I don't know\", incident after incident. I replayed the same alert and gave it a little more to read each time: here is what each step brought, what it cost, and the gap it found in my own data collection."
+description: "A PC at home reaches hundreds of Internet addresses in a few minutes, and my monitoring labels it a network scan. By hand, it turned out to be a game and an ad-heavy website. The automatic AI analysis, meanwhile, said \"I don't know\", incident after incident. I replayed the same alert and gave it a little more to read each time: here is what each step brought, what it cost, and the \"gap\" it found, which was in fact my own rule."
 summary: "Eleven automatic analyses in a row ended \"inconclusive\". With the alert's context, a written method and counts without addresses, the AI shows it is not a scan. With the device's name, it also says this is normal for that machine. In between: a modesty bug, a comparison made on the wrong device, and one question: how much should you tell it?"
 ---
 
@@ -152,7 +152,7 @@ Opening the device's name and the domain names it looks up means giving the mode
 
 This is a choice for my house, not a universal rule. What mattered to me was being able to make it **stream by stream**, knowing exactly what leaves. And I like one asymmetry: I give a first name to a model for thirty seconds, but I do not publish it on this blog forever.
 
-## What it found that I had missed
+## The "gap" it found was my own rule
 
 The "could not check" part of the last analysis said this:
 
@@ -160,13 +160,15 @@ The "could not check" part of the last analysis said this:
 
 And in the next steps: "check why `netnames` has no rows for this device".
 
-I checked. Over the last 24 hours, `netnames` holds DNS or TLS names for **33 devices in the house**. The PC is not there, not by its MAC address, its IPv4 or its IPv6. Yet `netflow` sees its traffic perfectly well. **A whole device was missing from my data collection**, and I had never noticed.
+I checked. Over the last 24 hours, `netnames` holds DNS or TLS names for **33 devices in the house**. The PC is not there, not by its MAC address, its IPv4 or its IPv6. Yet `netflow` sees its traffic perfectly well: it goes through the mirror like everyone else's.
 
-I do not know why yet. It is wired through powerline Ethernet, and its traffic may not go through the place where `netnames` listens. That is the next job. But it is exactly what I want from an automatic analysis: not just an answer, but **an honest list of what it could not see**. Once that is fixed, it will be able to say "game domains and ad exchanges", as I did by hand.
+My first idea was a wiring problem, since the PC is on powerline Ethernet. Wrong track. The answer was in the service that feeds `netnames`, and I wrote it myself at the end of November: **a few devices in the house, this one included, are left out on purpose**. Their names stay in a separate stream that neither [Paeon](/paeon-an-on-call-colleague-for-my-home-server/) nor the automatic analysis may read. The AI saw nothing because I had told it not to look.
+
+So this is not a fault. It is a setting of the dial, made a few weeks ago, that I had forgotten. And it is the best argument for reading the "could not check" section: the analysis did not know *why* it saw nothing, but it said exactly *what* it could not see, and that led me back to my own rule. If I ever open that stream, it will be able to say "game domains and ad exchanges", as I did by hand. For now, it stays closed.
 
 ## What it costs
 
-A step 1 analysis read about 74,000 tokens, 59,000 of them from cache, and wrote 4,300. At the prices I use for Claude Sonnet, that is **about 8 US cents** per incident, for about thirty seconds. That is my estimate from the report's counters, not an invoice.
+A step 1 analysis read about 74,000 tokens, 59,000 of them from cache, and wrote 4,300. With Claude Sonnet's public prices ($2 per million input tokens, $0.10 from cache, $10 for output), that is **about 8 to 9 US cents** per incident, for about thirty seconds. The Claude Console does not break the cost down per analysis, only per day and per model: this is a calculation from the report's counters, not a line on an invoice.
 
 Step 2 makes twice as many tool calls, but short ones: the order of magnitude stays the same.
 
@@ -175,7 +177,7 @@ Step 2 makes twice as many tool calls, but short ones: the order of magnitude st
 * **Write the method in the alert's description.** That was the best investment in this whole story: the same sentence serves the human who gets the notification and the AI that analyses it.
 * **Access to everything is not enough.** My analysis saw all the data and found nothing. With less data, but context and a method, it found the answer.
 * **Start with counts.** You can show "this is not a scan" without seeing a single address. Open the rest only when a precise question needs it.
-* **Read the "could not check" section.** That is where the step 1 comparison flaw and the gap in my collection were.
+* **Read the "could not check" section.** That is where the step 1 comparison flaw was, and a privacy rule I had forgotten.
 * **"Probable" is not "low".** If your tool grades verdicts, check that a well-supported benign explanation can be filed as a cause.
 
 As for the PC, it is fine. It plays games, and it loads sites full of ads. The threshold is going up.

@@ -19,7 +19,7 @@ slug: un-pc-che-esagera-lo-stesso-alert-analizzato-tre-volte-da-unia
 translationKey: pc-doing-too-much-three-ai-analyses
 cover: cover.jpg
 showHero: true
-description: "Un PC di casa contatta centinaia di indirizzi Internet in pochi minuti, e il mio monitoraggio lo etichetta come scansione di rete. A mano, erano un gioco e un sito pieno di pubblicità. L'analisi automatica con l'IA, invece, rispondeva \"non lo so\", incidente dopo incidente. Ho rigiocato lo stesso alert dandole qualcosa in più da leggere ogni volta: ecco cosa ha portato ogni passo, quanto è costato, e il buco che ha trovato nella mia raccolta dati."
+description: "Un PC di casa contatta centinaia di indirizzi Internet in pochi minuti, e il mio monitoraggio lo etichetta come scansione di rete. A mano, erano un gioco e un sito pieno di pubblicità. L'analisi automatica con l'IA, invece, rispondeva \"non lo so\", incidente dopo incidente. Ho rigiocato lo stesso alert dandole qualcosa in più da leggere ogni volta: ecco cosa ha portato ogni passo, quanto è costato, e il \"buco\" che ha trovato, che in realtà era una mia regola."
 summary: "Undici analisi automatiche di fila finivano con \"non conclusivo\". Con il contesto dell'alert, un metodo scritto e dei conteggi senza indirizzi, l'IA dimostra che non è una scansione. Con il nome del dispositivo, dice anche che per quella macchina è normale. In mezzo: un bug di modestia, un confronto fatto sul dispositivo sbagliato, e una domanda: quanto bisogna dirle?"
 ---
 
@@ -152,7 +152,7 @@ Aprire il nome del dispositivo e i nomi di dominio consultati vuol dire dare al 
 
 È una scelta per casa mia, non una regola universale. Quello che mi importava era poterla fare **stream per stream**, sapendo esattamente cosa esce. E mi piace un'asimmetria: do un nome di battesimo a un modello per trenta secondi, ma non lo pubblico su questo blog per sempre.
 
-## Cosa ha trovato che io non avevo visto
+## Il "buco" che ha trovato era una mia regola
 
 La parte "non ho potuto verificare" dell'ultima analisi diceva questo:
 
@@ -160,13 +160,15 @@ La parte "non ho potuto verificare" dell'ultima analisi diceva questo:
 
 E nei passi successivi: "verificare perché `netnames` non ha righe per questo dispositivo".
 
-Ho verificato. Nelle ultime 24 ore, `netnames` contiene nomi DNS o TLS per **33 dispositivi di casa**. Il PC non c'è, né col suo indirizzo MAC, né con l'IPv4, né con l'IPv6. Eppure `netflow` vede benissimo il suo traffico. **Un intero dispositivo mancava dalla mia raccolta dati**, e non me n'ero mai accorto.
+Ho verificato. Nelle ultime 24 ore, `netnames` contiene nomi DNS o TLS per **33 dispositivi di casa**. Il PC non c'è, né col suo indirizzo MAC, né con l'IPv4, né con l'IPv6. Eppure `netflow` vede benissimo il suo traffico: passa dal mirroring, come quello di tutti gli altri.
 
-Non so ancora perché. È collegato in Ethernet tramite powerline, e forse il suo traffico non passa dal punto in cui `netnames` ascolta. Sarà il prossimo lavoro. Ma è esattamente quello che voglio da un'analisi automatica: non solo una risposta, ma **un elenco onesto di quello che non ha potuto vedere**. Quando l'avrò sistemato, potrà dire "domini di giochi e concessionarie pubblicitarie", come avevo fatto io a mano.
+La mia prima idea era un problema di cablaggio, visto che il PC è collegato tramite powerline. Pista sbagliata. La risposta era nel servizio che alimenta `netnames`, e l'avevo scritto io a fine novembre: **alcuni dispositivi di casa, tra cui questo, ne sono esclusi apposta**. I loro nomi restano in uno stream a parte, che né [Paeon](/it/paeon-un-collega-di-reperibilita-per-il-mio-server-di-casa/) né l'analisi automatica hanno il diritto di leggere. L'IA non ha visto niente perché le avevo vietato di guardare.
+
+Quindi non è un guasto. È una tacca della manopola, regolata qualche settimana fa, che avevo dimenticato. Ed è il miglior argomento per leggere la sezione "non verificato": l'analisi non sapeva *perché* non vedeva niente, ma ha detto esattamente *cosa* non vedeva, e questo mi ha riportato alla mia stessa regola. Se un giorno aprirò quello stream, potrà dire "domini di giochi e concessionarie pubblicitarie", come avevo fatto io a mano. Per ora, resta chiuso.
 
 ## Quanto costa
 
-Un'analisi del passo 1 ha letto circa 74.000 token, di cui 59.000 dalla cache, e ne ha scritti 4.300. Alle tariffe che uso per Claude Sonnet, sono **circa 8 centesimi di dollaro** per incidente, per una trentina di secondi. È una mia stima a partire dai contatori del rapporto, non una fattura.
+Un'analisi del passo 1 ha letto circa 74.000 token, di cui 59.000 dalla cache, e ne ha scritti 4.300. Con il listino pubblico di Claude Sonnet (2 $ per milione di token in ingresso, 0,10 $ dalla cache, 10 $ in uscita), sono **circa 8-9 centesimi di dollaro** per incidente, per una trentina di secondi. La console Claude non dettaglia il costo analisi per analisi, solo per giorno e per modello: è un calcolo dai contatori del rapporto, non una riga di fattura.
 
 Il passo 2 fa il doppio delle chiamate agli strumenti, ma brevi: l'ordine di grandezza resta lo stesso.
 
@@ -175,7 +177,7 @@ Il passo 2 fa il doppio delle chiamate agli strumenti, ma brevi: l'ordine di gra
 * **Scrivete il metodo nella descrizione dell'alert.** È stato il miglior investimento di tutta questa storia: la stessa frase serve a chi riceve la notifica e all'IA che la analizza.
 * **Avere accesso a tutto non basta.** La mia analisi vedeva tutti i dati e non trovava niente. Con meno dati, ma con contesto e metodo, ha trovato.
 * **Cominciate dai conteggi.** Si dimostra "non è una scansione" senza vedere un solo indirizzo. Aprite il resto solo quando una domanda precisa lo richiede.
-* **Leggete la sezione "non verificato".** È lì che stavano il difetto di confronto del passo 1 e il buco nella mia raccolta.
+* **Leggete la sezione "non verificato".** È lì che stavano il difetto di confronto del passo 1 e una regola sulla privacy che avevo dimenticato.
 * **"Probabile" non vuol dire "bassa".** Se il vostro strumento classifica i verdetti, verificate che una spiegazione innocua ben dimostrata possa essere registrata come causa.
 
 Quanto al PC, sta bene. Gioca, e carica siti pieni di pubblicità. La soglia, invece, salirà.
