@@ -2,6 +2,7 @@
 """Announce the articles a deploy added on Mastodon.
 
 Usage: mastodon_post.py <old-urls.txt> <new-urls.txt>
+       mastodon_post.py --check [article-url]   (checks the secrets, posts nothing)
 
 Both files come from scripts/ci/sitemap_urls.sh, taken before and after the
 deploy (the same pair indexnow.py uses). For every new English article URL:
@@ -259,7 +260,55 @@ def post_toot(status, url):
         return False
 
 
+def check_token():
+    """Check MASTODON_TOKEN without posting anything.
+
+    The token only has write:statuses, so verify_credentials answers 403 (outside the
+    authorized scopes) for a valid token and 401 for an unknown or revoked one.
+    """
+    token = os.environ.get("MASTODON_TOKEN")
+    if not token:
+        print("MASTODON_TOKEN: not set")
+        return False
+    req = urllib.request.Request(
+        f"{INSTANCE}/api/v1/accounts/verify_credentials",
+        headers={"Authorization": f"Bearer {token}", "User-Agent": USER_AGENT},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            acct = json.loads(resp.read()).get("acct")
+            print(f"MASTODON_TOKEN: valid for @{acct} (it can also read the profile: write:statuses alone is enough)")
+            return True
+    except urllib.error.HTTPError as e:
+        if e.code == 403:
+            print("MASTODON_TOKEN: valid, limited to its scopes as expected")
+            return True
+        print(f"MASTODON_TOKEN: rejected, HTTP {e.code}: {e.read().decode()[:300]}")
+        return False
+
+
+def check(url=None):
+    """--check: validate the token, then write (not post) the toot for an article."""
+    ok = check_token()
+    if not url:
+        feed = fetch(f"https://{HOST}/rss.xml")
+        links = re.findall(r"<link>(https://[^<]+/)</link>", feed)
+        url = next((u for u in links if u != f"https://{HOST}/"), None)
+    print(f"Sample article: {url}")
+    article = parse_article(fetch(url))
+    body = claude_toot(article, url)
+    if body is None:
+        print("Claude: no usable text (see above)")
+        ok = False
+        body = fallback_toot(article)
+    status = f"{body}\n\n{url}"
+    print(f"Toot ({toot_weight(status)}/{TOOT_LIMIT} chars), not posted:\n---\n{status}\n---")
+    return 0 if ok else 1
+
+
 def main(argv):
+    if len(argv) >= 2 and argv[1] == "--check":
+        return check(argv[2] if len(argv) > 2 else None)
     if len(argv) != 3:
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
         return 2
