@@ -2,10 +2,14 @@
 """Announce the articles a deploy added on Mastodon.
 
 Usage: mastodon_post.py <old-urls.txt> <new-urls.txt>
+       mastodon_post.py --new <old-urls.txt> <new-urls.txt>   (prints the articles to announce)
+       mastodon_post.py --urls <article-url>...   (announces these articles)
        mastodon_post.py --check [article-url]   (checks the secrets, posts nothing)
 
 Both files come from scripts/ci/sitemap_urls.sh, taken before and after the
 deploy (the same pair indexnow.py uses). For every new English article URL:
+(--urls skips the diff: the CircleCI scheduled publication computes it with
+--new and hands the list to the mastodon-announce.yml GitHub workflow)
 
 1. wait until the page answers 200 (Coolify pulls the `deploy` branch a bit
    after the push, and Mastodon builds the link card when the toot is posted);
@@ -306,15 +310,8 @@ def check(url=None):
     return 0 if ok else 1
 
 
-def main(argv):
-    if len(argv) >= 2 and argv[1] == "--check":
-        return check(argv[2] if len(argv) > 2 else None)
-    if len(argv) != 3:
-        print(__doc__.strip().splitlines()[2], file=sys.stderr)
-        return 2
-    old, new = read_urls(argv[1]), read_urls(argv[2])
-    urls = candidate_urls(new - old)
-    print(f"old={len(old)} new={len(new)} candidate pages={len(urls)}")
+def announce(urls):
+    """Post one toot per article URL; returns the exit code."""
     if not urls:
         print("No new article in this deploy; nothing to announce")
         return 0
@@ -346,6 +343,28 @@ def main(argv):
         elif not post_toot(status, url):
             ok = False
     return 0 if ok else 1
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[1] == "--check":
+        return check(argv[2] if len(argv) > 2 else None)
+    if len(argv) >= 2 and argv[1] == "--urls":
+        urls = candidate_urls(set(argv[2:]))
+        ignored = sorted(set(argv[2:]) - set(urls))
+        if ignored:
+            print("Not English article URLs, ignored: " + " ".join(ignored))
+        return announce(urls)
+    if len(argv) == 4 and argv[1] == "--new":
+        for url in candidate_urls(read_urls(argv[3]) - read_urls(argv[2])):
+            print(url)
+        return 0
+    if len(argv) != 3:
+        print("\n".join(__doc__.strip().splitlines()[2:6]), file=sys.stderr)
+        return 2
+    old, new = read_urls(argv[1]), read_urls(argv[2])
+    urls = candidate_urls(new - old)
+    print(f"old={len(old)} new={len(new)} candidate pages={len(urls)}")
+    return announce(urls)
 
 
 if __name__ == "__main__":
