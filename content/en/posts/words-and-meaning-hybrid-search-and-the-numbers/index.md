@@ -149,7 +149,7 @@ Four posts, three ideas.
 
 If you connect an LLM to your own data, house or not: start by describing what exists and what it is called. Add vectors afterwards, for what words can't do. And build a small benchmark before believing anything, including what I write here.
 
-Two fixes for hass-mcp came out of this work: file the `moisture` class under "leak" rather than "humidity", and rework the fusion so two score scales stop treading on each other. They will be measured on the same benchmark, with more questions.
+This work produced [a fix for hass-mcp](https://github.com/mmornati/hass-mcp/pull/177): the `moisture` class is now read by domain (a humidity level on a sensor, a leak on a binary sensor). On the benchmark, words go from 0.78 to 0.80, and hybrid's room-and-kind questions reach 1.00. For the fusion, I tried three variants: word scores brought to the same scale for each question, rank fusion with less weight on vectors, and a ceiling for results found by meaning alone. None does measurably better, and the best one breaks "is the laundry dry". So the fusion stays as it is, until there is a bigger benchmark.
 
 ## How this was made
 

@@ -149,7 +149,7 @@ Quatre articles, trois idées.
 
 Si vous branchez un LLM sur vos propres données, maison ou pas : commencez par décrire ce qui existe et comment on l'appelle. Ajoutez les vecteurs ensuite, pour ce que les mots ne savent pas faire. Et construisez un petit banc d'essai avant de croire quoi que ce soit, y compris ce que j'écris ici.
 
-Deux corrections sont sorties de ce travail pour hass-mcp : ranger la classe `moisture` dans « fuite » et non dans « humidité », et revoir la fusion pour que deux échelles de scores ne se marchent plus dessus. Elles seront mesurées sur le même banc, avec plus de questions.
+Ce travail a donné [une correction pour hass-mcp](https://github.com/mmornati/hass-mcp/pull/177) : la classe `moisture` est maintenant lue selon son domaine (un taux d'humidité sur un capteur, une fuite sur un capteur binaire). Sur le banc, les mots passent de 0,78 à 0,80, et les questions « pièce et genre » de l'hybride atteignent 1,00. Pour la fusion, j'ai essayé trois variantes : des scores de mots ramenés à la même échelle à chaque question, une fusion par rangs qui donne moins de poids aux vecteurs, et un plafond pour les résultats trouvés par le sens seul. Aucune ne fait mieux de façon mesurable, et la meilleure casse « le linge est-il sec ». La fusion reste donc telle quelle, en attendant un banc plus grand.
 
 ## Comment c'est fait
 

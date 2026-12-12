@@ -149,7 +149,7 @@ Quattro articoli, tre idee.
 
 Se colleghi un LLM ai tuoi dati, casa o no: comincia col descrivere cosa esiste e come si chiama. Aggiungi i vettori dopo, per quello che le parole non sanno fare. E costruisci un piccolo banco di prova prima di credere a qualsiasi cosa, compreso quello che scrivo qui.
 
-Da questo lavoro sono uscite due correzioni per hass-mcp: mettere la classe `moisture` sotto «perdita» e non sotto «umidità», e rivedere la fusione perché due scale di punteggi smettano di pestarsi i piedi. Saranno misurate sullo stesso banco, con più domande.
+Questo lavoro ha prodotto [una correzione per hass-mcp](https://github.com/mmornati/hass-mcp/pull/177): la classe `moisture` ora viene letta in base al dominio (un livello di umidità su un sensore, una perdita su un sensore binario). Sul banco, le parole passano da 0,78 a 0,80, e le domande «stanza e tipo» dell'ibrida arrivano a 1,00. Per la fusione ho provato tre varianti: punteggi di parole riportati alla stessa scala a ogni domanda, una fusione per ranghi che dà meno peso ai vettori, e un tetto per i risultati trovati dal solo significato. Nessuna fa meglio in modo misurabile, e la migliore rompe «il bucato è asciutto?». La fusione resta quindi com'è, in attesa di un banco più grande.
 
 ## Come è stato fatto
 
