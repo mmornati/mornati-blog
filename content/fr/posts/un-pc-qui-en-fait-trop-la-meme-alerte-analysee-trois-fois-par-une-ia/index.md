@@ -7,7 +7,6 @@ tags:
 - monitoring
 - observability
 - incident-response
-- openobserve
 - netflow
 - home-network
 - llm
@@ -24,11 +23,11 @@ description: "Un PC de la maison contacte des centaines d'adresses Internet en q
 summary: "Onze analyses automatiques d'affilée finissaient en « non concluant ». Avec le contexte de l'alerte, une méthode écrite et des comptages sans adresses, l'IA démontre que ce n'est pas un scan. Avec le nom de l'appareil, elle dit aussi que c'est normal pour lui. Entre les deux, un bug de modestie, une comparaison faite sur le mauvais appareil, et une question : combien faut-il lui en dire ?"
 ---
 
-Un soir de décembre, mon téléphone affiche deux notifications coup sur coup. La première dit qu'un appareil de la maison vient de télécharger plusieurs gigaoctets. La seconde, `network_device_fanout`, dit que le même appareil a contacté plus de 300 adresses Internet en un quart d'heure. Dans OpenObserve, cette alerte porte l'étiquette MITRE **T1046, Network Service Discovery**. En clair : un scan réseau.
+Un soir de décembre, mon téléphone affiche deux notifications coup sur coup. La première dit qu'un appareil de la maison vient de télécharger plusieurs gigaoctets. La seconde, `network_device_fanout`, dit que le même appareil a contacté plus de 300 adresses Internet en un quart d'heure. Dans mon outil d'observabilité, cette alerte porte l'étiquette MITRE **T1046, Network Service Discovery**. En clair : un scan réseau.
 
 L'appareil, c'est le PC d'un des enfants.
 
-Cet article raconte deux enquêtes sur la même alerte. La première, je l'ai faite à la main avec Claude Code, et elle a pris dix minutes. La seconde, c'est l'analyse automatique que mon OpenObserve lance sur chaque incident, avec un LLM. Elle répondait « je ne sais pas » à chaque fois. Je l'ai rejouée trois fois en lui donnant un peu plus à lire à chaque tour, et c'est ce curseur qui m'intéresse ici : **combien faut-il en dire à une IA pour qu'elle serve à quelque chose ?**
+Cet article raconte deux enquêtes sur la même alerte. La première, je l'ai faite à la main avec Claude Code, et elle a pris dix minutes. La seconde, c'est l'analyse automatique que mon outil d'observabilité lance sur chaque incident, avec un LLM. Elle répondait « je ne sais pas » à chaque fois. Je l'ai rejouée trois fois en lui donnant un peu plus à lire à chaque tour, et c'est ce curseur qui m'intéresse ici : **combien faut-il en dire à une IA pour qu'elle serve à quelque chose ?**
 
 {{< alert "circle-info" >}}
 **Les chiffres et les extraits viennent de mon vrai réseau.** J'ai remplacé le nom de l'appareil par « le PC d'un des enfants » et je ne cite aucune adresse. L'IA, elle, a vu le vrai nom : c'est justement un des sujets de l'article.
@@ -36,7 +35,7 @@ Cet article raconte deux enquêtes sur la même alerte. La première, je l'ai fa
 
 ## L'alerte : un PC qui « scanne » Internet
 
-Depuis [le miroir de trafic](/fr/qui-utilise-vraiment-ma-fibre-copier-le-trafic-de-la-maison-vers-un-raspberry-pi/), chaque flux réseau de la maison arrive dans OpenObserve, dans un flux appelé `netflow`. L'alerte `network_device_fanout` compte, toutes les 15 minutes, combien d'adresses Internet différentes chaque appareil a contactées, et sur combien de ports. Au-delà de **300 adresses ou 100 ports**, elle se déclenche. Un appareil normal reste sous les 120 adresses et les 20 ports.
+Depuis [le miroir de trafic](/fr/qui-utilise-vraiment-ma-fibre-copier-le-trafic-de-la-maison-vers-un-raspberry-pi/), chaque flux réseau de la maison arrive dans mon outil d'observabilité, dans un flux appelé `netflow`. L'alerte `network_device_fanout` compte, toutes les 15 minutes, combien d'adresses Internet différentes chaque appareil a contactées, et sur combien de ports. Au-delà de **300 adresses ou 100 ports**, elle se déclenche. Un appareil normal reste sous les 120 adresses et les 20 ports.
 
 L'idée est simple : un appareil qui parle soudain à des centaines de machines, c'est la signature d'un scan, d'un ver, d'un proxy ou d'un client pair-à-pair. Sauf que c'est aussi la signature d'autre chose, et c'est toute l'histoire.
 
@@ -56,7 +55,7 @@ La leçon tient en une ligne : **la vraie signature d'un scan, ce sont les adres
 
 ## Pendant ce temps, l'IA avait déjà conclu : « je ne sais pas »
 
-Mon OpenObserve lance une analyse des causes (une RCA) sur chaque nouvel incident. Un agent reçoit l'incident, a accès aux outils de recherche (SQL, métriques, motifs de logs) et rédige un rapport avec une cause, une confiance et des preuves. Le modèle derrière est Claude Sonnet.
+Mon outil d'observabilité lance une analyse des causes (une RCA) sur chaque nouvel incident. Un agent reçoit l'incident, a accès aux outils de recherche (SQL, métriques, motifs de logs) et rédige un rapport avec une cause, une confiance et des preuves. Le modèle derrière est Claude Sonnet.
 
 Pour l'incident de ce soir-là, elle a tourné **38 secondes**, fait **12 appels d'outils**, lu environ **89 000 tokens**, et conclu : **non concluant, confiance faible**.
 
@@ -107,9 +106,9 @@ Et il y a un défaut qu'elle ne pouvait pas voir. Elle annonce que « la même h
 
 ## Le bug de modestie
 
-Entre-temps, j'avais aussi rejoué l'incident de la veille au soir. Le rapport était bon : « usage ordinaire ou synchronisation cloud, pas un scan, ni un ver, ni du pair-à-pair », avec des preuves solides. Mais dans OpenObserve, l'incident restait classé **non concluant, confiance faible**.
+Entre-temps, j'avais aussi rejoué l'incident de la veille au soir. Le rapport était bon : « usage ordinaire ou synchronisation cloud, pas un scan, ni un ver, ni du pair-à-pair », avec des preuves solides. Mais dans l'outil, l'incident restait classé **non concluant, confiance faible**.
 
-La raison est presque comique. OpenObserve ne classe un incident en « cause identifiée » que si **une hypothèse** porte le statut `root_cause` et s'appuie sur **une preuve décisive**. Le modèle, lui, écrivait « cause probable ». Et une cause probable est notée faible.
+La raison est presque comique. L'outil ne classe un incident en « cause identifiée » que si **une hypothèse** porte le statut `root_cause` et s'appuie sur **une preuve décisive**. Le modèle, lui, écrivait « cause probable ». Et une cause probable est notée faible.
 
 En clair, l'IA avait raison, mais elle était trop modeste pour le formulaire. Il a fallu lui expliquer la règle de notation, et surtout qu'**une explication bénigne démontrée par les données est une vraie cause** : un usage ordinaire, une sauvegarde, un seuil trop bas. « Ce n'est rien de grave, et voici pourquoi » est une réponse, pas un échec.
 
@@ -183,4 +182,4 @@ Quant au PC, il va bien. Il joue, et il charge des sites pleins de publicités. 
 
 ## Comment ça a été fait
 
-La première enquête était une session Claude Code branchée sur OpenObserve par MCP : elle a lu les flux, fait les whois et clos les incidents. Les changements sur l'agent d'analyse (contexte, playbooks, règles par flux, notation) ont été écrits et testés dans d'autres sessions Claude Code, puis installés sur le serveur. Pour cet article, une session a relu les trois analyses dans OpenObserve, vérifié dans `netflow` et `netnames` ce qu'elles affirmaient, et rédigé le texte. Ma part : décider ce que le modèle avait le droit de lire, relancer les analyses, et reconnaître le PC.
+La première enquête était une session Claude Code branchée sur l'outil d'observabilité par MCP : elle a lu les flux, fait les whois et clos les incidents. Les changements sur l'agent d'analyse (contexte, playbooks, règles par flux, notation) ont été écrits et testés dans d'autres sessions Claude Code, puis installés sur le serveur. Pour cet article, une session a relu les trois analyses dans l'outil, vérifié dans `netflow` et `netnames` ce qu'elles affirmaient, et rédigé le texte. Ma part : décider ce que le modèle avait le droit de lire, relancer les analyses, et reconnaître le PC.

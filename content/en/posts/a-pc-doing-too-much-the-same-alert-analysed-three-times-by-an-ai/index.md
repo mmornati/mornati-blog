@@ -7,7 +7,6 @@ tags:
 - monitoring
 - observability
 - incident-response
-- openobserve
 - netflow
 - home-network
 - llm
@@ -24,11 +23,11 @@ description: "A PC at home reaches hundreds of Internet addresses in a few minut
 summary: "Eleven automatic analyses in a row ended \"inconclusive\". With the alert's context, a written method and counts without addresses, the AI shows it is not a scan. With the device's name, it also says this is normal for that machine. In between: a modesty bug, a comparison made on the wrong device, and one question: how much should you tell it?"
 ---
 
-One evening in December, my phone shows two notifications back to back. The first says a device at home has just downloaded several gigabytes. The second, `network_device_fanout`, says the same device reached more than 300 Internet addresses in a quarter of an hour. In OpenObserve, that alert carries the MITRE label **T1046, Network Service Discovery**. In plain words: a network scan.
+One evening in December, my phone shows two notifications back to back. The first says a device at home has just downloaded several gigabytes. The second, `network_device_fanout`, says the same device reached more than 300 Internet addresses in a quarter of an hour. In my observability tool, that alert carries the MITRE label **T1046, Network Service Discovery**. In plain words: a network scan.
 
 The device is one of the kids' PCs.
 
-This post is about two investigations of the same alert. I did the first by hand with Claude Code, and it took ten minutes. The second is the automatic analysis my OpenObserve runs on every incident, with an LLM. It answered "I don't know" every time. I replayed it three times, giving it a little more to read on each pass, and that dial is what this post is about: **how much do you have to tell an AI before it becomes useful?**
+This post is about two investigations of the same alert. I did the first by hand with Claude Code, and it took ten minutes. The second is the automatic analysis my observability tool runs on every incident, with an LLM. It answered "I don't know" every time. I replayed it three times, giving it a little more to read on each pass, and that dial is what this post is about: **how much do you have to tell an AI before it becomes useful?**
 
 {{< alert "circle-info" >}}
 **The numbers and excerpts come from my real network.** I replaced the device's name with "one of the kids' PCs" and I quote no address. The AI did see the real name: that is one of the topics of this post.
@@ -36,7 +35,7 @@ This post is about two investigations of the same alert. I did the first by hand
 
 ## The alert: a PC that "scans" the Internet
 
-Since [the traffic mirror](/who-is-really-using-my-fibre-mirroring-home-traffic-to-a-raspberry-pi/), every network flow in the house lands in OpenObserve, in a stream called `netflow`. The `network_device_fanout` alert counts, every 15 minutes, how many distinct Internet addresses each device reached, and on how many ports. Above **300 addresses or 100 ports**, it fires. A normal device stays under 120 addresses and 20 ports.
+Since [the traffic mirror](/who-is-really-using-my-fibre-mirroring-home-traffic-to-a-raspberry-pi/), every network flow in the house lands in my observability tool, in a stream called `netflow`. The `network_device_fanout` alert counts, every 15 minutes, how many distinct Internet addresses each device reached, and on how many ports. Above **300 addresses or 100 ports**, it fires. A normal device stays under 120 addresses and 20 ports.
 
 The idea is simple: a device that suddenly talks to hundreds of machines looks like a scan, a worm, a proxy or a peer-to-peer client. Except it also looks like something else, and that is the whole story.
 
@@ -56,7 +55,7 @@ The lesson fits in one line: **the real signature of a scan is the addresses tha
 
 ## Meanwhile, the AI had already concluded: "I don't know"
 
-My OpenObserve runs a root cause analysis (an RCA) on every new incident. An agent receives the incident, has the search tools (SQL, metrics, log patterns) and writes a report with a cause, a confidence and evidence. The model behind it is Claude Sonnet.
+My observability tool runs a root cause analysis (an RCA) on every new incident. An agent receives the incident, has the search tools (SQL, metrics, log patterns) and writes a report with a cause, a confidence and evidence. The model behind it is Claude Sonnet.
 
 For that evening's incident, it ran for **38 seconds**, made **12 tool calls**, read about **89,000 tokens**, and concluded: **inconclusive, low confidence**.
 
@@ -107,9 +106,9 @@ And it has one flaw it could not see. It states that "the same hour one day earl
 
 ## The modesty bug
 
-In the meantime, I had also replayed the incident from the evening before. The report was good: "ordinary use or cloud sync, not a scan, a worm or P2P", with solid evidence. But in OpenObserve, the incident stayed filed as **inconclusive, low confidence**.
+In the meantime, I had also replayed the incident from the evening before. The report was good: "ordinary use or cloud sync, not a scan, a worm or P2P", with solid evidence. But in the tool, the incident stayed filed as **inconclusive, low confidence**.
 
-The reason is almost funny. OpenObserve files an incident as "root cause identified" only if **one hypothesis** carries the status `root_cause` and rests on **a decisive piece of evidence**. The model wrote "probable cause". And a probable cause is graded low.
+The reason is almost funny. The tool files an incident as "root cause identified" only if **one hypothesis** carries the status `root_cause` and rests on **a decisive piece of evidence**. The model wrote "probable cause". And a probable cause is graded low.
 
 In short, the AI was right, but too modest for the form. It had to be told the grading rule, and above all that **a benign explanation shown by the data is a real cause**: ordinary use, a backup, a threshold set too low. "It is nothing serious, and here is why" is an answer, not a failure.
 
@@ -183,4 +182,4 @@ As for the PC, it is fine. It plays games, and it loads sites full of ads. The t
 
 ## How it was made
 
-The first investigation was a Claude Code session connected to OpenObserve through MCP: it read the streams, ran the whois lookups and closed the incidents. The changes to the analysis agent (context, playbooks, stream rules, grading) were written and tested in other Claude Code sessions, then installed on the server. For this post, a session reread the three analyses in OpenObserve, checked in `netflow` and `netnames` what they claimed, and wrote the text. My part: deciding what the model was allowed to read, rerunning the analyses, and recognising the PC.
+The first investigation was a Claude Code session connected to the observability tool through MCP: it read the streams, ran the whois lookups and closed the incidents. The changes to the analysis agent (context, playbooks, stream rules, grading) were written and tested in other Claude Code sessions, then installed on the server. For this post, a session reread the three analyses in the tool, checked in `netflow` and `netnames` what they claimed, and wrote the text. My part: deciding what the model was allowed to read, rerunning the analyses, and recognising the PC.
