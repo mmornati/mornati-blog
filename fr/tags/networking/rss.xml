@@ -1,0 +1,1518 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Networking on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/networking/</link><description>Recent content in Networking on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Tue, 10 Nov 2026 19:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/networking/rss.xml" rel="self" type="application/rss+xml"/><item><title>Qui utilise vraiment ma fibre ? Copier chaque paquet vers un Raspberry Pi avec ntopng</title><link>https://blog.mornati.net/fr/qui-utilise-vraiment-ma-fibre-copier-le-trafic-de-la-maison-vers-un-raspberry-pi/</link><pubDate>Tue, 10 Nov 2026 19:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/qui-utilise-vraiment-ma-fibre-copier-le-trafic-de-la-maison-vers-un-raspberry-pi/</guid><description>La suite de l&amp;rsquo;article sur le monitoring du réseau domestique. Pourquoi les compteurs par port ne suffisaient pas, pourquoi le switch doit savoir faire du port mirroring, pourquoi le Pi doit être un 4 ou plus récent avec un vrai Ethernet Gigabit et une deuxième interface, comment câbler pour que chaque appareil passe par le lien copié, comment configurer le switch, l&amp;rsquo;interface en écoute seule, ntopng et softflowd, ce que ntopng montre par appareil, et comment six tests de débit ont montré que le trafic mystère n&amp;rsquo;existe très probablement que dans le compteur de la box elle-même. Tous les noms, adresses et identifiants sont pseudonymisés.</description><content:encoded><![CDATA[<p>Dans l&rsquo;<a href="https://blog.mornati.net/fr/avez-vous-essaye-de-l-eteindre-et-de-le-rallumer-surveiller-un-reseau-domestique/" >article précédent</a>, j&rsquo;ai raconté l&rsquo;histoire de la réinitialisation qui avait « réparé » le Wi-Fi et, au passage, fait disparaître <strong>2 à 3 To par jour de trafic mystère</strong> des compteurs de la box. Je l&rsquo;avais terminé avec un nouveau moniteur Uptime Kuma, « trafic internet normal », et le sentiment un peu suffisant que, cette fois, je verrais si ça revenait.</p>
+<p>C&rsquo;est revenu le lendemain matin.</p>
+<p>Pas d&rsquo;un coup, mais par une lente montée : environ 1 Mbit/s juste après la réinitialisation, 10 l&rsquo;après-midi, 30 à 90 le soir, 60 en descente et 120 en montée le lendemain matin. De nouveau plus d&rsquo;upload que de download, toute la nuit. Et cette fois, j&rsquo;avais beaucoup plus de données que la première fois. Avec Claude qui lisait OpenObserve via MCP, j&rsquo;ai pu mettre hors de cause le serveur (toute sa carte réseau faisait 0,14 Mbit/s en descente et 0,34 en montée), Plex (interrogé directement via son API : aucun stream, aucun transcodage) et chacun des conteneurs. Ce à quoi je ne savais pas répondre, c&rsquo;était la seule question qui comptait : <strong>si ce n&rsquo;est pas le serveur, alors qui ?</strong></p>
+<p>Tous mes chiffres étaient <strong>par port</strong>, jamais <strong>par appareil</strong>. Pour savoir qui parle à qui, il faut regarder les paquets. Cet article raconte comment je l&rsquo;ai fait sans toucher à la configuration du réseau, avec un switch à 30 euros et un Raspberry Pi qui traînait déjà dans un tiroir, et comment tout ça se branche sur l&rsquo;installation Uptime Kuma et OpenObserve de la dernière fois.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Tout dans cet article est pseudonymisé,</strong> comme la dernière fois et avec les mêmes faux noms : le LAN est <code>192.168.50.0/24</code>, la box du FAI est en <code>.1</code>, l&rsquo;unité principale du mesh en <code>.2</code>, le serveur en <code>.5</code>, Home Assistant en <code>.10</code>. Le préfixe IPv6 vient de la plage réservée à la documentation, et les noms d&rsquo;appareils sont inventés. Les <strong>modèles de matériel</strong> (switch, Pi, carte onduleur) sont les vrais, parce que c&rsquo;est la partie que vous voudrez peut-être reproduire. Les volumes de trafic, les débits et les horaires sont les vraies mesures.</span>
+</div>
+
+
+<h2 class="relative group">Ce que je voyais déjà, et ce que je ne voyais pas
+    <div id="ce-que-je-voyais-déjà-et-ce-que-je-ne-voyais-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-je-voyais-d%c3%a9j%c3%a0-et-ce-que-je-ne-voyais-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Après la première enquête, j&rsquo;avais ajouté une source de plus : <code>netwatch</code> (l&rsquo;observateur DHCP de l&rsquo;article précédent) se connecte maintenant aussi à l&rsquo;API locale de la box toutes les 20 secondes et lit les compteurs d&rsquo;octets de chacun de ses ports : la fibre, les quatre ports Ethernet, et son propre Wi-Fi. Ça me donnait ce tableau :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Source</th>
+					<th>Répond à</th>
+					<th>Ne répond pas à</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Box du FAI, compteur de la fibre</td>
+					<td>Combien passe par la fibre</td>
+					<td>Qui</td>
+			</tr>
+			<tr>
+					<td>Box du FAI, compteurs par port</td>
+					<td>Quel <strong>port</strong> de la box le transporte</td>
+					<td>Quel appareil derrière le mesh sur ce port, et où ça va</td>
+			</tr>
+			<tr>
+					<td>Carte réseau du serveur, métriques des conteneurs</td>
+					<td>Si le serveur est la source</td>
+					<td>Quoi que ce soit sur les 70 autres appareils</td>
+			</tr>
+			<tr>
+					<td>Home Assistant (intégration du mesh)</td>
+					<td>Quel appareil est sur quel point d&rsquo;accès, son signal</td>
+					<td>Combien il transfère</td>
+			</tr>
+	</tbody>
+</table>
+<p>Et ce tableau était très bizarre : la fibre transportait des dizaines de Mbit/s, parfois plus de 300, alors que <strong>tous les ports LAN de la box réunis restaient sous les 7 Mbit/s</strong> et son Wi-Fi à zéro. Soit le trafic venait de l&rsquo;intérieur de la box elle-même, soit les compteurs de ports de la box mentaient (certaines box transfèrent le trafic au niveau matériel sans le compter sur les ports LAN). Il n&rsquo;y a qu&rsquo;une seule façon de départager ces deux explications : <strong>mettre sur le câble quelque chose qui compte de son côté.</strong></p>
+
+<h3 class="relative group">Les options envisagées
+    <div id="les-options-envisagées" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-options-envisag%c3%a9es" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>Débrancher les appareils un par un en regardant le graphique.</strong> Gratuit, et ça marche pour un coupable évident. Mais le trafic arrivait par rafales, ça aurait coupé la maison à chaque test, et ça ne dit pas <em>où</em> va le trafic.</li>
+<li><strong>L&rsquo;interface de la box elle-même.</strong> La mienne affiche une liste d&rsquo;appareils, pas le trafic par appareil.</li>
+<li><strong>De l&rsquo;ARP spoofing</strong> depuis un Pi ou le serveur, pour que chaque appareil envoie son trafic à travers lui. Pas besoin de matériel, mais non : c&rsquo;est IPv4 uniquement (mon FAI fournit aussi de l&rsquo;IPv6, qui passerait à côté), ça met un Pi sur le chemin de toute la maison, et ça ne voit pas le trafic généré par la box elle-même, qui était l&rsquo;un des deux suspects.</li>
+<li><strong>Un pont en coupure</strong> : un Pi avec deux ports Ethernet sur le câble. Même visibilité qu&rsquo;un miroir, mais si le Pi plante, la maison se retrouve hors ligne.</li>
+<li><strong>Le port mirroring.</strong> Un switch copie tout le trafic d&rsquo;un port vers un autre port, où un appareil de capture écoute. L&rsquo;appareil de capture n&rsquo;est pas sur le chemin : s&rsquo;il plante, personne ne s&rsquo;en aperçoit. Rien sur le réseau ne change d&rsquo;adresse ni de configuration. C&rsquo;est ce que j&rsquo;ai choisi.</li>
+</ul>
+
+<h2 class="relative group">Le port mirroring en une image
+    <div id="le-port-mirroring-en-une-image" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-port-mirroring-en-une-image" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>On peut dire à un switch administrable : « chaque trame qui entre ou sort par le port 1, envoie-la aussi en copie sur le port 8 ». L&rsquo;appareil branché sur le port 8 reçoit du trafic qui ne lui est pas adressé ; il ne fait qu&rsquo;écouter, ne répond jamais, et n&rsquo;a même pas besoin d&rsquo;une adresse IP sur ce port.</p>
+<pre class="not-prose mermaid">flowchart LR
+  BOX["Box du FAI"] <-->|"trafic réel"| P1["port 1 du switch<br/>(copié)"]
+  P1 <--> REST["ports 2-4<br/>mesh · serveur · Home Assistant"]
+  P1 -. "copie de tout ce qui entre et sort" .-> P8["port 8 du switch<br/>(port miroir)"]
+  P8 -.-> PI["Raspberry Pi<br/>écoute seule, sans IP"]</pre><p>Toute l&rsquo;astuce est de choisir <strong>quel</strong> port copier. Si le port 1 est le <strong>seul</strong> câble entre la maison et la box, alors chaque octet échangé entre un appareil de la maison et internet passe par lui, et le Pi en reçoit une copie intégrale, IPv4 et IPv6, filaire et Wi-Fi. Le trafic qui reste à l&rsquo;intérieur de la maison (un téléphone qui regarde Plex sur le serveur, Home Assistant qui parle au serveur) est commuté localement et ne passe jamais par le port 1, et c&rsquo;est exactement ce qu&rsquo;on veut : moins de choses à traiter, et ça n&rsquo;a rien à voir avec la facture internet.</p>
+
+<h2 class="relative group">Le matériel
+    <div id="le-matériel" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-mat%c3%a9riel" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Un switch qui sait faire du mirroring (c&rsquo;est la partie importante)
+    <div id="un-switch-qui-sait-faire-du-mirroring-cest-la-partie-importante" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#un-switch-qui-sait-faire-du-mirroring-cest-la-partie-importante" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p><strong>Tous les appareils ne savent pas copier un port, et celui que vous avez déjà ne le sait probablement pas.</strong> Ma box ne sait pas le faire. Mon mesh non plus, et en mode point d&rsquo;accès ça ne servirait de toute façon à rien. Les switchs non administrables ne le peuvent pas, par définition : ils n&rsquo;ont aucune configuration. Il faut un switch <strong>administrable</strong> ou <strong>« smart »</strong>, et la fonction s&rsquo;appelle en général <em>Port Mirroring</em>, parfois <em>SPAN</em> ou <em>Monitor port</em>. Vérifiez la fiche technique avant d&rsquo;acheter.</p>
+<p>J&rsquo;ai pris un <strong>TP-Link TL-SG608E</strong> : 8 ports Gigabit, sans ventilateur, environ 3 W, autour de 30 euros, de la gamme « Easy Smart » de TP-Link, qui gère le port mirroring depuis son interface web. Le <strong>E</strong> à la fin compte : les TL-SG108 et TL-SG105 sans le E ont exactement la même tête mais ne sont pas administrables, donc ils ne savent pas copier. Le TL-SG605E à 5 ports peut faire le même travail si vous comptez bien vos ports : uplink, mesh, serveur, Home Assistant et port miroir en prennent exactement cinq, et il ne reste plus rien pour autre chose. J&rsquo;ai pris celui à 8 ports.</p>
+
+<h3 class="relative group">Un Raspberry Pi 4 ou plus récent
+    <div id="un-raspberry-pi-4-ou-plus-récent" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#un-raspberry-pi-4-ou-plus-r%c3%a9cent" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le Pi fait trois choses : recevoir la copie, l&rsquo;afficher en direct (ntopng), et la résumer en enregistrements de flux pour OpenObserve (softflowd). Le modèle compte plus qu&rsquo;on ne le croit :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Modèle</th>
+					<th>Utilisable ?</th>
+					<th>Pourquoi</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Pi 5</strong></td>
+					<td>oui</td>
+					<td>La plus grande marge</td>
+			</tr>
+			<tr>
+					<td><strong>Pi 4</strong></td>
+					<td><strong>oui</strong></td>
+					<td>Son Ethernet intégré est du <strong>vrai Gigabit</strong> sur son propre contrôleur, il a de l&rsquo;USB 3, quatre cœurs 64 bits, et l&rsquo;image ntopng tourne dessus. 4 Go, c&rsquo;est confortable, 2 Go suffisent pour une maison</td>
+			</tr>
+			<tr>
+					<td>Pi 3 B+</td>
+					<td>non</td>
+					<td>Son port « Gigabit » passe par l&rsquo;USB 2, donc en pratique environ 300 Mbit/s : il perdrait l&rsquo;essentiel de la copie pendant le moindre gros téléchargement</td>
+			</tr>
+			<tr>
+					<td>Pi 1, 2, 3 B</td>
+					<td>non</td>
+					<td>Ethernet à 100 Mbit/s, et les plus anciens ne font pas tourner de logiciels 64 bits</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Le Gigabit n&rsquo;est pas un luxe ici.</strong> Ma fibre fait 1 Gbit/s en descente <em>et</em> 1 Gbit/s en montée. Le port miroir reçoit la copie des deux sens sur un seul câble, et la carte du Pi doit suivre. Un port de capture à 100 Mbit/s perdrait silencieusement l&rsquo;essentiel de la copie dès que quelqu&rsquo;un télécharge un jeu, et vous en concluriez qu&rsquo;il ne s&rsquo;est rien passé. (Même en Gigabit, il y a une limite physique, j&rsquo;y reviens dans la section sur les limites.)</p>
+<p>La deuxième chose importante, c&rsquo;est que <strong>le Pi a besoin de deux interfaces réseau</strong>. Le port Ethernet branché sur le port miroir ne fait qu&rsquo;écouter : il n&rsquo;a pas d&rsquo;adresse et ne doit jamais rien envoyer. Il faut donc autre chose pour transporter le SSH, la page web de ntopng et les enregistrements de flux envoyés au serveur. Sur un Pi 4, c&rsquo;est gratuit : <strong>son Wi-Fi</strong>. Le trafic d&rsquo;administration fait Pi → mesh → switch → serveur et reste à l&rsquo;intérieur de la maison, donc il ne passe jamais par le port copié et ne pollue jamais la mesure. Il est léger (une session SSH, une page web, quelques kbit/s d&rsquo;enregistrements de flux), et si le Wi-Fi décroche un instant, la capture continue ; seuls l&rsquo;interface et l&rsquo;export se mettent en pause. Si vous préférez un câble, un adaptateur USB 3 Gigabit sur un port libre du switch fait le même travail.</p>
+<p>Le mien est le Pi 4 (4 Go) qui faisait tourner Home Assistant avant qu&rsquo;il ne passe sur sa propre machine, avec ce qu&rsquo;il avait déjà : une carte <strong>Geekworm X857</strong> avec un SSD mSATA de 128 Go (le Pi démarre dessus, ce qui est beaucoup plus tendre avec les écritures permanentes qu&rsquo;une carte SD) et un hat onduleur <strong>Geekworm X708</strong> avec des accus 18650. L&rsquo;onduleur est facultatif. Son seul vrai avantage : en cas de coupure de courant, le Pi s&rsquo;éteint proprement au lieu de corrompre son disque.</p>
+
+<h3 class="relative group">Liste de courses
+    <div id="liste-de-courses" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#liste-de-courses" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Article</th>
+					<th>Remarques</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Switch administrable avec port mirroring</td>
+					<td>Ici un TL-SG608E ; n&rsquo;importe quel switch dont la fiche technique mentionne « port mirroring »</td>
+			</tr>
+			<tr>
+					<td>Raspberry Pi 4 (2 Go+) ou Pi 5</td>
+					<td>OS 64 bits obligatoire</td>
+			</tr>
+			<tr>
+					<td>Alimentation officielle</td>
+					<td>15 W pour un Pi 4, 27 W pour un Pi 5 ; les deux sont exigeantes</td>
+			</tr>
+			<tr>
+					<td>SSD en USB 3 ou une bonne microSD A2</td>
+					<td>Un SSD tient plus longtemps face aux écritures permanentes de ntopng</td>
+			</tr>
+			<tr>
+					<td>Boîtier avec ventilateur, ou dissipateurs</td>
+					<td>ntopng occupe bien le CPU</td>
+			</tr>
+			<tr>
+					<td>Câbles <strong>Cat 5e ou Cat 6</strong></td>
+					<td>Vérifiez-les. J&rsquo;y reviens plus bas</td>
+			</tr>
+			<tr>
+					<td><em>Facultatif :</em> adaptateur USB 3 Gigabit</td>
+					<td>Seulement si vous ne voulez pas administrer le Pi en Wi-Fi</td>
+			</tr>
+	</tbody>
+</table>
+
+<h2 class="relative group">Le câblage
+    <div id="le-câblage" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-c%c3%a2blage" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Avant, le serveur et Home Assistant étaient branchés directement sur la box, à côté du mesh. C&rsquo;est la configuration la plus courante à la maison, et le piège, c&rsquo;est que <strong>copier le câble entre la box et le mesh ne montrerait que les appareils Wi-Fi</strong> : le serveur et Home Assistant n&rsquo;y passeraient jamais.</p>
+<pre class="not-prose mermaid">flowchart LR
+  F(("Fibre")) --- BOX["Box du FAI<br/>192.168.50.1"]
+  BOX -- "Eth 1" --- SOLAR["Passerelle solaire"]
+  BOX -- "Eth 2" --- MESH["Unité principale du mesh (mode AP)<br/>192.168.50.2"]
+  BOX -- "Eth 3" --- SRV["Serveur<br/>192.168.50.5"]
+  BOX -- "Eth 4" --- HA["Home Assistant<br/>192.168.50.10"]
+  MESH -.- WIFI["Satellites et appareils Wi-Fi"]</pre><p>Après, <strong>le switch est le seul câble vers la box</strong>, et tout se branche sur le switch :</p>
+<pre class="not-prose mermaid">flowchart LR
+  F(("Fibre")) --- BOX["Box du FAI"]
+  BOX -- "Eth 1" --- SOLAR["Passerelle solaire<br/>(quelques kbit/s, laissée telle quelle)"]
+  BOX -- "Eth 2 : le seul autre câble" --- P1
+  subgraph SW["Switch administrable"]
+    P1["port 1 : uplink<br/>COPIÉ entrée + sortie"]
+    P2["port 2"]
+    P3["port 3"]
+    P4["port 4"]
+    P8["port 8 : port miroir"]
+  end
+  P2 --- MESH["Mesh + satellites + appareils Wi-Fi"]
+  P3 --- SRV["Serveur"]
+  P4 --- HA["Home Assistant"]
+  P8 -. "copie du port 1" .-> ETH0["eth0 du Pi<br/>écoute seule, sans IP"]
+  ETH0 --- PI["Raspberry Pi 4<br/>ntopng + softflowd"]
+  MESH -. "Wi-Fi : SSH, interface web, flux<br/>(reste dans la maison)" .- PI</pre><table>
+	<thead>
+			<tr>
+					<th>Port du switch</th>
+					<th>Relié à</th>
+					<th>Rôle</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>Box du FAI, Ethernet 2</td>
+					<td>Uplink, <strong>copié</strong></td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>Unité principale du mesh (son port WAN, comme avant)</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>Serveur</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>4</td>
+					<td>Home Assistant</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>5, 6, 7</td>
+					<td>libres</td>
+					<td>Tout ce qui sera câblé plus tard (ou l&rsquo;adaptateur USB du Pi)</td>
+			</tr>
+			<tr>
+					<td>8</td>
+					<td>Pi, port Ethernet <strong>intégré</strong></td>
+					<td>Port miroir : reçoit la copie</td>
+			</tr>
+	</tbody>
+</table>
+<p>Rien ne change d&rsquo;adresse : la box distribue toujours les mêmes IP, et les réservations DHCP s&rsquo;appliquent toujours. Le recâblage coûte cinq minutes de coupure internet. Pour ne jamais créer de boucle, faites-le dans cet ordre : débranchez le mesh, le serveur et Home Assistant de la box ; branchez-les sur les ports 2, 3 et 4 ; puis branchez le port 1 sur la box. Vérifiez qu&rsquo;un téléphone a bien internet et que le serveur répond.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M506.3 417l-213.3-364c-16.33-28-57.54-28-73.98 0l-213.2 364C-10.59 444.9 9.849 480 42.74 480h426.6C502.1 480 522.6 445 506.3 417zM232 168c0-13.25 10.75-24 24-24S280 154.8 280 168v128c0 13.25-10.75 24-23.1 24S232 309.3 232 296V168zM256 416c-17.36 0-31.44-14.08-31.44-31.44c0-17.36 14.07-31.44 31.44-31.44s31.44 14.08 31.44 31.44C287.4 401.9 273.4 416 256 416z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Vérifiez la vitesse du lien, pas seulement le voyant.</strong> Le premier câble que j&rsquo;ai utilisé entre le switch et le Pi négociait à <strong>100 Mbit/s</strong>. Les deux côtés n&rsquo;annonçaient que du 10/100 : le câble avait deux paires fonctionnelles sur quatre, ce qui suffit pour du Fast Ethernet, mais pas pour du Gigabit. Tout « marchait », et le Pi aurait discrètement perdu la copie au-delà de 100 Mbit/s. <code>sudo ethtool eth0 | grep Speed</code> sur le Pi doit afficher <code>1000Mb/s</code>. Un câble Cat 6 a réglé le problème.</span>
+</div>
+
+
+<h2 class="relative group">Configurer le switch
+    <div id="configurer-le-switch" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configurer-le-switch" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Les switchs Easy Smart ont une petite interface web. Les étapes, avant de recâbler quoi que ce soit :</p>
+<ol>
+<li><strong>Première connexion.</strong> Branchez seulement un portable sur le switch. Sans serveur DHCP à proximité, le switch se rabat sur <code>192.168.0.1</code> : donnez au portable une adresse fixe comme <code>192.168.0.10/24</code> et ouvrez <code>http://192.168.0.1</code>. L&rsquo;identifiant par défaut est <code>admin</code>/<code>admin</code>, et il impose tout de suite un nouveau mot de passe. Mettez-le dans votre gestionnaire de mots de passe.</li>
+<li><strong>Réglage IP.</strong> Laissez le DHCP activé (c&rsquo;est le défaut). Une fois sur le LAN, il obtient une adresse de la box ; réservez-lui-en une (la mienne est <code>192.168.50.3</code>), pour pouvoir le retrouver plus tard.</li>
+<li><strong>Monitoring → Port Mirror.</strong> Activez le mirroring, <strong>port miroir = 8</strong>, et pour le <strong>port 1</strong>, mettez <strong>Ingress</strong> et <strong>Egress</strong> sur <em>Enable</em>. Laissez tous les autres ports désactivés. Appliquez.</li>
+<li>Laissez le reste par défaut : pas de VLAN, pas de QoS. La prévention des boucles activée, ça ne pose pas de problème.</li>
+</ol>
+<p>Trois choses qui m&rsquo;ont surpris :</p>
+<ul>
+<li><strong>Le mirroring était désactivé à la sortie du carton</strong>, alors que je pensais l&rsquo;avoir configuré. Après le recâblage, le Pi ne voyait que des broadcasts. Relisez toujours le réglage après l&rsquo;avoir appliqué.</li>
+<li><strong>Il n&rsquo;y a pas de bouton « Enregistrer ».</strong> Les switchs Easy Smart appliquent et conservent les changements immédiatement.</li>
+<li><strong>La page Firmware Upgrade a un bouton « Ready » qui donne l&rsquo;impression qu&rsquo;une mise à jour attend.</strong> Ce n&rsquo;est pas le cas. Il redémarre le switch dans un mode de téléversement qui attend un fichier de firmware que vous avez téléchargé vous-même, et <strong>pendant cette attente, le switch ne fait plus passer le trafic</strong> : toute la maison se retrouve hors ligne. Le mien a déjà le seul firmware que TP-Link publie pour sa version matérielle. Consultez la page de téléchargement du fabricant, et n&rsquo;appuyez dessus qu&rsquo;avec un fichier en main.</li>
+</ul>
+
+<h2 class="relative group">Installer le Pi
+    <div id="installer-le-pi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#installer-le-pi" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Le système
+    <div id="le-système" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-syst%c3%a8me" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Avec <strong>Raspberry Pi Imager</strong>, écrivez <strong>Raspberry Pi OS Lite (64-bit)</strong>. Dans les réglages de l&rsquo;Imager : un nom d&rsquo;hôte (le mien est <code>netprobe</code>), votre utilisateur, <strong>SSH avec votre clé publique uniquement</strong>, votre fuseau horaire et votre réseau <strong>Wi-Fi</strong>. Démarrez-le <strong>sans le câble Ethernet</strong>, près d&rsquo;une unité du mesh, réservez son adresse Wi-Fi dans la box (la mienne est <code>192.168.50.30</code>), puis :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sudo apt update <span class="o">&amp;&amp;</span> sudo apt full-upgrade -y
+</span></span><span class="line"><span class="cl">sudo apt install -y unattended-upgrades tcpdump ethtool
+</span></span><span class="line"><span class="cl">ip -br link   <span class="c1"># eth0 = intégré (le miroir), wlan0 = Wi-Fi (administration)</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># L&#39;économie d&#39;énergie du Wi-Fi coupe de temps en temps le SSH et l&#39;export des flux : on la désactive</span>
+</span></span><span class="line"><span class="cl">sudo nmcli con mod <span class="s2">&#34;</span><span class="k">$(</span>nmcli -g NAME,TYPE con show --active <span class="p">|</span> grep wireless <span class="p">|</span> cut -d: -f1<span class="k">)</span><span class="s2">&#34;</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">  802-11-wireless.powersave <span class="m">2</span></span></span></code></pre></div></div>
+<p>Si vous avez un SSD, c&rsquo;est le moment de migrer le système dessus et de régler l&rsquo;ordre de démarrage (<code>rpi-eeprom-config</code>, <code>BOOT_ORDER=0xf14</code> : l&rsquo;USB d&rsquo;abord, puis la carte SD).</p>
+
+<h3 class="relative group">L&rsquo;interface en écoute seule
+    <div id="linterface-en-écoute-seule" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#linterface-en-%c3%a9coute-seule" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>C&rsquo;est la partie clé de l&rsquo;installation du Pi. <code>eth0</code> doit monter, accepter toutes les trames (mode promiscuous, parce que les trames copiées ne sont pas adressées au Pi), et n&rsquo;avoir <strong>aucune adresse à lui</strong>, ni IPv4 ni IPv6, pour ne jamais envoyer le moindre paquet sur le port miroir :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Un profil NetworkManager sans IPv4 ni IPv6 du tout</span>
+</span></span><span class="line"><span class="cl">sudo nmcli con add <span class="nb">type</span> ethernet ifname eth0 con-name mirror <span class="se">\
+</span></span></span><span class="line"><span class="cl">  ipv4.method disabled ipv6.method disabled
+</span></span><span class="line"><span class="cl">sudo nmcli con up mirror
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Ceinture et bretelles : pas d&#39;adresse IPv6 link-local non plus</span>
+</span></span><span class="line"><span class="cl"><span class="nb">echo</span> <span class="s2">&#34;net.ipv6.conf.eth0.disable_ipv6 = 1&#34;</span> <span class="p">|</span> sudo tee /etc/sysctl.d/90-mirror-eth0.conf
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Mode promiscuous à chaque démarrage</span>
+</span></span><span class="line"><span class="cl"><span class="nb">echo</span> <span class="s1">&#39;ACTION==&#34;add&#34;, SUBSYSTEM==&#34;net&#34;, KERNEL==&#34;eth0&#34;, RUN+=&#34;/usr/sbin/ip link set eth0 promisc on&#34;&#39;</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">  <span class="p">|</span> sudo tee /etc/udev/rules.d/90-mirror-promisc.rules
+</span></span><span class="line"><span class="cl">sudo ip link <span class="nb">set</span> eth0 promisc on</span></span></code></pre></div></div>
+<p>Branchez maintenant <code>eth0</code> sur le port 8 du switch et vérifiez que la copie arrive :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sudo ethtool eth0 <span class="p">|</span> grep -E <span class="s1">&#39;Speed|Duplex&#39;</span>   <span class="c1"># 1000Mb/s, Full</span>
+</span></span><span class="line"><span class="cl">sudo tcpdump -ni eth0 -c <span class="m">20</span>                  <span class="c1"># du trafic d&#39;AUTRES appareils, pas seulement celui du Pi</span></span></span></code></pre></div></div>
+<p>Si <code>tcpdump</code> ne montre que des broadcasts (ARP, DHCP, mDNS), le mirroring n&rsquo;est pas actif sur le switch.</p>
+
+<h3 class="relative group">ntopng, la vue en direct
+    <div id="ntopng-la-vue-en-direct" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ntopng-la-vue-en-direct" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>La version actuelle de Raspberry Pi OS est basée sur Debian 13, qui ne fournit plus ntopng. ntop publie une <strong>image Docker ARM64</strong> officielle, avec des builds hebdomadaires et Redis inclus. Je la fais tourner avec un petit fichier compose :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">services</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">ntopng</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">ntop/ntopng_arm64.dev:latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">container_name</span><span class="p">:</span><span class="w"> </span><span class="l">ntopng</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l">unless-stopped</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l">host         </span><span class="w"> </span><span class="c"># il doit voir eth0 directement</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">cap_add</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">NET_ADMIN, NET_RAW]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">ntopng-data:/var/lib/ntopng  </span><span class="w"> </span><span class="c"># séries temporelles</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">ntopng-redis:/var/lib/redis  </span><span class="w"> </span><span class="c"># utilisateurs et préférences (!)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- -<span class="l">i</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">eth0                   </span><span class="w"> </span><span class="c"># le port miroir</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- -<span class="l">w</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;3000&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- --<span class="l">community            </span><span class="w"> </span><span class="c"># l&#39;édition gratuite</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- --<span class="l">local-networks</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="m">192.168.50.0</span><span class="l">/24,2001:db8:50::/64  </span><span class="w"> </span><span class="c"># ce que « maison » veut dire, IPv4 et IPv6</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- -<span class="kc">n</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;1&#34;</span><span class="w">                     </span><span class="c"># nommer les hôtes locaux via DHCP et mDNS</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">ntopng-data</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">ntopng-redis</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w"> </span>}</span></span></code></pre></div></div>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sudo apt install -y docker.io docker-compose <span class="o">&amp;&amp;</span> sudo usermod -aG docker <span class="s2">&#34;</span><span class="nv">$USER</span><span class="s2">&#34;</span>   <span class="c1"># se déconnecter et se reconnecter</span>
+</span></span><span class="line"><span class="cl">docker volume create ntopng-data <span class="o">&amp;&amp;</span> docker volume create ntopng-redis
+</span></span><span class="line"><span class="cl">docker-compose up -d</span></span></code></pre></div></div>
+<p><strong>Le deuxième volume, c&rsquo;est celui qu&rsquo;on oublie.</strong> ntopng garde ses utilisateurs et ses préférences dans son Redis. Ma première version ne persistait que les séries temporelles, ce qui voulait dire que la prochaine mise à jour de l&rsquo;image aurait tout remis à zéro, y compris le mot de passe admin, revenu à <code>admin</code>/<code>admin</code>.</p>
+<p>Ouvrez <code>http://192.168.50.30:3000</code>, connectez-vous avec <code>admin</code>/<code>admin</code>, définissez un vrai mot de passe. Ensuite, quatre préférences qui comptent pour un miroir :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Réglage</th>
+					<th>Valeur</th>
+					<th>Pourquoi</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Interface → <strong>Mirrored Traffic</strong></td>
+					<td>activé</td>
+					<td>Le port miroir ne fait que recevoir. Sans ça, ntopng se plaint de « RX only traffic » et interprète mal les connexions</td>
+			</tr>
+			<tr>
+					<td><strong>DHCP range</strong></td>
+					<td><code>192.168.50.2-192.168.50.199</code></td>
+					<td>Indique à ntopng quelles adresses sont distribuées dynamiquement</td>
+			</tr>
+			<tr>
+					<td><strong>Local broadcast domain hosts identifier</strong></td>
+					<td>MAC address</td>
+					<td>Les appareils gardent leur historique quand leur adresse DHCP change. Ça marche parce que, avec le mesh en mode AP et la box comme seul routeur, le câble copié transporte les vraies adresses MAC des appareils</td>
+			</tr>
+			<tr>
+					<td><strong>Speed</strong> de l&rsquo;interface</td>
+					<td>1000</td>
+					<td>Pour les graphiques d&rsquo;utilisation</td>
+			</tr>
+	</tbody>
+</table>
+<p>Elles sont dans l&rsquo;interface, ou directement dans Redis : <code>docker exec ntopng redis-cli set ntopng.prefs.ifid_0.is_traffic_mirrored 1</code>, puis <code>redis-cli save</code> et un redémarrage. ntopng proposera aussi de configurer des « Emergency notifications » : j&rsquo;ai refusé, parce que les alertes passent déjà par OpenObserve et ntfy, et un deuxième système d&rsquo;alerte par-dessus ajoute surtout du bruit.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512">
+<path fill="currentColor" d="M144 144v48H304V144c0-44.2-35.8-80-80-80s-80 35.8-80 80zM80 192V144C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64V448c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64H80z"/></svg></span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Le Pi voit tout ce qui passe en clair sur l&rsquo;uplink :</strong> les noms DNS, le HTTP non chiffré, quel appareil parle à quel service et quand. Traitez-le comme la machine la plus sensible de la maison. Clés SSH uniquement, mises à jour automatiques, ntopng jamais publié via le tunnel, et un pare-feu. Une revue de sécurité automatisée a repéré que le port de ntopng répondait sur <strong>toutes</strong> les adresses du Pi, <strong>y compris son adresse IPv6 publique</strong>, avec seulement le pare-feu IPv6 de la box devant. Désormais, une table nftables ne laisse que le réseau IPv4 de la maison joindre le port 3000 et que le serveur lire le port des métriques, et bloque les deux en IPv6. Et puis : les gens avec qui vous vivez passent aussi par ce câble. Prévenez-les.</span>
+</div>
+
+<div class="highlight-wrapper"><pre tabindex="0"><code class="language-nft" data-lang="nft">table inet netprobe {
+  chain input {
+    type filter hook input priority filter; policy accept;
+    tcp dport 9100 ip saddr 192.168.50.5 accept      # node exporter : le serveur uniquement
+    tcp dport 9100 iifname &#34;lo&#34; accept
+    tcp dport 9100 drop
+    tcp dport 3000 ip saddr 192.168.50.0/24 accept   # ntopng : IPv4 de la maison uniquement
+    tcp dport 3000 iifname &#34;lo&#34; accept
+    tcp dport 3000 drop                              # y compris en IPv6
+  }
+}</code></pre></div>
+<p>C&rsquo;est une table à part, sans <code>flush ruleset</code>, donc les règles qu&rsquo;ajoute Docker ne sont pas touchées.</p>
+
+<h3 class="relative group">softflowd, pour l&rsquo;historique dans OpenObserve
+    <div id="softflowd-pour-lhistorique-dans-openobserve" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#softflowd-pour-lhistorique-dans-openobserve" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;édition gratuite de ntopng est excellente en direct, mais garde peu d&rsquo;historique. Pour « qu&rsquo;est-ce qui s&rsquo;est passé mardi dernier à 3 h du matin ? », à côté de tout le reste dans OpenObserve, le Pi résume aussi la copie en enregistrements <strong>NetFlow</strong> avec <a href="https://github.com/irino/softflowd"  target="_blank" rel="noreferrer">softflowd</a> : un enregistrement par connexion, avec les adresses, les ports, le protocole, les octets et les paquets, chaque minute pour les connexions longues.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sudo apt install -y softflowd
+</span></span><span class="line"><span class="cl">sudo tee /etc/softflowd/default.conf &gt;/dev/null <span class="s">&lt;&lt;&#39;EOF&#39;
+</span></span></span><span class="line"><span class="cl"><span class="s">interface=eth0
+</span></span></span><span class="line"><span class="cl"><span class="s">options=-n 192.168.50.5:2055 -v 9 -t maxlife=60 -T full
+</span></span></span><span class="line"><span class="cl"><span class="s">EOF</span>
+</span></span><span class="line"><span class="cl">sudo systemctl <span class="nb">enable</span> --now softflowd@default</span></span></code></pre></div></div>
+<p>Côté serveur, pas besoin d&rsquo;un nouvel outil : l&rsquo;<strong>OpenTelemetry Collector</strong> a un récepteur <code>netflow</code>. Un conteneur collector dédié écoute sur l&rsquo;UDP 2055 et écrit chaque flux comme un enregistrement de log dans un stream OpenObserve <code>netflow</code>, conservé 30 jours :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">receivers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">netflow</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">scheme</span><span class="p">:</span><span class="w"> </span><span class="l">netflow</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">hostname</span><span class="p">:</span><span class="w"> </span><span class="m">0.0.0.0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">port</span><span class="p">:</span><span class="w"> </span><span class="m">2055</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">processors</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="c"># Seul le Pi peut alimenter ce stream. Le port est ouvert au LAN, donc on jette tout le reste.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="c"># (Une source usurpée passe quand même : ça arrête un exporteur égaré, pas un attaquant déterminé.)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">filter/netprobe</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">logs</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">log_record</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="l">attributes[&#34;flow.sampler_address&#34;] != &#34;192.168.50.30&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="c"># On supprime les champs de routage qu&#39;un réseau domestique n&#39;utilise jamais (numéros d&#39;AS, next hop BGP, VLAN...)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">attributes/slim</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">delete</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">pattern</span><span class="p">:</span><span class="w"> </span><span class="l">^flow\.(src_as|dst_as|bgp_next_hop|next_hop|src_vlan|dst_vlan|in_if|out_if|ip_tos)$</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">exporters</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">otlp_http</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">endpoint</span><span class="p">:</span><span class="w"> </span><span class="l">http://openobserve:5080/api/default</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">headers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">Authorization</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Basic ${env:OO_BASIC_AUTH}&#34;</span><span class="w">   </span><span class="c"># un utilisateur en ingestion seule</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">stream-name</span><span class="p">:</span><span class="w"> </span><span class="l">netflow</span></span></span></code></pre></div></div>
+<p>Ce filtre vient lui aussi de la revue de sécurité : sans lui, n&rsquo;importe quel appareil du LAN pourrait envoyer de faux flux et polluer l&rsquo;historique.</p>
+
+<h2 class="relative group">Le brancher sur Uptime Kuma et OpenObserve
+    <div id="le-brancher-sur-uptime-kuma-et-openobserve" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-brancher-sur-uptime-kuma-et-openobserve" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Une machine de capture qui arrête silencieusement de capturer, c&rsquo;est pire que rien : vous liriez « la maison est calme » sur un graphique qui est simplement vide. Le Pi a donc droit au même traitement que tout le reste dans l&rsquo;article précédent.</p>
+<pre class="not-prose mermaid">flowchart LR
+  subgraph PI["Raspberry Pi (netprobe)"]
+    ETH0["eth0 (miroir)"] --> NTOP["ntopng :3000<br/>en direct"]
+    ETH0 --> SFD["softflowd"]
+    NE["node exporter :9100<br/>+ métriques de l'onduleur"]
+  end
+  subgraph SRV["Serveur"]
+    NF["collector netflow<br/>UDP 2055"]
+    OC["OpenTelemetry collector"]
+    NW["netwatch<br/>compteurs de la box"]
+    OO["OpenObserve<br/>streams netflow, netwatch"]
+    KUMA["Uptime Kuma"]
+  end
+  SFD -- "NetFlow v9 en Wi-Fi" --> NF --> OO
+  OC -- "scrape" --> NE
+  OC --> OO
+  NW --> OO
+  KUMA -- "ping" --> PI
+  OO -- "alertes" --> NTFY["ntfy (téléphone)"]
+  KUMA --> NTFY</pre><p><strong>Uptime Kuma</strong> : un moniteur ping de plus, « netprobe (traffic-mirror Pi) », dans le groupe 🌐 Internet &amp; réseau, pour que « le Pi est tombé » s&rsquo;affiche au même endroit que « le mesh est tombé ».</p>
+<p><strong>Alertes OpenObserve</strong>, vers le même topic ntfy que les autres :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Alerte</th>
+					<th>Se déclenche quand</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>network_mirror_silent</code></td>
+					<td>Aucun flux reçu depuis 15 minutes : le Pi, softflowd, le câble ou le réglage de mirroring du switch a disparu</td>
+			</tr>
+			<tr>
+					<td><code>netprobe_silent</code></td>
+					<td>Aucune métrique du Pi depuis 10 minutes</td>
+			</tr>
+			<tr>
+					<td><code>netprobe_on_battery</code> / <code>netprobe_battery_low</code></td>
+					<td>Secteur perdu / moins de 30 % sur batterie (le hat onduleur publie son état sous forme de métriques)</td>
+			</tr>
+			<tr>
+					<td><code>netprobe_ssd_full</code></td>
+					<td>Le disque du Pi au-delà de 85 %</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>SLO</strong> : « fraîcheur de netflow » et « joignabilité de netprobe » ont rejoint les SLO réseau (DHCP, internet, mesh, DNS), uniquement sur le tableau de bord. Kuma prévient déjà pour les urgences.</p>
+<p><strong>Deux nouveaux onglets sur le tableau de bord Réseau</strong> : un pour le Pi lui-même (CPU, température, SSD, batterie et secteur de l&rsquo;onduleur) et <strong>« Flux (miroir) »</strong> : download et upload dans le temps, top des appareils de la maison, top des hôtes internet, top des services, et le panneau pour lequel tout ça a été construit, <strong>miroir vs fibre</strong>. Les noms des appareils viennent d&rsquo;une jointure avec l&rsquo;inventaire des appareils de netwatch, donc les tableaux affichent <code>laptop-01</code> plutôt qu&rsquo;une adresse. La requête du top des appareils ressemble à ça :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-sql" data-lang="sql"><span class="line"><span class="cl"><span class="k">SELECT</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="k">CASE</span><span class="w"> </span><span class="k">WHEN</span><span class="w"> </span><span class="n">source_address</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">&#39;192.168.50.%&#39;</span><span class="w"> </span><span class="k">THEN</span><span class="w"> </span><span class="n">source_address</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">       </span><span class="k">ELSE</span><span class="w"> </span><span class="n">destination_address</span><span class="w"> </span><span class="k">END</span><span class="w">                         </span><span class="k">AS</span><span class="w"> </span><span class="n">device</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="k">SUM</span><span class="p">(</span><span class="k">CASE</span><span class="w"> </span><span class="k">WHEN</span><span class="w"> </span><span class="n">destination_address</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">&#39;192.168.50.%&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">           </span><span class="k">THEN</span><span class="w"> </span><span class="n">flow_io_bytes</span><span class="w"> </span><span class="k">ELSE</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">END</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">1</span><span class="n">e6</span><span class="w">             </span><span class="k">AS</span><span class="w"> </span><span class="n">mb_down</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="k">SUM</span><span class="p">(</span><span class="k">CASE</span><span class="w"> </span><span class="k">WHEN</span><span class="w"> </span><span class="n">source_address</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">&#39;192.168.50.%&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">           </span><span class="k">THEN</span><span class="w"> </span><span class="n">flow_io_bytes</span><span class="w"> </span><span class="k">ELSE</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">END</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">1</span><span class="n">e6</span><span class="w">             </span><span class="k">AS</span><span class="w"> </span><span class="n">mb_up</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">FROM</span><span class="w"> </span><span class="n">netflow</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">WHERE</span><span class="w"> </span><span class="p">(</span><span class="n">source_address</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">&#39;192.168.50.%&#39;</span><span class="p">)</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="p">(</span><span class="n">destination_address</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">&#39;192.168.50.%&#39;</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">device</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">mb_down</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">mb_up</span><span class="w"> </span><span class="k">DESC</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">LIMIT</span><span class="w"> </span><span class="mi">15</span></span></span></code></pre></div></div>
+<p>(La vraie compte aussi le préfixe IPv6 comme « maison », et exclut le broadcast et le multicast, qui passent par l&rsquo;uplink mais ne sortent jamais de la maison.)</p>
+
+<h2 class="relative group">Ce que montre ntopng
+    <div id="ce-que-montre-ntopng" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-montre-ntopng" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Une fois que la copie arrive, ntopng, c&rsquo;est la partie amusante. Quelques usages que j&rsquo;en fais.</p>
+<p><strong>« Qui utilise internet en ce moment ? »</strong> <em>Hosts</em>, trié par débit. Cliquez sur un appareil : ses correspondants, ses <strong>applications</strong> (le moteur nDPI de ntopng reconnaît Netflix, YouTube, iCloud, WhatsApp, Zoom, les tests de débit et quelques centaines d&rsquo;autres à partir du trafic lui-même, pas du DNS), les pays avec lesquels il parle, et ses flux en direct.</p>
+<p><strong>Le premier soir, appareil par appareil.</strong> Voici le décompte sur 27 minutes, à partir des flux dans OpenObserve, avec ce que ntopng et les propriétaires des adresses de destination disaient de chacun :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Appareil</th>
+					<th>Descente</th>
+					<th>Montée</th>
+					<th>Ce qu&rsquo;il faisait</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>laptop-01</code></td>
+					<td>462 Mo</td>
+					<td>207 Mo</td>
+					<td>Surtout <strong>un test de débit</strong> : le port 8080 vers des serveurs de plusieurs FAI et d&rsquo;un hébergeur, le schéma classique d&rsquo;un test de débit bien connu, dont 185 Mo d&rsquo;upload vers un seul serveur. Plus Claude, en train d&rsquo;écrire cet article.</td>
+			</tr>
+			<tr>
+					<td><code>phone-03</code></td>
+					<td>333 Mo</td>
+					<td>7 Mo</td>
+					<td>Un grand CDN, du genre de ceux depuis lesquels beaucoup d&rsquo;applis téléchargent. Un peu de trafic via un autre CDN qui correspond à iCloud Private Relay d&rsquo;Apple</td>
+			</tr>
+			<tr>
+					<td><code>laptop-02</code></td>
+					<td>254 Mo</td>
+					<td>14 Mo</td>
+					<td>Un téléchargement de 83 Mo depuis un cloud public, Apple, deux CDN</td>
+			</tr>
+			<tr>
+					<td><code>work-laptop</code></td>
+					<td>51 Mo</td>
+					<td>18 Mo</td>
+					<td>Tout passe par un <strong>proxy de sécurité d&rsquo;entreprise</strong> : du point de vue de la maison, un portable pro ne parle qu&rsquo;à une seule entreprise</td>
+			</tr>
+			<tr>
+					<td>Serveur</td>
+					<td>18 Mo</td>
+					<td>22 Mo</td>
+					<td>Le fournisseur VPN, le tunnel Cloudflare pour les sites publics, Plex</td>
+			</tr>
+			<tr>
+					<td>Home Assistant</td>
+					<td>11 Mo</td>
+					<td>2 Mo</td>
+					<td>Des intégrations cloud ordinaires</td>
+			</tr>
+			<tr>
+					<td>Tout le reste</td>
+					<td>moins de 5 Mo chacun</td>
+					<td></td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Environ 1,1 Go en descente et 0,3 Go en montée, pour toute la maison.</strong> Gardez ce chiffre en tête.</p>
+<p><strong>Les appareils bavards.</strong> Le volume n&rsquo;est pas la seule chose qui mérite qu&rsquo;on la regarde. Un pont de caméras demandait au cloud de son fabricant le même nom DNS <strong>environ 20 fois par minute</strong>. Une bande passante négligeable, mais c&rsquo;est le genre de chose qui remplit les logs DNS, vide la batterie d&rsquo;un appareil sur batterie, ou trahit une boucle de tentatives.</p>
+<p><strong>Le kill switch du VPN, vérifié.</strong> Dans l&rsquo;article précédent, j&rsquo;expliquais que les conteneurs derrière le VPN n&rsquo;ont pas de réseau si le VPN tombe. Depuis le miroir, le trafic de ces conteneurs n&rsquo;apparaît que comme le serveur parlant à l&rsquo;adresse du fournisseur VPN, jamais directement à quoi que ce soit d&rsquo;autre. C&rsquo;est la preuve que la conception fonctionne, vue de l&rsquo;extérieur du serveur.</p>
+<p><strong>Les appareils inconnus.</strong> netwatch envoie une notification push quand une adresse MAC qu&rsquo;il n&rsquo;a jamais vue rejoint le réseau. L&rsquo;étape suivante est désormais à un clic : ouvrir cette adresse dans ntopng et voir à qui elle parle, et combien, avant de décider de l&rsquo;approuver ou de la bloquer.</p>
+<p><strong>Les limites de ce qu&rsquo;il sait nommer.</strong> Les téléphones et les Mac utilisent de plus en plus le DNS chiffré ou iCloud Private Relay, donc les noms DNS vus sur le miroir n&rsquo;en disent pas beaucoup sur eux. Le nDPI de ntopng aide (il reconnaît beaucoup d&rsquo;applications à partir du TLS et des profils de trafic), mais le trafic chiffré montre <strong>qui parle à qui et combien</strong>, jamais le contenu. Et c&rsquo;est très bien comme ça.</p>
+
+<h2 class="relative group">Alors, qui utilisait la fibre ?
+    <div id="alors-qui-utilisait-la-fibre-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#alors-qui-utilisait-la-fibre-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Personne à la maison.</p>
+<p>Le miroir et les compteurs de ports de la box elle-même sont d&rsquo;accord, et ils sont en désaccord total avec le compteur de la fibre :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Les mêmes 30 secondes</th>
+					<th>Mbit/s</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Tout ce que tous les appareils de la maison ont échangé avec internet (le miroir, 649 paquets/s)</td>
+					<td><strong>4</strong></td>
+			</tr>
+			<tr>
+					<td>Les ports LAN de la box, d&rsquo;après ses propres compteurs</td>
+					<td>5,6</td>
+			</tr>
+			<tr>
+					<td>La <strong>fibre</strong> de la box</td>
+					<td><strong>106 en descente, 78 en montée</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Plus tôt le même soir : environ 2 Mbit/s sur le miroir pendant que la fibre transportait 30 à 95 en descente et 20 à 66 en montée, avec des pics à 383 et 385. Et sur les 27 minutes du tableau par appareil, la maison a fait passer environ 1,1 Go en descente et 0,3 Go en montée, pendant que le compteur de la fibre affichait environ <strong>16 Go en descente et 24 Go en montée</strong>. Plus de 90 % de ce que la fibre a transporté n&rsquo;a jamais atteint le moindre câble de la maison.</p>
+<p>Deux pistes qui se sont révélées fausses, parce qu&rsquo;elles méritent aussi leur place dans l&rsquo;article :</p>
+<ul>
+<li><strong>Une DMZ oubliée.</strong> La box avait une DMZ (et quatre redirections de ports) pointant vers une adresse qui n&rsquo;existe plus depuis que le mesh a cessé d&rsquo;être un routeur. Une explication très plausible pour du trafic non sollicité qui rebondit dans tous les sens. Claude l&rsquo;a désactivée via l&rsquo;API de la box, a mesuré, et le trafic n&rsquo;a pas bougé d&rsquo;un iota. Elle reste désactivée quand même, puisqu&rsquo;elle ne pointait vers rien.</li>
+<li><strong>Le CGNAT (Carrier-grade NAT).</strong> La page de réglages de la box mentionne le CGN, où un FAI partage une seule IPv4 publique entre plusieurs clients. Le trafic d&rsquo;autres clients pourrait-il passer par ma box ? Non : la box a sa propre IPv4 publique (pas une de la plage partagée <code>100.64.0.0/10</code>), le tunnel qu&rsquo;utiliserait le CGN est inactif, et même avec du CGN, le partage d&rsquo;adresse se fait dans le réseau du FAI, pas dans votre box.</li>
+</ul>
+<p>À ce stade, j&rsquo;étais prêt à écrire « c&rsquo;est la box elle-même qui l&rsquo;envoie et le reçoit » et à appeler mon FAI. Puis je me suis posé une question que j&rsquo;aurais dû me poser dès le début.</p>
+
+<h3 class="relative group">Qui mesure la fibre ?
+    <div id="qui-mesure-la-fibre-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#qui-mesure-la-fibre-" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p><strong>La box. Seulement la box.</strong> Chaque chiffre « fibre » de cette histoire, y compris le graphique de l&rsquo;article précédent, vient de la box du FAI qui rend compte d&rsquo;elle-même : netwatch lit les compteurs de son interface fibre via son API locale, et Home Assistant lit les compteurs de la même box en UPnP. Deux outils, un seul témoin. Le miroir et les compteurs de ports disent que la maison utilise quelques Mbit/s, et seul le compteur de la fibre dit que la ligne en transporte des centaines. Il y a donc deux explications très différentes :</p>
+<ol>
+<li><strong>Le trafic est réel</strong>, et c&rsquo;est la box elle-même qui le produit : un défaut de firmware, une boucle, un service qui tourne sur la box.</li>
+<li><strong>Le compteur se trompe</strong>, et rien d&rsquo;inhabituel ne passe sur la fibre.</li>
+</ol>
+<p>De l&rsquo;intérieur, impossible de distinguer les deux en lisant plus de compteurs de la même box. Il faut une mesure que la box ne produit pas.</p>
+<p>Un premier indice était déjà dans OpenObserve : netwatch envoie un ping vers un résolveur public chaque minute, et la latence est restée à <strong>1 à 2 ms</strong> pendant que la box annonçait 100 à 190 Mbit/s en montée. Un lien saturé, ça se voit dans la latence. Mais ce n&rsquo;est qu&rsquo;un indice : sur une fibre avec environ 800 Mbit/s en montée, 190 ne se verraient pas forcément.</p>
+
+<h3 class="relative group">Le test de débit comme témoin indépendant
+    <div id="le-test-de-débit-comme-témoin-indépendant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-test-de-d%c3%a9bit-comme-t%c3%a9moin-ind%c3%a9pendant" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le test propre consiste à <strong>utiliser la bande passante que la box prétend occupée.</strong> C&rsquo;est la montée qui compte : sur mon offre, elle plafonne autour de 800 Mbit/s. Si la box envoyait vraiment 300 Mbit/s en montée, un test de débit lancé au même moment ne pourrait pas dépasser environ 500. Si le test de débit obtient le plein débit pendant que le compteur annonce des centaines de Mbit/s de montée « en plus », ce surplus n&rsquo;est pas sur la fibre.</p>
+<p>J&rsquo;en ai lancé un depuis le serveur, vers un serveur de test à l&rsquo;intérieur du réseau de mon FAI : <strong>919 Mbit/s en descente, 776 en montée, 0,9 ms</strong>. 919, c&rsquo;est à peu près tout ce qu&rsquo;un port Ethernet Gigabit peut transporter, et 776, c&rsquo;est environ 97 % du plafond en montée. Le miroir a capté le test (782 Mo en montée, 469 Mo en descente, conformes aux chiffres du test lui-même plus le surcoût des protocoles), donc Claude a pu le comparer aux compteurs de la box sur les mêmes 40 secondes :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Les mêmes 40 s</th>
+					<th>Descente</th>
+					<th>Montée</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Test de débit, vu sur le miroir</td>
+					<td>3,75 Gbit</td>
+					<td>6,25 Gbit</td>
+			</tr>
+			<tr>
+					<td>Le port de la box vers le switch (son propre compteur)</td>
+					<td>3,9 Gbit</td>
+					<td>6,3 Gbit</td>
+			</tr>
+			<tr>
+					<td><strong>Le compteur de la fibre de la box</strong></td>
+					<td><strong>12,6 Gbit</strong></td>
+					<td><strong>8,1 Gbit</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Le compteur du port correspondait au test à quelques pourcents près : la box compte correctement son côté LAN. Le compteur de la fibre en annonçait plus, comme d&rsquo;habitude. Mais un seul test ne suffisait pas : la montée « en plus » arrivait par rafales, et elle était justement basse (environ 45 Mbit/s) pendant ces 40 secondes.</p>
+<p>Claude a donc lancé <strong>six tests de débit à la suite</strong> depuis le serveur, sur environ cinq minutes, chacun mis en regard du compteur de la fibre pour ses propres secondes :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Test</th>
+					<th>Descente (Mbit/s)</th>
+					<th>Montée (Mbit/s)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>921</td>
+					<td>768</td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>920</td>
+					<td>764</td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>922</td>
+					<td>779</td>
+			</tr>
+			<tr>
+					<td>4</td>
+					<td>914</td>
+					<td>766</td>
+			</tr>
+			<tr>
+					<td>5</td>
+					<td>914</td>
+					<td>780</td>
+			</tr>
+			<tr>
+					<td>6</td>
+					<td>922</td>
+					<td>775</td>
+			</tr>
+	</tbody>
+</table>
+<p>Plein débit, six fois sur six. Pendant ce temps, le compteur de la fibre annonçait environ <strong>150 Mbit/s de montée en plus en moyenne</strong>, avec des pics de 200 à 460. Dans un intervalle de 15 secondes entre deux tests, sans aucun test en cours et sans rien qui émettait dans la maison, il a affiché <strong>464 Mbit/s en montée</strong> : environ 870 Mo en 15 secondes que rien n&rsquo;a envoyés. <strong>Le test 5 a démarré à ce moment précis, et a obtenu 780.</strong> Si 460 Mbit/s de montée avaient vraiment été sur la ligne, il aurait obtenu environ 340.</p>
+<pre class="not-prose mermaid">flowchart LR
+  Q{"Le compteur de la fibre annonce<br/>460 Mbit/s de montée en plus"} --> T["Test de débit<br/>au même moment"]
+  T -->|"obtient ~340"| R["Le trafic est réel :<br/>la box l'envoie"]
+  T -->|"obtient 780 (ce qui s'est passé)"| C["Le surplus ne prend jamais de bande passante :<br/>un problème de comptage, ou du trafic<br/>qui disparaît dès qu'il gênerait"]</pre>
+<h3 class="relative group">Ce que peut être ce trafic
+    <div id="ce-que-peut-être-ce-trafic" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-peut-%c3%aatre-ce-trafic" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Ce qui est prouvé : <strong>ce que montre le compteur de la fibre ne coûte jamais un seul Mbit/s de bande passante.</strong> Ce qui ne l&rsquo;est pas : s&rsquo;il existe tout court. Seul le FAI peut voir son côté de la ligne. Mais certaines explications collent bien mieux aux données que d&rsquo;autres :</p>
+<ul>
+<li><strong>Un bug de statistiques dans la box (le plus probable).</strong> Les compteurs sont étonnamment faciles à rater dans les routeurs domestiques. Le trafic transféré par un moteur d&rsquo;accélération matérielle peut complètement échapper aux compteurs d&rsquo;interface d&rsquo;un routeur (<a href="https://community.tp-link.com/en/home/forum/topic/796192"  target="_blank" rel="noreferrer">un exemple chez TP-Link</a>), et certains moteurs d&rsquo;accélération comptent la même connexion à nouveau chaque fois qu&rsquo;elle est déchargée (<a href="https://cdn.f5.com/product/bugtracker/ID562406.html"  target="_blank" rel="noreferrer">un bug F5</a>). Les compteurs peuvent se tromper dans les deux sens. Sur une box comme la mienne, l&rsquo;interface « fibre » est un lien virtuel entre le routeur et la partie optique, exactement là où vit ce genre de comptabilité. Ce n&rsquo;est pas non plus une simple confusion d&rsquo;unités : le rapport entre fibre et ports change sans arrêt (3,2× en descente et 1,3× en montée pendant le premier test), là où une erreur bits contre octets donnerait un ×8 constant.</li>
+<li><strong>Le trafic descendant des voisins.</strong> Sur une fibre GPON, le <strong>sens descendant</strong> est diffusé : chaque box du même arbre optique reçoit le même signal, et chacune ne garde que les trames qui lui sont destinées (et les données unicast sont chiffrées, donc elle ne peut pas lire celles des autres ; <a href="https://www.cisco.com/c/en/us/support/docs/switches/catalyst-pon-series/216230-understand-gpon-technology.html"  target="_blank" rel="noreferrer">l&rsquo;introduction au GPON de Cisco</a> l&rsquo;explique bien). Un compteur placé avant ce filtre compterait les téléchargements des voisins. Un contributeur d&rsquo;un forum a suggéré exactement ça pour cette box. C&rsquo;est plausible pour la descente, mais ça <strong>ne peut pas expliquer la montée</strong> : dans le sens montant, chaque box n&rsquo;émet que dans ses propres créneaux, il n&rsquo;y a donc rien des voisins à compter. Et ici, c&rsquo;est la montée qui était la plus grosse anomalie.</li>
+<li><strong>Du vrai trafic de fond de la box qui s&rsquo;efface instantanément</strong> devant tout le reste. Ce n&rsquo;est pas impossible, mais des centaines de Mbit/s qui disparaissent au moment exact où un test de débit démarre, six fois de suite, ça fait beaucoup de politesse pour un firmware.</li>
+</ul>
+<p>Je parie sur la première. Et ça change aussi l&rsquo;histoire de l&rsquo;<a href="https://blog.mornati.net/fr/avez-vous-essaye-de-l-eteindre-et-de-le-rallumer-surveiller-un-reseau-domestique/" >article précédent</a> : les « 2 à 3 To par jour » venaient du même compteur, il est donc très possible qu&rsquo;ils n&rsquo;aient jamais existé non plus, et que la réinitialisation n&rsquo;ait remis à zéro qu&rsquo;un compteur.</p>
+
+<h3 class="relative group">Ce qui change
+    <div id="ce-qui-change" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-qui-change" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>Le compteur de la fibre n&rsquo;est plus digne de confiance.</strong> Le check « trafic internet normal » d&rsquo;Uptime Kuma lisait le même compteur, il pouvait donc passer au rouge sans que rien n&rsquo;aille mal. Je le bascule sur la somme des ports LAN de la box, qui correspondait au miroir et au test de débit à quelques pourcents près.</li>
+<li><strong>Le chiffre qui compte est ce qu&rsquo;utilisent les appareils :</strong> le miroir, ou la somme des ports. Le panneau « miroir vs fibre » reste sur le tableau de bord, comme témoin de l&rsquo;écart des statistiques de la box elle-même.</li>
+<li><strong>La question pour le FAI est désormais précise :</strong> « ma box annonce 100 à 460 Mbit/s de montée qu&rsquo;aucun appareil n&rsquo;envoie, et pourtant les tests de débit obtiennent le plein débit ; que montrent <em>vos</em> compteurs pour ma ligne ? » Les deux réponses sont utiles : une box qui envoie vraiment du trafic se remplace, et une box dont les statistiques sont fausses mérite un rapport de bug firmware.</li>
+<li><strong>Un détail de mesure :</strong> netwatch lit la fibre et les ports à quelques secondes d&rsquo;écart, donc un seul échantillon de 20 secondes peut ne pas concorder pendant une rafale courte (une fois, un port a même affiché plus que la fibre). Comparez sur une minute ou plus. Les panneaux du tableau de bord font déjà la moyenne sur 5 minutes.</li>
+</ul>
+<p>Sans le miroir, j&rsquo;aurais continué à chercher un appareil défaillant qui n&rsquo;existe pas. Sans les tests de débit, j&rsquo;aurais appelé mon FAI pour signaler un trafic qui, très probablement, n&rsquo;existe pas non plus. La leçon est la même que dans l&rsquo;article précédent, un niveau plus bas : <strong>un compteur est un témoin, pas la vérité. Avant de le croire, trouvez un deuxième témoin qui ne partage pas ses intérêts.</strong></p>
+
+<h2 class="relative group">Limites et bonnes pratiques
+    <div id="limites-et-bonnes-pratiques" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#limites-et-bonnes-pratiques" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>La capacité de copie.</strong> Le port 1 transporte jusqu&rsquo;à 1 Gbit/s <strong>dans chaque sens</strong>, et le port miroir peut envoyer 1 Gbit/s <strong>au total</strong>. Pendant un téléchargement <em>et</em> un upload à pleine vitesse en même temps, le switch laisse tomber une partie des <em>copies</em> : ntopng sous-estime ce moment-là. Le trafic réel n&rsquo;est jamais affecté. Pour une maison, c&rsquo;est un cas limite ; si ce n&rsquo;est pas le cas chez vous, copiez l&rsquo;entrée et la sortie vers deux ports, ou regardez du côté d&rsquo;un TAP réseau.</li>
+<li><strong>Le switch est désormais sur le chemin</strong> de tout le trafic filaire. Il est sans ventilateur et simple, mais s&rsquo;il venait à lâcher, remettez les trois câbles sur la box comme sur le schéma « avant ».</li>
+<li><strong>Le Pi n&rsquo;est pas sur le chemin.</strong> S&rsquo;il plante, personne ne s&rsquo;en aperçoit à part les alertes.</li>
+<li><strong>Il ne voit pas l&rsquo;intérieur de la box.</strong> Le trafic que la box génère elle-même, et les appareils sur le <strong>Wi-Fi de la box</strong>, ne passent jamais par le câble copié. C&rsquo;est précisément ce qui a rendu la comparaison concluante, mais gardez le Wi-Fi de la box éteint si vous avez un mesh, sinon vous aurez un angle mort. (Pendant l&rsquo;enquête, j&rsquo;ai découvert que le mien s&rsquo;était rallumé. Les compteurs de netwatch n&rsquo;y montraient rien, donc ce n&rsquo;était pas le coupable, mais c&rsquo;est une radio de plus pour rien.)</li>
+<li><strong>Un seul routeur.</strong> Tout ça fonctionne aussi proprement parce que la box est le seul routeur et que le mesh tourne en mode AP : le câble copié montre les vraies adresses et MAC des appareils. Derrière un deuxième routeur qui fait du NAT, vous verriez une seule adresse pour tout ce qui est derrière.</li>
+<li><strong>La vie privée.</strong> Voir l&rsquo;encadré plus haut. C&rsquo;est un microscope braqué sur votre foyer.</li>
+</ul>
+<p><strong>Une variante moins chère, sans Pi :</strong> branchez un adaptateur USB 3 Gigabit sur le serveur, reliez-le au port miroir, et faites tourner ntopng et softflowd dans des conteneurs sur le serveur. Ça économise le Pi, mais ça met la charge de la capture sur la machine qui fait déjà tout tourner, et une panne du serveur emporte alors aussi la vue sur le trafic.</p>
+
+<h2 class="relative group">Si vous voulez vous lancer
+    <div id="si-vous-voulez-vous-lancer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#si-vous-voulez-vous-lancer" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li><strong>Récupérez d&rsquo;abord les compteurs par port.</strong> L&rsquo;API de votre routeur, UPnP, ou Home Assistant : tracez ce que transporte le lien internet. La plupart du temps, vous n&rsquo;aurez besoin de rien d&rsquo;autre.</li>
+<li><strong>Achetez un switch qui sait copier.</strong> Cherchez « port mirroring » dans la fiche technique, et vérifiez la lettre à la fin du nom du modèle.</li>
+<li><strong>Faites du switch le seul câble vers la box.</strong> Copiez ce port, dans les deux sens.</li>
+<li><strong>Un Pi 4 ou plus récent, avec un <code>eth0</code> en écoute seule et le Wi-Fi pour l&rsquo;administration.</strong> Vérifiez que <code>ethtool</code> affiche 1000.</li>
+<li><strong>ntopng pour la vue en direct, softflowd pour l&rsquo;historique.</strong> Persistez le Redis de ntopng, protégez son port par un pare-feu.</li>
+<li><strong>Surveillez le système de surveillance.</strong> Un ping dans Uptime Kuma, une alerte « aucun flux depuis 15 minutes ».</li>
+<li><strong>Comparez le miroir avec la fibre.</strong> Quand ils ne sont pas d&rsquo;accord, vous savez où chercher.</li>
+<li><strong>Trouvez un deuxième témoin pour les chiffres qui vous font peur.</strong> Un test de débit en est un gratuit : si la ligne délivre toujours le plein débit pendant qu&rsquo;un compteur prétend qu&rsquo;elle est occupée, c&rsquo;est le compteur qui se trompe.</li>
+</ol>
+
+<h2 class="relative group">Comment ça a été construit
+    <div id="comment-ça-a-été-construit" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-%c3%a7a-a-%c3%a9t%c3%a9-construit" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Une longue session Claude Code avec Opus 5.5, dans le même dépôt git que celui qui contient la configuration Coolify du serveur, sur environ une journée. Ça a commencé par « pourquoi le réseau consomme plus qu&rsquo;hier ? », posé via le MCP d&rsquo;OpenObserve, et Claude a fait le travail d&rsquo;élimination : les conteneurs, la carte du serveur, Plex via son API, puis l&rsquo;API de la box une fois que je m&rsquo;étais connecté à son interface dans le panneau du navigateur. C&rsquo;est Claude qui a proposé le port miroir plutôt que l&rsquo;ARP spoofing ou un pont en coupure, qui a rédigé le guide matériel (et corrigé mon premier choix de switch, qui avait un port de moins que nécessaire pour le premier plan), puis qui a fait le reste en SSH : le système du Pi sur le SSD, un remplacement des scripts du fabricant de l&rsquo;onduleur qui ne tournent pas sur Debian 13, l&rsquo;interface en écoute seule, ntopng, softflowd, le collector, les onglets du tableau de bord, les alertes et les SLO. Il a configuré le mirroring du switch via ses formulaires web une fois que je m&rsquo;étais connecté, et réglé les préférences de ntopng via son Redis sans avoir besoin de mon mot de passe. Quand j&rsquo;ai demandé d&rsquo;où venaient réellement les chiffres de la fibre, il a proposé d&rsquo;utiliser des tests de débit comme témoin indépendant, en a lancé six depuis le serveur et a aligné chacun d&rsquo;eux avec les compteurs de la box, seconde par seconde, et il a cherché des explications dans les forums et la documentation GPON. Des revues de sécurité automatisées sur chaque commit ont trouvé les deux problèmes décrits plus haut (le port des flux ouvert au LAN, ntopng sur l&rsquo;IPv6 publique), et les deux ont été corrigés le jour même. Pour cet article, une session séparée a lu cette session et le dépôt, et a rédigé le texte en pseudonymisant chaque identifiant. Ma part : acheter le switch, déplacer les câbles (deux fois, à cause du câble aux deux paires cassées), taper des mots de passe, et bientôt, appeler mon FAI avec une bien meilleure question que celle que j&rsquo;avais.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/qui-utilise-vraiment-ma-fibre-copier-le-trafic-de-la-maison-vers-un-raspberry-pi/cover.jpg"/></item><item><title>Vous avez essayé de l'éteindre et de le rallumer ? Surveiller un réseau domestique pour savoir ce qui a cassé</title><link>https://blog.mornati.net/fr/avez-vous-essaye-de-l-eteindre-et-de-le-rallumer-surveiller-un-reseau-domestique/</link><pubDate>Mon, 09 Nov 2026 16:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/avez-vous-essaye-de-l-eteindre-et-de-le-rallumer-surveiller-un-reseau-domestique/</guid><description>Un mini PC, Uptime Kuma, OpenObserve et Home Assistant qui surveillent un réseau domestique. Ce que chaque couche détecte, la réinitialisation qui a « réparé » le Wi-Fi et caché 2 à 3 To par jour de trafic mystère, le redémarrage qui a fait tomber tous les services publics, une carte de quel appareil Wi-Fi est sur quelle unité du mesh, et une session de débogage en direct où Claude a résolu une alerte « client bloqué sans IP » en croisant deux sources de données. Tous les noms, adresses et identifiants sont pseudonymisés.</description><content:encoded><![CDATA[<p>Chaque foyer a un service informatique. Chez moi, c&rsquo;est moi, et les tickets arrivent en personne : <em>« Le Wi-Fi ne marche pas. »</em> <em>« Plex est encore bloqué. »</em> <em>« La télé dit pas d&rsquo;internet, mais mon téléphone marche. »</em></p>
+<p>Pendant des années, ma réponse standard a été celle de Roy dans <em>The IT Crowd</em> : <strong>« Vous avez essayé de l&rsquo;éteindre et de le rallumer ? »</strong> Redémarrer la box, redémarrer le mesh, redémarrer le serveur si ça ne suffit pas. Ça marche étonnamment souvent. Mais il y a un gros problème : quand ça marche, <strong>on n&rsquo;apprend jamais ce qui était cassé</strong>. Et parfois, c&rsquo;est le redémarrage <em>lui-même</em> qui casse tout.</p>
+<p>Ces dernières semaines, avec Claude Code qui tapait la plus grande partie du code, j&rsquo;ai transformé mon serveur maison en quelque chose capable de répondre à trois questions avant que je touche à un bouton d&rsquo;alimentation :</p>
+<ol>
+<li><strong>Est-ce que ça tourne ?</strong> — Uptime Kuma, organisé selon « ce qu&rsquo;il faut regarder quand ça passe au rouge ».</li>
+<li><strong>Pourquoi ça ne tourne pas ?</strong> — OpenObserve, avec les logs et les métriques du serveur, des conteneurs et de Home Assistant.</li>
+<li><strong>Pourquoi cet appareil n&rsquo;arrive pas à se connecter ?</strong> — un petit observateur DHCP sur le câble, et la vue de Home Assistant sur le maillage Wi-Fi.</li>
+</ol>
+<p>Et puis une quatrième chose que je n&rsquo;avais pas prévue : une fois toutes ces données au même endroit, Claude pouvait les lire via MCP. La dernière section de cet article est une vraie alerte qui s&rsquo;est déclenchée <em>pendant que je l&rsquo;écrivais</em>, déboguée depuis le chat.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Tout dans cet article est pseudonymisé.</strong> Les adresses réseau, les adresses MAC, les noms d&rsquo;hôtes, les noms de domaine et les noms d&rsquo;appareils ci-dessous ne sont pas les vrais. Je les ai remplacés de manière cohérente (un même appareil garde le même faux nom du début à la fin), donc les histoires et les chiffres tiennent toujours. Les latences, les niveaux de signal, les compteurs et les volumes de trafic sont les vraies mesures. J&rsquo;ai aussi laissé de côté quelques services qui tournent sur la même machine mais n&rsquo;ont rien à voir avec le réseau.</span>
+</div>
+
+
+<h2 class="relative group">L&rsquo;installation en un coup d&rsquo;œil
+    <div id="linstallation-en-un-coup-dœil" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#linstallation-en-un-coup-d%c5%93il" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Rien d&rsquo;exotique, et sans doute proche de ce que beaucoup de gens ont à la maison :</p>
+<ul>
+<li><strong>La box du FAI</strong> est le routeur, le serveur DHCP et le relais DNS de toute la maison.</li>
+<li><strong>Un mesh Wi-Fi</strong> (une unité principale et deux satellites) tourne en <strong>mode point d&rsquo;accès</strong> : il fait le pont entre les clients Wi-Fi et le LAN filaire, sans routage ni DHCP propre. Un seul réseau, un seul serveur DHCP, pas de double NAT.</li>
+<li><strong>Un mini PC avec un Intel N100</strong> (16 Go de RAM) fait tourner tout l&rsquo;auto-hébergé, géré avec <a href="https://blog.mornati.net/fr/migrer-de-hashnode-vers-hugo-avec-coolify/" >Coolify</a> : Plex et ses compagnons, un conteneur VPN, quelques applis perso, le reverse proxy, Authentik pour le single sign-on, et un tunnel Cloudflare pour les parties accessibles de l&rsquo;extérieur.</li>
+<li><strong>Home Assistant</strong> tourne sur sa propre machine et sait beaucoup de choses sur le réseau sans que personne ne le lui demande (j&rsquo;y reviens plus loin).</li>
+<li><strong>Un petit VPS</strong> héberge ce blog et quelques applis publiques. Il envoie lui aussi ses logs à la maison.</li>
+</ul>
+<pre class="not-prose mermaid">flowchart TD
+    NET(("Internet")) --- BOX["Box du FAI<br/>routeur · DHCP · DNS<br/>192.168.50.1"]
+    BOX --- MESH["Unité principale du mesh (mode AP)<br/>192.168.50.2"]
+    BOX --- SRV["Mini PC N100 (Coolify)<br/>192.168.50.5"]
+    BOX --- HA["Home Assistant<br/>192.168.50.10"]
+    MESH -. "backhaul sans fil" .- S1["Satellite 1<br/>192.168.50.21"]
+    MESH -. "backhaul sans fil" .- S2["Satellite 2<br/>192.168.50.22"]
+    MESH --- W0["Appareils Wi-Fi"]
+    S1 --- W1["Appareils Wi-Fi"]
+    S2 --- W2["Appareils Wi-Fi"]
+    VPS["VPS (blog, applis publiques)"] -. "logs et métriques<br/>via le tunnel" .-> SRV</pre>
+<h2 class="relative group">Couche 1 : Uptime Kuma, organisé selon ce qu&rsquo;il faut regarder
+    <div id="couche-1--uptime-kuma-organisé-selon-ce-quil-faut-regarder" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#couche-1--uptime-kuma-organis%c3%a9-selon-ce-quil-faut-regarder" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p><a href="https://github.com/louislam/uptime-kuma"  target="_blank" rel="noreferrer">Uptime Kuma</a> est l&rsquo;outil de monitoring le plus simple que je connaisse : un conteneur, une interface web, et un moniteur, c&rsquo;est trois champs. Le piège, c&rsquo;est que c&rsquo;est <em>tellement</em> simple qu&rsquo;on finit avec quatre-vingts moniteurs dans une liste à plat, et quand six d&rsquo;entre eux passent au rouge en même temps, on ne sait toujours pas par où commencer.</p>
+<p>J&rsquo;ai donc réorganisé les miens autour d&rsquo;une seule question : <strong>quand c&rsquo;est rouge, qu&rsquo;est-ce que je vais regarder ?</strong></p>
+<table>
+	<thead>
+			<tr>
+					<th>Groupe</th>
+					<th>Ce qu&rsquo;il contient</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>🌐 Internet &amp; réseau</td>
+					<td>Ping de la box, ping internet, DNS via la box, résolution de noms publics, l&rsquo;unité du mesh et les deux satellites, santé du DHCP, « les clients Wi-Fi obtiennent une IP », « trafic internet normal »</td>
+			</tr>
+			<tr>
+					<td>🚪 Accès public</td>
+					<td>Vérifications de bout en bout via Cloudflare → tunnel → proxy → SSO : la page de login doit contenir son mot-clé, une appli protégée doit répondre par une redirection vers le login</td>
+			</tr>
+			<tr>
+					<td>🔐 Edge</td>
+					<td>Le reverse proxy, le conteneur du tunnel, le serveur SSO, son worker et sa base de données</td>
+			</tr>
+			<tr>
+					<td>🎬 Médias</td>
+					<td>Plex (HTTP <strong>et</strong> conteneur), Tautulli, le gestionnaire de requêtes, les serveurs d&rsquo;e-books</td>
+			</tr>
+			<tr>
+					<td>🔒 VPN</td>
+					<td>Le conteneur VPN, et la santé de ce qui en dépend</td>
+			</tr>
+			<tr>
+					<td>🤖 Applis</td>
+					<td>Mes propres applis et leurs workers en arrière-plan</td>
+			</tr>
+			<tr>
+					<td>🧰 Plateforme</td>
+					<td>Coolify, le serveur de notifications, le proxy du socket Docker, le partage de fichiers, la sauvegarde hebdomadaire</td>
+			</tr>
+			<tr>
+					<td>💾 Santé du serveur</td>
+					<td>Occupation disque de chaque point de montage, mémoire</td>
+			</tr>
+			<tr>
+					<td>🏡 Maison connectée</td>
+					<td>Home Assistant (local et distant), MQTT</td>
+			</tr>
+	</tbody>
+</table>
+<p>Deux tags traversent les groupes : <code>public</code> pour tout ce qui est exposé sur internet et <code>critical</code> pour la poignée d&rsquo;éléments qui entraînent tout le reste dans leur chute (routeur, internet, proxy, tunnel, SSO, VPN, disques, mémoire, sauvegarde). Les alertes partent vers un <a href="https://ntfy.sh"  target="_blank" rel="noreferrer">ntfy</a> auto-hébergé, donc elles arrivent en notifications push sur mon téléphone.</p>
+<p>L&rsquo;ordre des groupes compte plus qu&rsquo;il n&rsquo;y paraît. Si « ping de la box » est rouge, rien en dessous ne veut rien dire. Si le réseau est vert mais « Accès public » est rouge, c&rsquo;est le tunnel ou le proxy. Si une seule appli est rouge, c&rsquo;est cette appli. <strong>Le tableau de bord se lit de haut en bas comme un arbre de diagnostic.</strong></p>
+<p>Quelques leçons apprises en chemin :</p>
+<ul>
+<li><strong>Vérifier de bout en bout, pas seulement « le conteneur tourne ».</strong> Un conteneur peut être en route alors que la route du proxy vers lui est cassée. Mes vérifications publiques passent par le vrai chemin, depuis l&rsquo;extérieur, et attendent la <em>bonne</em> réponse : une appli protégée doit rediriger vers le login SSO. Un <code>200</code> à cet endroit serait en fait un problème de sécurité.</li>
+<li><strong>Plex a droit à deux moniteurs.</strong> Une vérification HTTP sur l&rsquo;endpoint web <em>et</em> une vérification Docker sur le conteneur. Plex tourne sur le réseau de l&rsquo;hôte avec le transcodage matériel, et il a plus d&rsquo;une façon d&rsquo;être « à moitié vivant ».</li>
+<li><strong>Le VPN est une dépendance, pas un service.</strong> Les conteneurs qui ne doivent parler qu&rsquo;à travers le VPN partagent son namespace réseau : <strong>pas de VPN, pas de réseau</strong>, par conception. Le moniteur qui compte n&rsquo;est donc pas « le conteneur VPN tourne-t-il ? » mais « ce qui est derrière arrive-t-il vraiment à joindre l&rsquo;extérieur ? ». Si le tunnel tombe, ils se retrouvent coupés au lieu de fuiter sur ma vraie connexion, et Kuma me le dit.</li>
+<li><strong>Les moniteurs push servent de signal de vie (« dead-man switch »).</strong> L&rsquo;occupation disque, la mémoire, la sauvegarde hebdomadaire et la tâche de mise à jour ne sont pas interrogées : elles <em>poussent</em> vers Kuma, et Kuma passe au rouge quand le push n&rsquo;arrive pas à temps. Ça attrape à la fois « la sauvegarde a échoué » et « la tâche de sauvegarde est morte et personne ne l&rsquo;a remarqué ».</li>
+<li><strong>Une vérification verte peut mentir.</strong> Ma tâche de mise à jour hebdomadaire signalait un succès alors que deux pulls d&rsquo;images avaient en réalité échoué (une limite de débit du registry), parce qu&rsquo;elle lisait l&rsquo;état du service 30 secondes après avoir demandé un redémarrage, quand les anciens conteneurs tournaient encore. La solution n&rsquo;était pas un nouveau moniteur mais une meilleure question : vérifier la date de création des conteneurs, pas seulement « est-ce qu&rsquo;il tourne ».</li>
+</ul>
+
+<h2 class="relative group">Couche 2 : OpenObserve, pour le « pourquoi »
+    <div id="couche-2--openobserve-pour-le--pourquoi-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#couche-2--openobserve-pour-le--pourquoi-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Uptime Kuma me dit <em>que</em> quelque chose est rouge. Il ne me dit pas <em>pourquoi</em>, et il n&rsquo;a aucune mémoire de ce qui s&rsquo;est passé à 3 h du matin. Pour ça, j&rsquo;ai installé <a href="https://openobserve.ai"  target="_blank" rel="noreferrer">OpenObserve</a>, un binaire unique qui stocke logs, métriques et traces, avec une interface correcte et du SQL par-dessus.</p>
+<p>Trois agents l&rsquo;alimentent, tous à côté de lui sur le mini PC :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Agent</th>
+					<th>Ce qu&rsquo;il envoie</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Vector</strong></td>
+					<td>Les logs de chaque conteneur (étiquetés avec le conteneur et la ressource Coolify), et le log d&rsquo;accès du reverse proxy</td>
+			</tr>
+			<tr>
+					<td><strong>OpenTelemetry Collector</strong></td>
+					<td>Les métriques de l&rsquo;hôte (CPU, mémoire, disques, réseau), les métriques par conteneur, les métriques Prometheus du proxy et du serveur SSO, l&rsquo;endpoint Prometheus de Home Assistant, et un endpoint OTLP pour mes propres applis</td>
+			</tr>
+			<tr>
+					<td><strong>Un petit expéditeur d&rsquo;événements Home Assistant</strong></td>
+					<td>Chaque changement d&rsquo;état et chaque événement de Home Assistant, sous forme d&rsquo;un enregistrement JSON chacun</td>
+			</tr>
+	</tbody>
+</table>
+<p>Le VPS fait tourner la même configuration Vector et Collector et pousse en HTTPS via le tunnel, vers une route d&rsquo;ingestion qui n&rsquo;accepte que des <code>POST</code> sur quelques chemins, avec un token en écriture seule.</p>
+<p>Quelques choix qui se sont révélés importants :</p>
+<ul>
+<li><strong>Expurger avant d&rsquo;envoyer.</strong> Vector retire les query strings, les tokens dans les URL et les motifs de secrets courants de <em>chaque</em> champ avant que quoi que ce soit ne soit écrit. Les logs, c&rsquo;est là que les secrets vont pour être oubliés.</li>
+<li><strong>Une rétention par stream.</strong> Les logs des conteneurs et les logs d&rsquo;accès sont gardés 30 jours, les événements Home Assistant 30 jours, tout le reste 90. Les données vivent sur le NVMe du serveur et sont explicitement <em>jetables</em> : les tableaux de bord et les définitions de SLO sont des scripts Python dans un dépôt git, donc je peux les reconstruire en une minute.</li>
+<li><strong>Mesurer le volume d&rsquo;abord.</strong> Avant d&rsquo;installer quoi que ce soit, j&rsquo;ai mesuré le volume brut de logs : environ 25 Mo par jour pour tous les conteneurs de la maison, plus 6 pour le proxy. Un serveur maison n&rsquo;est pas un problème de big data, et c&rsquo;est ce qui rendait raisonnable un outil en binaire unique.</li>
+<li><strong>Les alertes restent dans Uptime Kuma.</strong> OpenObserve a aussi des alertes, et je m&rsquo;en sers pour quelques notifications de burn rate de SLO, mais le chemin principal d&rsquo;alerte reste Kuma → ntfy. Un seul endroit où regarder quand le téléphone vibre.</li>
+</ul>
+
+<h2 class="relative group">Couche 3 : « Mon téléphone dit connecté, mais rien ne marche »
+    <div id="couche-3---mon-téléphone-dit-connecté-mais-rien-ne-marche-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#couche-3---mon-t%c3%a9l%c3%a9phone-dit-connect%c3%a9-mais-rien-ne-marche-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>C&rsquo;est le ticket le plus frustrant, et celui que le redémarrage « répare » le plus souvent.</p>
+<p>Quand un appareil rejoint un réseau Wi-Fi, il parle d&rsquo;abord au point d&rsquo;accès (la partie radio), puis il demande une adresse au réseau avec <strong>DHCP</strong> : il diffuse un <code>DISCOVER</code>, un serveur DHCP répond avec un <code>OFFER</code>, l&rsquo;appareil envoie un <code>REQUEST</code>, et le serveur confirme avec un <code>ACK</code>. Si cette deuxième étape échoue, le téléphone affiche toutes ses barres Wi-Fi et un avertissement « pas d&rsquo;internet ». Du point de vue du téléphone, le Wi-Fi va bien. <strong>C&rsquo;est le réseau qui ne répond pas.</strong></p>
+<pre class="not-prose mermaid">sequenceDiagram
+    participant P as Téléphone
+    participant AP as Unité du mesh (mode AP)
+    participant D as Box du FAI (DHCP)
+    P->>AP: association (radio OK, toutes les barres)
+    P->>D: DISCOVER (broadcast, ponté sur le câble)
+    D-->>P: OFFER 192.168.50.67
+    P->>D: REQUEST 192.168.50.67
+    D-->>P: ACK
+    Note over P,D: Si l'OFFER ne revient jamais :<br/>« connecté, pas d'internet »</pre><p>Ce qui peut mal tourner à cet endroit est classique, et invisible depuis l&rsquo;appareil :</p>
+<ul>
+<li>le serveur DHCP est lent, surchargé ou bloqué (j&rsquo;y reviens plus bas) ;</li>
+<li><strong>un deuxième serveur DHCP</strong> apparaît — par exemple une unité du mesh repassée en mode routeur après une mise à jour du firmware ou une réinitialisation d&rsquo;usine — et distribue des adresses sur un autre sous-réseau ;</li>
+<li>le pool d&rsquo;adresses est plein ;</li>
+<li>l&rsquo;appareil est en limite de couverture radio et ses broadcasts n&rsquo;arrivent pas.</li>
+</ul>
+<p>Aucun de ces problèmes ne se voit avec un ping. J&rsquo;ai donc construit un petit agent, <code>netwatch</code>, qui se place <strong>sur le câble</strong> (réseau de l&rsquo;hôte sur le mini PC, parce qu&rsquo;il doit envoyer et entendre des broadcasts) et fait trois choses :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Vérification</th>
+					<th>Comment</th>
+					<th>Ce qu&rsquo;elle détecte</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Sonde DHCP active</strong>, toutes les 60 s</td>
+					<td>Envoie un <code>DISCOVER</code> depuis une fausse MAC administrée localement, collecte chaque <code>OFFER</code>, et n&rsquo;envoie jamais de <code>REQUEST</code> (aucun bail n&rsquo;est pris)</td>
+					<td>La box qui ne répond pas ou répond lentement ; <strong>tout autre serveur DHCP qui répond</strong></td>
+			</tr>
+			<tr>
+					<td><strong>Écoute DHCP passive</strong></td>
+					<td>Écoute chaque broadcast DHCP sur le LAN. Le mesh fait passer les broadcasts des clients Wi-Fi sur le câble, donc on les voit de là</td>
+					<td>Un client qui envoie 3 <code>DISCOVER</code> en 2 minutes (« connecté mais pas d&rsquo;IP »), des <code>NAK</code>, un serveur pirate qui répond à un vrai client</td>
+			</tr>
+			<tr>
+					<td><strong>Ping et DNS</strong></td>
+					<td>La box, l&rsquo;unité du mesh, les deux satellites, Home Assistant, internet ; le DNS via la box et via le résolveur système</td>
+					<td>Une unité qui disparaît du LAN, des pertes de paquets, un satellite lent</td>
+			</tr>
+	</tbody>
+</table>
+<p>Chaque résultat va dans un stream OpenObserve (un enregistrement par événement, avec un <code>kind</code>), et deux d&rsquo;entre eux alimentent des moniteurs push Uptime Kuma : <strong>« DHCP en bonne santé »</strong> et <strong>« les clients Wi-Fi obtiennent une IP »</strong>. Les deux ont un heartbeat de 2 minutes, donc ils passent aussi au rouge si l&rsquo;agent lui-même meurt.</p>
+<p>Un jour normal, c&rsquo;est ennuyeux, et c&rsquo;est tout l&rsquo;intérêt. Sur la dernière semaine : 313 sondes, chacune avec une réponse d&rsquo;exactement un serveur, en environ 5 ms (la toute première après un redémarrage prend environ une seconde, le temps que la box vérifie que l&rsquo;adresse est libre) ; chaque unité pinguée a répondu, à chaque fois.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Cible</th>
+					<th>RTT moyen</th>
+					<th>Pire</th>
+					<th>Indisponible</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Box du FAI</td>
+					<td>1,1 ms</td>
+					<td>16,6 ms</td>
+					<td>0</td>
+			</tr>
+			<tr>
+					<td>Unité principale du mesh</td>
+					<td>0,7 ms</td>
+					<td>13,6 ms</td>
+					<td>0</td>
+			</tr>
+			<tr>
+					<td>Satellite 1</td>
+					<td><strong>17,5 ms</strong></td>
+					<td>52,0 ms</td>
+					<td>0</td>
+			</tr>
+			<tr>
+					<td>Satellite 2</td>
+					<td>4,0 ms</td>
+					<td>9,2 ms</td>
+					<td>0</td>
+			</tr>
+			<tr>
+					<td>Home Assistant</td>
+					<td>0,2 ms</td>
+					<td>0,4 ms</td>
+					<td>0</td>
+			</tr>
+	</tbody>
+</table>
+<p>Que le satellite 1 soit quatre fois plus lent que le satellite 2, c&rsquo;est le genre de chose qu&rsquo;on ne remarque jamais tant qu&rsquo;on ne l&rsquo;a pas mis en graphique. Les deux utilisent un backhaul sans fil ; le satellite 1 est simplement plus loin, derrière plus de murs. Rien n&rsquo;est cassé, mais maintenant je sais lequel déplacer si quelqu&rsquo;un se plaint de ce bout de la maison.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M506.3 417l-213.3-364c-16.33-28-57.54-28-73.98 0l-213.2 364C-10.59 444.9 9.849 480 42.74 480h426.6C502.1 480 522.6 445 506.3 417zM232 168c0-13.25 10.75-24 24-24S280 154.8 280 168v128c0 13.25-10.75 24-23.1 24S232 309.3 232 296V168zM256 416c-17.36 0-31.44-14.08-31.44-31.44c0-17.36 14.07-31.44 31.44-31.44s31.44 14.08 31.44 31.44C287.4 401.9 273.4 416 256 416z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Les noms d&rsquo;appareils sont une entrée contrôlée par l&rsquo;attaquant.</strong> Un observateur DHCP lit les noms d&rsquo;hôtes que les appareils annoncent eux-mêmes, et ceux-ci finissent dans les logs, les alertes et les tableaux de bord. Une revue de sécurité automatisée de la première version a trouvé trois vrais problèmes : un faux serveur DHCP pouvait se faire passer pour la box en revendiquant son IP (maintenant la MAC est épinglée aussi), une avalanche de MAC aléatoires pouvait faire grossir la table des clients indéfiniment (maintenant bornée), et les noms d&rsquo;hôtes arrivaient tels quels dans les alertes (maintenant réduits aux lettres, chiffres, <code>.</code>, <code>_</code> et <code>-</code>, 32 caractères au maximum). Une semaine plus tard, la même revue a remarqué que l&rsquo;infobulle de la carte du tableau de bord affichait les noms d&rsquo;appareils en HTML. N&rsquo;importe qui sur votre Wi-Fi peut choisir le nom de son appareil.</span>
+</div>
+
+<p>Un script Mac le complète côté radio, qu&rsquo;un câble ne peut pas voir : il enregistre sur quelle unité du mesh se trouve le portable, son signal et sa latence toutes les 10 secondes, et peut capturer chaque serveur DHCP qui répond côté Wi-Fi.</p>
+
+<h2 class="relative group">La réinitialisation qui a « tout réparé »
+    <div id="la-réinitialisation-qui-a--tout-réparé-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-r%c3%a9initialisation-qui-a--tout-r%c3%a9par%c3%a9-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici l&rsquo;histoire qui m&rsquo;a convaincu que tout ça en valait la peine.</p>
+<p>Un matin, plusieurs appareils n&rsquo;arrivaient pas à se connecter au Wi-Fi. Toutes les barres, pas d&rsquo;adresse. J&rsquo;ai fait ce que tout le monde fait : réinitialisation d&rsquo;usine de la box, reconfiguration, et tout a remarché. Ticket fermé, Roy serait fier.</p>
+<p>Sauf que cette fois, le réseau était surveillé, et le graphique du trafic internet de la box (via l&rsquo;intégration UPnP de Home Assistant, qui lit les propres compteurs de la box toutes les 30 secondes) racontait une histoire bien plus étrange :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Période</th>
+					<th>Téléchargement</th>
+					<th>Envoi</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Dimanche en journée</td>
+					<td>230–350 Mbit/s</td>
+					<td>270–375 Mbit/s</td>
+			</tr>
+			<tr>
+					<td>Dimanche soir</td>
+					<td>~120 Mbit/s</td>
+					<td>~150 Mbit/s</td>
+			</tr>
+			<tr>
+					<td>Lundi matin, avant la réinitialisation</td>
+					<td>~50 Mbit/s</td>
+					<td>~70 Mbit/s</td>
+			</tr>
+			<tr>
+					<td><strong>Après la réinitialisation</strong></td>
+					<td><strong>~3 Mbit/s</strong></td>
+					<td><strong>~1,5 Mbit/s</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Ça fait <strong>2 à 3 To par jour</strong>, avec <strong>plus d&rsquo;envoi que de téléchargement, même à 3 h du matin</strong>. Aucun foyer ne fait ça. J&rsquo;ai demandé à Claude de croiser ça avec tout ce qui avait été collecté, et il a écarté les suspects évidents un par un : les conteneurs du serveur avaient déplacé quelques Mbit/s, le trafic VPN était minuscule, et le mesh en mode AP ne compte que son propre trafic d&rsquo;administration. Il a recalculé le débit à partir du compteur d&rsquo;octets brut pour écarter une erreur d&rsquo;unités : les chiffres étaient réels.</p>
+<p>L&rsquo;explication la plus probable, c&rsquo;est du trafic qui passe <em>à travers</em> la box dans les deux sens — une boucle entre la box et le mesh, ou du trafic local routé par elle — et compté deux fois. La réinitialisation a effacé la configuration qui la provoquait, et très probablement le problème DHCP aussi. Je ne peux pas le prouver : il n&rsquo;y avait qu&rsquo;un jour d&rsquo;historique avant la réinitialisation, et rien ne montre le trafic par appareil.</p>
+<p>Mais le plus important, c&rsquo;est ceci : <strong>sans le graphique, le redémarrage aurait « réparé » le Wi-Fi, et je n&rsquo;aurais jamais su que la box poussait des téraoctets par jour depuis on ne sait combien de temps.</strong> Il y a donc maintenant un moniteur pour ça. Toutes les 5 minutes, un script fait la moyenne du débit de la box sur les 30 dernières minutes, et le moniteur Kuma « trafic internet normal » passe au rouge au-delà de 50 Mbit/s d&rsquo;envoi soutenu ou de 200 en téléchargement. Je l&rsquo;ai rejoué sur les anciennes données avant de lui faire confiance : vert maintenant, rouge le dimanche après-midi, rouge le lundi à 4 h du matin.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Pourquoi mon test de débit n&rsquo;apparaissait pas.</strong> Juste après la réinitialisation, j&rsquo;ai lancé un test de débit à environ 400 Mbit/s, et le graphique a affiché… 205. Le capteur UPnP est la différence entre deux lectures d&rsquo;un compteur, à 30 secondes d&rsquo;intervalle : un pic de 15 secondes moyenné sur 30 secondes fait la moitié de sa hauteur. Connaissez la résolution de votre capteur avant de croire à un pic, ou à son absence.</span>
+</div>
+
+
+<h3 class="relative group">…et le redémarrage qui a tout cassé
+    <div id="et-le-redémarrage-qui-a-tout-cassé" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#et-le-red%c3%a9marrage-qui-a-tout-cass%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Éteindre et rallumer peut aussi être la cause. Quelques jours plus tôt, après un redémarrage, <strong>tous les services publics sont tombés d&rsquo;un coup.</strong> Le tunnel était en route, les conteneurs étaient en route, mais le reverse proxy avait tout simplement disparu.</p>
+<p>Les logs le disaient en une ligne : <code>all predefined address pools have been fully subnetted</code>. La configuration par défaut de Docker n&rsquo;a de place que pour 31 réseaux bridge, et Coolify en crée un par ressource, plus quelques autres pour certains réseaux compose. Tant que le proxy tournait, personne n&rsquo;avait remarqué que les 31 étaient utilisés. Au redémarrage, il n&rsquo;a pas pu récupérer de réseau, et il n&rsquo;est pas revenu. La solution a été un pool d&rsquo;adresses plus grand dans le <code>daemon.json</code> de Docker (256 petits réseaux dans une plage qui ne chevauche pas le LAN) et un nettoyage des réseaux laissés par d&rsquo;anciennes installations. La leçon est passée dans le monitoring : le proxy est dans le groupe <code>critical</code>, et après chaque redémarrage il y a une courte checklist des éléments dont on sait qu&rsquo;ils ne reviennent pas tout seuls.</p>
+
+<h2 class="relative group">Home Assistant est un capteur réseau
+    <div id="home-assistant-est-un-capteur-réseau" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#home-assistant-est-un-capteur-r%c3%a9seau" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Je ne m&rsquo;attendais pas à ce que cette partie soit la plus utile. Home Assistant parle déjà à la box et au mesh pour ses propres raisons, donc il <strong>sait</strong> déjà beaucoup de choses sur le réseau :</p>
+<ul>
+<li>l&rsquo;<strong>intégration UPnP</strong> sur la box donne le débit internet et les compteurs (le graphique ci-dessus) ;</li>
+<li>l&rsquo;<strong>intégration du fabricant du mesh</strong>, même avec le mesh en mode AP, donne pour chaque appareil : s&rsquo;il est connecté, son signal, son débit de lien et <strong>sur quel point d&rsquo;accès il se trouve</strong>, plus le CPU et la mémoire des unités ;</li>
+<li>et chaque appareil avec une IP et une intégration (caméras, prises, écrans, enceintes) remonte son propre signal Wi-Fi.</li>
+</ul>
+<p>Tout ça arrive dans OpenObserve par deux chemins : l&rsquo;endpoint Prometheus de Home Assistant (scrapé par le collector, sans les métriques de comptabilité par entité, environ 2 400 séries), et l&rsquo;expéditeur d&rsquo;événements, qui écrit <strong>chaque changement d&rsquo;état</strong>. Le second demande de la prudence : il contient la présence, les localisations et les routines. Il utilise un token admin (seuls les admins peuvent s&rsquo;abonner à tous les événements), masque les tokens, les mots de passe et les codes PIN de l&rsquo;alarme, garde les attributs sous forme d&rsquo;une seule chaîne JSON pour que 4 000 entités ne deviennent pas 4 000 colonnes, et le stream ne vit que 30 jours, derrière le SSO.</p>
+<p>Par-dessus, j&rsquo;ai construit un tableau de bord « Réseau ». Mon onglet préféré répond à la question à laquelle l&rsquo;appli du fabricant du mesh répond sur mon téléphone, mais avec l&rsquo;historique : <strong>qui est sur quelle unité ?</strong></p>
+<pre class="not-prose mermaid">flowchart LR
+    BOX["Box du FAI"] --> R["Unité principale<br/>27 appareils"]
+    R --> S1["Satellite 1<br/>4 appareils"]
+    R --> S2["Satellite 2<br/>4 appareils"]
+    R --> d1["laptop-01 · 92 %"]
+    R --> d2["tv-living · 78 %"]
+    R --> d3["…"]
+    S1 --> d4["speaker-kitchen · ?"]
+    S1 --> d5["camera-garden · 61 %"]
+    S2 --> d6["eink-hallway · 38 %"]
+    S2 --> d7["…"]</pre><p>Dans OpenObserve, c&rsquo;est un arbre radial (un panneau personnalisé ECharts) où chaque appareil est coloré selon son signal, à côté d&rsquo;un tableau et de la liste des <strong>derniers déplacements entre unités</strong>. Deux choses en sont sorties dès la première heure :</p>
+<ul>
+<li><strong>Une enceinte connectée faisait du ping-pong</strong> entre le satellite 1 et le satellite 2 toutes les quelques minutes. Elle est presque exactement à mi-chemin entre les deux. C&rsquo;est un bon candidat pour ses coupures occasionnelles, et la rapprocher un peu de l&rsquo;un des deux est une meilleure solution que n&rsquo;importe quel redémarrage.</li>
+<li><strong>Le mesh remonte un signal de 0 % quand il ne sait pas</strong>, ce qui arrive souvent pour les appareils sur les satellites. Mon premier tableau « signal Wi-Fi le plus faible » avait un minimum de 0 en permanence. Zéro veut maintenant dire « non remonté » et s&rsquo;affiche en gris.</li>
+</ul>
+
+<h2 class="relative group">Déboguer avec Claude, via MCP
+    <div id="déboguer-avec-claude-via-mcp" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#d%c3%a9boguer-avec-claude-via-mcp" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>C&rsquo;est la partie qui a changé ma façon de travailler. OpenObserve et Home Assistant exposent tous les deux un <strong>serveur MCP</strong>, donc Claude peut les interroger directement : du SQL sur n&rsquo;importe quel stream OpenObserve, et l&rsquo;état en direct des entités Home Assistant. Pas de copier-coller de captures d&rsquo;écran, pas d&rsquo;export CSV. Je pose la question, Claude écrit la requête, lit la réponse, et écrit la requête suivante.</p>
+<p>L&rsquo;enquête sur le trafic ci-dessus a été faite comme ça. Mais le meilleur exemple est arrivé pendant que j&rsquo;écrivais cet article : <strong>« les clients Wi-Fi obtiennent une IP » est passé au rouge.</strong></p>
+<p>Voici, légèrement condensé, comment ça s&rsquo;est passé.</p>
+<p><strong>1. Que dit netwatch ?</strong> Le dernier enregistrement <code>clients_status</code> listait un client bloqué, un appareil qui s&rsquo;annonçait comme <code>eink-hallway</code>. Ses événements juste avant :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-sql" data-lang="sql"><span class="line"><span class="cl"><span class="k">SELECT</span><span class="w"> </span><span class="n">_timestamp</span><span class="p">,</span><span class="w"> </span><span class="n">msg</span><span class="p">,</span><span class="w"> </span><span class="n">requested_ip</span><span class="p">,</span><span class="w"> </span><span class="n">server_id</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">FROM</span><span class="w"> </span><span class="n">netwatch</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">WHERE</span><span class="w"> </span><span class="n">client_mac</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">&#39;aa:bb:cc:00:00:2a&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">_timestamp</span></span></span></code></pre></div></div>
+<table>
+	<thead>
+			<tr>
+					<th>Heure</th>
+					<th>Événement</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>16:07:38.7</td>
+					<td><code>discover</code></td>
+			</tr>
+			<tr>
+					<td>16:07:39.2</td>
+					<td><code>discover</code></td>
+			</tr>
+			<tr>
+					<td>16:07:40.2</td>
+					<td><code>discover</code> → <strong>client_stuck</strong> (3 en 120 s)</td>
+			</tr>
+			<tr>
+					<td>16:07:40.6</td>
+					<td><code>request</code> 192.168.50.41 au serveur 192.168.50.1</td>
+			</tr>
+			<tr>
+					<td>16:07:40.7</td>
+					<td><code>request</code> 192.168.50.41 au serveur 192.168.50.1</td>
+			</tr>
+	</tbody>
+</table>
+<p>Il n&rsquo;était donc pas vraiment bloqué : deux secondes et trois essais plus tard, il demandait une adresse <em>à la box</em>, ce qui veut dire qu&rsquo;il avait reçu une offre. Lent, mais pas en échec. La sonde DHCP une minute plus tard a eu sa réponse en 5 ms : le serveur allait bien.</p>
+<p><strong>2. Est-ce un cas isolé ?</strong> Depuis la fin de matinée, le même appareil avait fait exactement la même chose, <code>discover</code> puis <code>request</code> pour la même adresse, <strong>toutes les 20 minutes, réglé comme une horloge</strong>. Ce n&rsquo;est pas un problème réseau, c&rsquo;est un planning.</p>
+<p><strong>3. Que sait Home Assistant de cet appareil ?</strong> Claude est passé aux événements Home Assistant dans OpenObserve :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-sql" data-lang="sql"><span class="line"><span class="cl"><span class="k">SELECT</span><span class="w"> </span><span class="n">_timestamp</span><span class="p">,</span><span class="w"> </span><span class="n">entity_id</span><span class="p">,</span><span class="w"> </span><span class="k">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">FROM</span><span class="w"> </span><span class="n">home_assistant</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">WHERE</span><span class="w"> </span><span class="n">str_match</span><span class="p">(</span><span class="n">entity_id</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;eink_hallway&#39;</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">_timestamp</span><span class="w"> </span><span class="k">DESC</span></span></span></code></pre></div></div>
+<table>
+	<thead>
+			<tr>
+					<th>Heure</th>
+					<th>Capteur</th>
+					<th>Valeur</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>16:07:51</td>
+					<td><code>boot_count</code></td>
+					<td>1341</td>
+			</tr>
+			<tr>
+					<td>16:07:51</td>
+					<td><code>wifi_signal</code></td>
+					<td><strong>−82 dBm</strong></td>
+			</tr>
+			<tr>
+					<td>15:47:32</td>
+					<td><code>boot_count</code></td>
+					<td>1340</td>
+			</tr>
+			<tr>
+					<td>15:47:32</td>
+					<td><code>wifi_signal</code></td>
+					<td>−81 dBm</td>
+			</tr>
+			<tr>
+					<td>15:06:56</td>
+					<td><code>wifi_signal</code></td>
+					<td>−61 dBm</td>
+			</tr>
+			<tr>
+					<td>13:25:32</td>
+					<td><code>wifi_signal</code></td>
+					<td>−57 dBm</td>
+			</tr>
+			<tr>
+					<td>plus tôt</td>
+					<td><code>boot_reason</code></td>
+					<td><code>timer</code></td>
+			</tr>
+			<tr>
+					<td>plus tôt</td>
+					<td><code>battery</code></td>
+					<td>38 %</td>
+			</tr>
+	</tbody>
+</table>
+<p>Le voilà. <code>eink-hallway</code> est un <strong>écran e-paper sur batterie</strong>, un ESP32 qui se réveille de son deep sleep toutes les 20 minutes (<code>boot_reason: timer</code>, compteur de démarrages qui augmente de un à chaque fois), rejoint le Wi-Fi depuis zéro, demande une adresse, rafraîchit l&rsquo;écran et se rendort. Un échange DHCP complet 72 fois par jour. La plupart du temps, son signal est entre −57 et −67 dBm et l&rsquo;échange prend quelques millisecondes. À −82 dBm, ce qui est la limite de l&rsquo;utilisable, il lui a fallu trois <code>DISCOVER</code>, et c&rsquo;est exactement la règle « 3 en 2 minutes » que netwatch utilise pour signaler un client bloqué.</p>
+<p><strong>4. Alors, quelle solution ?</strong> Pas un redémarrage. Les options que Claude a proposées :</p>
+<ul>
+<li>donner à l&rsquo;écran une <strong>IP statique et le BSSID/canal du point d&rsquo;accès</strong> dans son firmware, pour qu&rsquo;il saute l&rsquo;essentiel du DHCP et du scan après son réveil — plus rapide, et meilleur pour la batterie aussi ;</li>
+<li>le déplacer, ou déplacer le satellite, un peu : −82 dBm sur un appareil fixé au mur, c&rsquo;est un problème de placement ;</li>
+<li>apprendre à netwatch à reconnaître les <strong>dormeurs connus</strong>, des appareils qui font légitimement un échange DHCP complet à chaque réveil, pour qu&rsquo;un dormeur lent ne m&rsquo;envoie pas d&rsquo;alerte.</li>
+</ul>
+<p>Le tout a pris quelques minutes, passées surtout à lire. Sans les données, la réponse honnête à « pourquoi l&rsquo;alerte s&rsquo;est déclenchée ? » aurait été « aucune idée, c&rsquo;est redevenu vert ». Sans MCP, ça aurait été moi qui jongle entre deux interfaces, qui écrit du SQL à la main et qui plisse les yeux sur des horodatages dans deux fuseaux horaires différents.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512">
+<path fill="currentColor" d="M144 144v48H304V144c0-44.2-35.8-80-80-80s-80 35.8-80 80zM80 192V144C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64V448c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64H80z"/></svg></span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Donner à une IA l&rsquo;accès à votre monitoring, c&rsquo;est lui donner l&rsquo;accès à votre maison.</strong> Le stream d&rsquo;événements de Home Assistant contient les allées et venues des gens. Je garde les connexions MCP sur ma propre machine, celle d&rsquo;OpenObserve utilise un compte de service dédié, et les tableaux de bord et les données sont derrière le SSO. Avant de connecter quoi que ce soit, décidez ce que vous acceptez qu&rsquo;un modèle lise, et pseudonymisez avant de publier, comme le fait cet article.</span>
+</div>
+
+
+<h2 class="relative group">Si vous voulez commencer
+    <div id="si-vous-voulez-commencer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#si-vous-voulez-commencer" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Vous n&rsquo;avez pas besoin de tout ça. Si je devais recommencer, dans l&rsquo;ordre :</p>
+<ol>
+<li><strong>Uptime Kuma et ntfy.</strong> Un après-midi. Regroupez vos moniteurs selon « ce qu&rsquo;il faut regarder quand c&rsquo;est rouge », mettez le routeur et internet en haut, et ajoutez des <strong>moniteurs push</strong> pour tout ce qui tourne selon un planning (sauvegardes, mises à jour). Ça suffit à répondre à la plupart des questions « c&rsquo;est moi ou c&rsquo;est cassé ? ».</li>
+<li><strong>Vérifiez le chemin complet.</strong> Au moins un moniteur qui passe exactement par où passe un utilisateur extérieur, et qui attend la <em>bonne</em> réponse, pas juste un <code>200</code>.</li>
+<li><strong>Activez ce que Home Assistant sait déjà.</strong> Si vous l&rsquo;avez, ses intégrations routeur et mesh sont du monitoring réseau gratuit. Mettez en graphique le débit et le signal par appareil, même avec l&rsquo;historique intégré.</li>
+<li><strong>Logs et métriques au même endroit</strong>, une fois que vous avez un « pourquoi » auquel vous ne savez pas répondre. OpenObserve avait la bonne taille pour un serveur maison ; Grafana avec Loki et Prometheus est l&rsquo;autre choix évident.</li>
+<li><strong>Surveillez le DHCP depuis le câble</strong> si vous avez un mesh et que les gens se plaignent de « connecté mais pas d&rsquo;internet ». C&rsquo;est la seule panne que rien d&rsquo;autre ne voit.</li>
+<li><strong>Puis branchez un assistant sur les données.</strong> Il est bien meilleur que moi à 23 h pour croiser deux streams et remarquer un rythme de 20 minutes.</li>
+</ol>
+<p>Et gardez le redémarrage. Ça reste une très bonne solution. Assurez-vous simplement que, la prochaine fois, vous saurez ce qu&rsquo;il a réparé.</p>
+
+<h2 class="relative group">Comment il a été construit
+    <div id="comment-il-a-été-construit" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-il-a-%c3%a9t%c3%a9-construit" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Plusieurs sessions Claude Code avec Opus 5.5, sur environ trois semaines, sur un dépôt git qui contient la configuration Coolify du serveur. Claude a travaillé en SSH sur le serveur (sans sudo) et dans un navigateur où je me connectais moi-même chaque fois qu&rsquo;une interface était nécessaire ; il a écrit les fichiers compose, les configurations Vector et Collector, l&rsquo;agent netwatch (à partir d&rsquo;une première version esquissée dans un chat), les tableaux de bord sous forme de scripts Python, et les moniteurs Uptime Kuma. Une revue de sécurité automatisée tournait sur chaque changement, et ses découvertes sont l&rsquo;encadré d&rsquo;avertissement ci-dessus. Claude a aussi enquêté sur l&rsquo;anomalie de trafic et sur la panne du pool d&rsquo;adresses à partir des données. Pour cet article, une session séparée a lu ces sessions et le dépôt, interrogé OpenObserve et Home Assistant via MCP (c&rsquo;est de là que vient l&rsquo;enquête sur l&rsquo;écran e-paper, en direct), et rédigé le texte avec chaque identifiant pseudonymisé. Ma part : choisir quoi surveiller et quoi laisser de côté, me connecter quand il le fallait, décider des seuils, et faire la réinitialisation d&rsquo;usine. Il y a des habitudes qui ont la vie dure.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/avez-vous-essaye-de-l-eteindre-et-de-le-rallumer-surveiller-un-reseau-domestique/cover.jpg"/></item></channel></rss>

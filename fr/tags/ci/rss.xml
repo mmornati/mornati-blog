@@ -1,0 +1,523 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Ci on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/ci/</link><description>Recent content in Ci on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sat, 12 Dec 2026 07:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/ci/rss.xml" rel="self" type="application/rss+xml"/><item><title>Mon Home Assistant vit dans Git : 236 pull requests, un smoke boot, et des agents qui ne touchent jamais au serveur</title><link>https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/</link><pubDate>Sat, 12 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/</guid><description>L&amp;rsquo;app HA GitOps (mon fork d&amp;rsquo;askb/ha-gitops) garde /config et un dépôt GitHub privé synchronisés dans les deux sens. Chaque PR passe par un seul job de CI : lint, recherche de secrets, vérification de configuration de Home Assistant, et un smoke boot de la version de production dans Docker qui échoue sur toute erreur inattendue dans le journal. Les PR de dérive venues de l&amp;rsquo;interface se fusionnent seules quand elles sont vertes ; celles des humains et des agents jamais. Ce que le fork a ajouté, avec des captures de son panneau sur une box de démo. Une veille quotidienne démarre la prochaine version stable et ouvre une issue avant une mise à jour. Le runner auto-hébergé, les coûts, les chiffres, et la recette.</description><content:encoded><![CDATA[<p>Les quatre derniers articles de ce blog décrivaient des automatisations : <a href="https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/" >le délestage</a>, <a href="https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/" >les alertes de fuite</a>, <a href="https://blog.mornati.net/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/" >deux voitures sur un compteur</a>, <a href="https://blog.mornati.net/fr/ma-cave-humide-gagne-tous-les-jours-un-deshumidificateur-dans-home-assistant/" >un déshumidificateur</a>. Chacun finit par « écrit dans une session Claude Code sur le dépôt de ma configuration Home Assistant ». Cet article parle de ce dépôt, parce que c&rsquo;est la raison pour laquelle je laisse des agents de code écrire des automatisations pour ma maison.</p>
+<p><strong>Aucun agent ne modifie jamais un fichier sur le serveur Home Assistant.</strong> Ils ouvrent des pull requests. Une machine démarre Home Assistant avec la modification. Je fusionne. Le serveur récupère.</p>
+
+<h2 class="relative group">La boucle
+    <div id="la-boucle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-boucle" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La configuration (<code>configuration.yaml</code>, <code>automations.yaml</code>, les packages, les templates, les scripts, les tableaux de bord en YAML) vit dans un dépôt GitHub privé. L&rsquo;app HA GitOps (on y revient plus bas) le garde synchronisé avec <code>/config</code>, dans les deux sens :</p>
+<ul>
+<li><strong>De Git vers la maison</strong> : après un merge, l&rsquo;add-on récupère les nouveaux commits sur le serveur. Il recharge les automatisations tout seul ; une petite automatisation à moi recharge le reste de ce que définissent les packages (templates, helpers, minuteries, scripts), pour qu&rsquo;un package fusionné ne tourne pas sans ses helpers jusqu&rsquo;au prochain redémarrage.</li>
+<li><strong>De la maison vers Git</strong> : quand quelque chose change dans <code>/config</code> (j&rsquo;ai modifié une automatisation dans l&rsquo;interface, une mise à jour HACS a réécrit un fichier), l&rsquo;add-on le commite sur une branche <code>auto-backup/</code> et ouvre une pull request.</li>
+</ul>
+<p>Les secrets ne vont jamais dans Git. <code>secrets.yaml</code>, <code>.storage/</code>, les bases de données et les journaux sont ignorés. Pour la CI, un <code>secrets.fake.yaml</code> contient un bouchon pour chaque clé <code>!secret</code>, et la CI échoue si une référence n&rsquo;a pas de bouchon.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-flow.svg" alt="D&#39;une branche à la maison, et de l&#39;interface vers Git. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape." loading="lazy">
+  </a>
+  <figcaption><span>D&#39;une branche à la maison, et de l&#39;interface vers Git. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-flow.html" target="_blank" rel="noopener">Le jouer pas à pas</a><a href="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-flow.dav">Source du schéma (.dav)</a></span>
+  </figcaption>
+</figure>
+
+<h2 class="relative group">L&rsquo;app : un fork, et ce qu&rsquo;il a ajouté
+    <div id="lapp--un-fork-et-ce-quil-a-ajouté" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lapp--un-fork-et-ce-quil-a-ajout%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La synchronisation est faite par <strong>HA GitOps</strong>, une app Home Assistant (un add-on, dans l&rsquo;ancien vocabulaire). L&rsquo;idée et les premières versions ne sont pas de moi : elles viennent de <a href="https://github.com/askb/ha-gitops"  target="_blank" rel="noreferrer">askb/ha-gitops</a>, d&rsquo;Anil Belur. C&rsquo;est là que sont nés les principes de cet article : pas de force-push, chaque dérive devient une pull request, une CI avec la vérification de configuration de Home Assistant et un smoke boot conditionne le merge, des faux secrets en CI, et les PR fusionnées reviennent sur la box. Les règles qui reconnaissent un secret écrit en clair dans un fichier ordinaire viennent aussi de là.</p>
+<p>Je l&rsquo;utilise via <a href="https://github.com/mmornati/ha-gitops"  target="_blank" rel="noreferrer">mon fork, mmornati/ha-gitops</a>, qui est celui qui tourne à la maison aujourd&rsquo;hui (0.7.0). Depuis octobre, environ quarante-cinq commits y sont entrés, la plupart parce que quelque chose de réel avait mal tourné sur ma box :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Version</th>
+					<th>Ce qu&rsquo;elle a ajouté</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>0.4.0</td>
+					<td>La synchronisation en temps réel (webhook GitHub signé, un <code>git ls-remote</code> peu coûteux, une surveillance des fichiers), une seule PR de sauvegarde qui avance au lieu d&rsquo;une nouvelle à chaque passage, la configuration vérifiée avant tout rechargement, des entités et des boutons MQTT dans Home Assistant, et le jeton GitHub tenu hors de <code>/config/.git</code> (donc hors des sauvegardes HA)</td>
+			</tr>
+			<tr>
+					<td>0.4.1 – 0.4.3</td>
+					<td>Des corrections venues du terrain : un verrou que BusyBox comprend, plus de faux « conflit de stash » après une sauvegarde fusionnée, une PR de sauvegarde qui s&rsquo;ouvre même quand elle touche des milliers de fichiers</td>
+			</tr>
+			<tr>
+					<td>0.4.4</td>
+					<td>Ne jamais commiter de copies de fichiers secrets, et <strong>retenir</strong> tout fichier qui semble contenir un secret : il reste sur la box et il est listé, jamais envoyé</td>
+			</tr>
+			<tr>
+					<td>0.5.0 – 0.5.2</td>
+					<td>Un panneau dans Home Assistant : ce qui est sur la box, en revue, retenu, ce qui est arrivé sur main, avec abandon, merge, revert et redémarrage ; il suit le thème de Home Assistant</td>
+			</tr>
+			<tr>
+					<td>0.6.0</td>
+					<td>Le moteur en bash remplacé par un paquet Python testé</td>
+			</tr>
+			<tr>
+					<td>0.7.0</td>
+					<td>Moins de fichiers retenus pour rien, et un mot à dire sur ceux qui le sont : <em>ce n&rsquo;est pas un secret, sauvegarde-le</em>, ou <em>ignorer ce fichier</em></td>
+			</tr>
+	</tbody>
+</table>
+<p>Voici le panneau. Ces captures viennent de la vraie app, version 0.7.0, lancée sur une box de démo jetable avec les propres fixtures de test du projet : une configuration fictive « Maison Démo », un faux GitHub et un faux Home Assistant. Aucun fichier, commit ou nom n&rsquo;y vient de ma maison, et le « mot de passe » du fichier retenu est un faux écrit pour la démo.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="auto"
+    alt="Le panneau HA GitOps : deux fichiers pas encore sauvegardés, deux dans la PR de sauvegarde n°1 avec les vérifications passées, un fichier retenu parce qu&rsquo;il semble contenir un secret, et les derniers commits sur main"
+    width="2560"
+    height="1935"
+    src="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel_hu_bb3ee4fe3ede7c1b.webp"
+    srcset="/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel_hu_bb3ee4fe3ede7c1b.webp 800w, /fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel_hu_aab1e9e9a6d38d6c.webp 1280w"
+    sizes="(min-width: 768px) 50vw, 65vw"
+    data-zoom-src="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel.webp"></figure>
+<p><em>La box face à GitHub, d&rsquo;un coup d&rsquo;œil. Le <code>mqtt.yaml</code> retenu est ouvert : la règle qui l&rsquo;a retenu, et les deux choix ajoutés en 0.7.0. Son contenu n&rsquo;est jamais affiché, ni envoyé à GitHub.</em></p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="auto"
+    alt="Le même panneau sur un téléphone, en thème sombre"
+    width="780"
+    height="1688"
+    src="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel-phone.webp"
+    srcset="/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel-phone.webp 800w, /fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel-phone.webp 1280w"
+    sizes="(min-width: 768px) 50vw, 65vw"
+    data-zoom-src="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/ha-gitops-panel-phone.webp"></figure>
+<p><em>Sur un téléphone, en thème sombre : le panneau suit le thème qu&rsquo;utilise Home Assistant.</em></p>
+
+<h2 class="relative group">Un seul job de CI, le moins cher d&rsquo;abord
+    <div id="un-seul-job-de-ci-le-moins-cher-dabord" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#un-seul-job-de-ci-le-moins-cher-dabord" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Chaque pull request lance un seul job, et ses étapes s&rsquo;arrêtent au premier échec :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Étape</th>
+					<th>Ce qu&rsquo;elle attrape</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>yamllint, Prettier, actionlint, zizmor</td>
+					<td>Syntaxe, style, et workflows dangereux</td>
+			</tr>
+			<tr>
+					<td>gitleaks</td>
+					<td>Un secret commité par erreur</td>
+			</tr>
+			<tr>
+					<td>Vérification de configuration Home Assistant</td>
+					<td>Une configuration invalide, pour la version de production</td>
+			</tr>
+			<tr>
+					<td><strong>Smoke boot</strong></td>
+					<td>Tout ce que la vérification ne voit pas</td>
+			</tr>
+	</tbody>
+</table>
+<p>Le smoke boot est l&rsquo;étape qui compte. Il démarre <strong>exactement la version de Home Assistant qui tourne en production</strong> dans Docker, avec cette configuration et les faux secrets, attend « Home Assistant initialized », attend encore 20 secondes pour les intégrations lentes, interroge l&rsquo;interface depuis le conteneur, puis lit le journal. <strong>Toute ligne ERROR ou CRITICAL fait échouer la PR</strong>, sauf si elle correspond à l&rsquo;un des 20 motifs précis d&rsquo;une liste d&rsquo;exceptions (pas de broker MQTT en CI, pas d&rsquo;appareils du réseau local, pas d&rsquo;identifiants cloud). Le script signale aussi les exceptions qui n&rsquo;ont rien attrapé, pour qu&rsquo;on les retire quand elles ne servent plus.</p>
+<p>Une vérification statique dit que le YAML est valide. Un smoke boot dit que Home Assistant démarre avec, et que rien ne se plaint. L&rsquo;écart entre les deux, c&rsquo;est là que vivent les erreurs d&rsquo;exécution : un template qui n&rsquo;échoue qu&rsquo;au rendu, un helper référencé avant d&rsquo;exister, une intégration qui refuse une option au démarrage.</p>
+<p>En plus du smoke boot, la plupart des packages ont leur propre test de rejeu (30 dossiers sous <code>tests/</code>), lancé à la main ou par l&rsquo;agent avant la PR. Ce sont eux, les « N vérifications » des articles précédents.</p>
+
+<h2 class="relative group">Qui fusionne quoi
+    <div id="qui-fusionne-quoi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#qui-fusionne-quoi" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p><strong>Les PR de dérive se fusionnent seules.</strong> Une PR d&rsquo;une branche <code>auto-backup/</code> est fusionnée automatiquement dès que le job de CI est vert. C&rsquo;est la maison qui dit à Git ce qui a changé, et ça tourne déjà depuis un moment. Si elle échoue en CI, elle reste ouverte et je regarde.</p>
+<p><strong>Celles des humains et des agents jamais.</strong> Je les lis, et je les fusionne. C&rsquo;est tout le contrat avec les agents de code : ils peuvent tout écrire, tout tester et tout proposer, mais le seul chemin vers la maison passe par une CI verte et mon clic.</p>
+
+<h2 class="relative group">Où tourne la CI, et ce qu&rsquo;elle coûte
+    <div id="où-tourne-la-ci-et-ce-quelle-coûte" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#o%c3%b9-tourne-la-ci-et-ce-quelle-co%c3%bbte" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le dépôt est privé, sur l&rsquo;offre gratuite. GitHub facture chaque job arrondi à la minute supérieure : des jobs parallèles séparés pour chaque vérification coûtaient environ 11 minutes facturées par push pour 4 minutes de travail. C&rsquo;est maintenant un seul job, et rien ne tourne sur le commit de merge (la PR a déjà testé le résultat fusionné).</p>
+<p>Le job peut aussi tourner sur un <strong>runner auto-hébergé</strong> sur un mini-PC à la maison, quand une variable du dépôt le dit. Il tourne dans Docker avec son propre démon Docker, derrière un pare-feu qui le tient à l&rsquo;écart du réseau de la maison. Un interrupteur optionnel bascule la variable automatiquement quand les minutes gratuites sont presque épuisées. Le jeton d&rsquo;écriture de l&rsquo;auto-merge ne quitte jamais les runners de GitHub.</p>
+
+<h2 class="relative group">La veille avant une mise à jour
+    <div id="la-veille-avant-une-mise-à-jour" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-veille-avant-une-mise-%c3%a0-jour" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Un second workflow tourne tous les jours : la même vérification et le même smoke boot, mais avec <strong>la dernière version stable</strong> de Home Assistant au lieu de celle de production. S&rsquo;il échoue, il ouvre une issue étiquetée <code>ha-upgrade-blocker</code> : « ne pas mettre à jour le serveur tant que ce n&rsquo;est pas fermé ». L&rsquo;issue se ferme toute seule quand la veille repasse, ou quand la production a rattrapé cette version et que les vérifications des PR la couvrent.</p>
+<p>Elle s&rsquo;est déclenchée une fois jusqu&rsquo;ici. Le 3 décembre, le smoke boot de la 2026.12.0 a échoué avec cette configuration. L&rsquo;issue me l&rsquo;a rappelé chaque jour, et s&rsquo;est fermée le 6 décembre quand la production est passée en 2026.12.0. Un troisième workflow, hebdomadaire, recherche des secrets dans tout l&rsquo;historique.</p>
+
+<h2 class="relative group">Les chiffres
+    <div id="les-chiffres" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-chiffres" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Depuis le 19 juillet 2026</th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Pull requests</td>
+					<td>236</td>
+			</tr>
+			<tr>
+					<td>Ouvertes par des sessions Claude Code</td>
+					<td>134</td>
+			</tr>
+			<tr>
+					<td>Sauvegardes de dérive venues de la maison</td>
+					<td>95</td>
+			</tr>
+			<tr>
+					<td>Dependabot (mises à jour des workflows)</td>
+					<td>4</td>
+			</tr>
+			<tr>
+					<td>Fusionnées</td>
+					<td>218</td>
+			</tr>
+			<tr>
+					<td>Issues « ne pas mettre à jour »</td>
+					<td>1</td>
+			</tr>
+	</tbody>
+</table>
+<p>La courbe dit le reste : 4 pull requests en juillet, 29 en septembre, 44 en octobre, <strong>131 en novembre</strong>. C&rsquo;est là qu&rsquo;a été construit l&rsquo;essentiel de ce que ce blog a décrit ces derniers temps. Ça n&rsquo;aurait pas été possible, ou en tout cas pas raisonnable, en modifiant des fichiers sur le serveur.</p>
+
+<h2 class="relative group">La recette pour votre assistant
+    <div id="la-recette-pour-votre-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-recette-pour-votre-assistant" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Vous n&rsquo;avez pas besoin de mon dépôt pour faire ça. Donnez cette recette à votre assistant (Claude, ChatGPT, celui que vous utilisez) ; c&rsquo;est la mise en place, dans l&rsquo;ordre où je la referais.</p>
+<aside class="ai-prompt not-prose" aria-label="Recette pour votre assistant IA">
+  <p class="ai-prompt__title">Recette pour votre assistant IA</p>
+  <p class="ai-prompt__intro">Mon code ne marcherait pas chez vous : pas les mêmes appareils, pas les mêmes capteurs. Donnez plutôt cette recette à votre assistant IA. Elle décrit l&#39;intention, les règles, les garde-fous et des cas de test tirés de mes données, et lui demande de partir de votre installation.</p>
+  <details>
+    <summary>Lire la recette</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECETTE : mettre ma configuration Home Assistant dans Git, avec une CI qui la démarre avant que quoi que ce soit n&#39;arrive à la maison
+Source : https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/
+
+Tu vas m&#39;aider à mettre ça en place pour MON Home Assistant. Avance étape par étape, et attends ma confirmation avant tout ce qui écrit sur mon serveur ou sur GitHub.
+
+AVANT DE FAIRE QUOI QUE CE SOIT
+1. Demande-moi : comment Home Assistant est installé (HA OS avec add-ons, conteneur, core), quelle version tourne en production, si j&#39;ai déjà un dépôt Git pour la configuration, et si j&#39;utilise GitHub (dépôt public ou privé, offre gratuite ou non).
+2. Liste ce qu&#39;il y a dans mon /config et trie-le : la configuration déclarative à suivre (configuration.yaml, automatisations, scripts, packages, templates, blueprints, tableaux de bord YAML, configuration ESPHome et Zigbee2MQTT), les secrets, l&#39;état d&#39;exécution et les fichiers générés à ignorer. Montre-moi le .gitignore que tu proposes avant de le créer.
+3. Liste chaque clé !secret et chaque !include d&#39;un fichier qui ne sera pas dans Git.
+4. Demande-moi si je veux que les changements faits dans l&#39;interface reviennent automatiquement dans Git, et si j&#39;ai une machine à la maison qui pourrait faire tourner des jobs de CI.
+Si tu ne vois pas ma configuration, demande-moi ces informations au lieu de les supposer.
+
+CE QUE JE VEUX
+A. Un dépôt privé avec seulement la configuration déclarative. Un secrets.fake.yaml avec un bouchon par clé !secret, et un bouchon pour chaque !include qui reste sur le serveur. Une vérification qui échoue si une référence n&#39;a pas de bouchon.
+B. Une synchronisation dans les deux sens entre /config et le dépôt (sur HA OS : une app GitOps comme HA GitOps, https://github.com/mmornati/ha-gitops, fork de https://github.com/askb/ha-gitops ; sinon un petit script avec git pull et un commit planifié de la dérive sur une branche séparée, ouverte en PR).
+C. Un seul job de CI par pull request, étapes les moins chères d&#39;abord, arrêt au premier échec : yamllint et formatage, un linter de workflows et un audit de sécurité des workflows, une recherche de secrets dans les commits de la PR, la vérification de configuration de Home Assistant, puis un smoke boot.
+D. Smoke boot : démarrer exactement la version Home Assistant de production dans Docker avec la configuration et les faux secrets, sans port publié ; attendre la ligne « Home Assistant initialized », puis 20 secondes ; interroger l&#39;interface depuis le conteneur ; échouer sur toute ligne ERROR ou CRITICAL qui ne correspond pas à une liste d&#39;exceptions faite d&#39;expressions régulières précises, chacune avec un commentaire qui dit pourquoi elle est attendue en CI. Signaler les exceptions qui n&#39;ont rien attrapé.
+E. La version de production lue dans un fichier suivi (Home Assistant écrit .HA_VERSION), jamais codée en dur.
+F. Les PR de dérive (la branche utilisée par la synchronisation) se fusionnent seules quand la CI est verte. Toutes les autres PR sont fusionnées par un humain.
+G. Un workflow quotidien qui lance les mêmes vérifications avec la dernière version stable de Home Assistant et ouvre une issue « ne pas mettre à jour » quand elles échouent, fermée automatiquement quand elles passent ou quand la production atteint cette version.
+H. Une recherche de secrets hebdomadaire dans tout l&#39;historique.
+I. Après une synchronisation qui apporte des commits, recharger ce que définissent les packages (templates, helpers, scripts, minuteries), pas seulement les automatisations.
+
+GARDE-FOUS (non négociables)
+- Rien de secrets.yaml, de .storage, des bases de données, des journaux ou des jetons ne va jamais dans Git. Lance une recherche de secrets sur le premier commit avant de le pousser.
+- Aucun agent de code n&#39;écrit sur le serveur. Les changements n&#39;arrivent à la maison que par une pull request fusionnée.
+- Ne jamais fusionner automatiquement autre chose que les PR de dérive.
+- Pas d&#39;exception fourre-tout (« ERROR »). Un message, une entrée, un commentaire.
+- Un runner auto-hébergé, si j&#39;en veux un, tourne dans Docker avec son propre démon Docker, sans accès à mon réseau domestique au-delà de ce dont les jobs ont besoin, et ne détient jamais de jeton d&#39;écriture.
+- Sur un dépôt privé gratuit, garde la CI en un seul job et ne la relance pas sur le commit de merge : chaque job est facturé arrondi à la minute.
+
+CAS DE TEST
+1. Une PR avec un template qui référence un helper qui n&#39;existe pas -&gt; la vérification de configuration peut passer, le smoke boot doit échouer sur la ligne du journal.
+2. Une PR qui ajoute « !secret new_key » sans bouchon -&gt; la CI échoue et dit quelle clé.
+3. Une PR qui ajoute une clé d&#39;API en clair -&gt; la recherche de secrets échoue.
+4. Une automatisation modifiée dans l&#39;interface -&gt; une PR de dérive apparaît, la CI tourne, et elle se fusionne seule quand elle est verte.
+5. Une PR de dérive qui casse le démarrage -&gt; elle reste ouverte et je suis prévenu.
+6. Une nouvelle version stable dont le smoke boot échoue avec ma configuration -&gt; une issue « ne pas mettre à jour » s&#39;ouvre, et se ferme seule plus tard.
+
+MÉTHODE
+Montre-moi d&#39;abord le plan et les fichiers que tu créerais, et pose tes questions. Ensuite fais-le dans cet ordre : .gitignore et premier commit (après une recherche de secrets), les faux secrets, la CI avec la vérification de configuration, le smoke boot avec une liste d&#39;exceptions vide (ajoute les entrées une par une avec moi), la synchronisation, l&#39;auto-merge de la dérive, la veille quotidienne. Fais une erreur volontaire dans une PR de test pour prouver que le smoke boot l&#39;attrape avant qu&#39;on compte dessus.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copié">Copier la recette</button>
+    <a href="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/prompt.txt">Fichier texte (à donner à un agent)</a>
+  </p>
+</aside>
+<p>Deux conseils. Commencez par le smoke boot avec une liste d&rsquo;exceptions vide, et ajoutez les entrées une par une avec un commentaire chacune : c&rsquo;est dans la liste d&rsquo;exceptions que les bugs se cachent si on est paresseux. Et ne laissez les PR de dérive se fusionner seules qu&rsquo;après que la CI a été rouge au moins une fois pour une vraie raison, pour savoir qu&rsquo;elle mord.</p>
+
+<h2 class="relative group">Comment c&rsquo;est fait
+    <div id="comment-cest-fait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-cest-fait" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;essentiel de la CI, des tests et du runner a été écrit dans des sessions Claude Code sur le dépôt lui-même, comme une partie des évolutions du fork, ce qui fait une jolie boucle : les agents ont construit le portail qu&rsquo;ils doivent maintenant franchir. Les chiffres ci-dessus viennent de l&rsquo;API GitHub et du README du dépôt ; l&rsquo;histoire du fork, de son changelog. Les captures ont été faites par cette session sur la box de démo décrite plus haut. Ma part : la règle qu&rsquo;aucun agent ne touche au serveur, la règle que seule la dérive se fusionne seule, et chaque merge qui n&rsquo;était pas de la dérive.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/cover.jpg"/></item><item><title>Vos agents livrent vite. Faites-les d'abord passer par un contrôle de release</title><link>https://blog.mornati.net/fr/vos-agents-livrent-vite-faites-les-passer-par-un-controle-de-release/</link><pubDate>Tue, 20 Oct 2026 16:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/vos-agents-livrent-vite-faites-les-passer-par-un-controle-de-release/</guid><description>Avant de taguer ai-finance-coach 1.0.0, une seule commande a trouvé mon prénom dans un test, un employeur dans un identifiant de test et l&amp;rsquo;un de mes propres montants dans les données de démo, dans un dépôt où la CI était verte. Ce qui fuit quand des agents travaillent avec de vraies données, pourquoi ni la CI ni les scanners de secrets ne le voient, et la recette générique que j&amp;rsquo;utilise maintenant - un contrôle de release scripté, un fichier de termes local qui n&amp;rsquo;entre jamais dans le dépôt, et quatre endroits qui obligent tout le monde, agents compris, à le passer.</description><content:encoded><![CDATA[<p>Les agents font maintenant une grande partie de mon travail. Ils ouvrent des pull requests pendant que je dors, ils écrivent les tests, mettent à jour la documentation, réparent la CI. La plupart du temps, le résultat est bon. Mais « la plupart du temps » n&rsquo;est pas le niveau attendu pour un dépôt public construit au-dessus de mes comptes bancaires.</p>
+<p>Ce week-end, avant de taguer <a href="https://github.com/mmornati/ai-finance-coach"  target="_blank" rel="noreferrer">ai-finance-coach</a> 1.0.0, j&rsquo;ai lancé une commande :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uv run coach dev release-check</span></span></code></pre></div></div>
+<p>Elle a répondu <strong>NOT READY</strong>, avec 142 résultats dans le scan des données personnelles. La plupart étaient du bruit (j&rsquo;y reviens plus bas), mais pas tous. Dans un dépôt où la CI était verte sur chaque pull request fusionnée, elle a trouvé :</p>
+<ul>
+<li><strong>mon prénom</strong> dans les tests SSO, dans un test de formulaire web et dans deux documents ;</li>
+<li><strong>le nom d&rsquo;un employeur</strong> dans un identifiant de test ;</li>
+<li><strong>l&rsquo;un de mes propres montants</strong> dans le test de fiscalité locative, et un autre dans les données synthétiques de démo.</li>
+</ul>
+<p>Personne ne les a mis là exprès. C&rsquo;est justement le problème. Cet article parle du contrôle qui les a trouvés et, plus généralement, de la façon d&rsquo;obliger les agents à passer le même contrôle à chaque fois qu&rsquo;ils livrent quelque chose.</p>
+
+<h2 class="relative group">1. D&rsquo;où viennent les fuites
+    <div id="1-doù-viennent-les-fuites" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-do%c3%b9-viennent-les-fuites" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>ai-finance-coach synchronise les comptes bancaires du foyer via PSD2 et garde tout dans une base locale chiffrée (<a href="https://blog.mornati.net/fr/nouvelle-semaine-un-autre-coach-ia-ai-finance-coach/" >je l&rsquo;ai présenté ici</a>). Pour savoir si un changement casse quelque chose, les tests synthétiques ne suffisent pas : les vrais libellés de mes banques sont plus désordonnés que tout ce que je peux inventer. Je valide donc souvent une pull request sur de vraies données, sur une copie jetable de la base (<code>coach backup</code>, puis <code>coach restore</code> dans un dossier temporaire).</p>
+<p>C&rsquo;est une bonne pratique pour le code. C&rsquo;est une mauvaise pratique pour le dépôt, parce que les vraies données sont maintenant dans le contexte de l&rsquo;agent. Et un agent qui écrit un test prend l&rsquo;exemple le plus concret qu&rsquo;il a vu. Dans un projet qui tourne sur vos données bancaires, l&rsquo;exemple le plus concret, c&rsquo;est le vôtre : le nom dans la réponse SSO, le commerçant qui a cassé le parseur, le montant exact de l&rsquo;échéance du prêt.</p>
+<p>Ça ne s&rsquo;arrête pas aux tests. Les endroits où j&rsquo;en ai trouvé, ou que j&rsquo;ai dû protéger :</p>
+<ul>
+<li><strong>les tests et les fixtures</strong> : une valeur « réaliste » copiée d&rsquo;une vraie exécution ;</li>
+<li><strong>la documentation et le changelog</strong> : un exemple un peu trop vrai ;</li>
+<li><strong>les données de démo</strong> : un générateur où un montant inventé tombait par hasard sur un vrai ;</li>
+<li><strong>les fichiers d&rsquo;outils</strong> : <code>.claude/settings.json</code> contient des chemins absolus avec votre dossier personnel ;</li>
+<li><strong>l&rsquo;espace de travail des agents eux-mêmes</strong> : Claude Code garde ses worktrees dans <code>.claude/worktrees/</code>, des copies complètes du dépôt avec leurs propres fichiers de configuration.</li>
+</ul>
+
+<h2 class="relative group">2. Pourquoi la CI ne le voit pas
+    <div id="2-pourquoi-la-ci-ne-le-voit-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-pourquoi-la-ci-ne-le-voit-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La CI était verte sur chacune de ces pull requests. Elle n&rsquo;avait aucune raison de ne pas l&rsquo;être :</p>
+<ul>
+<li><strong>La CI ne sait pas ce qui est personnel.</strong> Un scanner de secrets trouve une clé d&rsquo;API ou un bloc de clé privée. Il ne sait pas que « Quenby » est la ville où vous habitez, ni que 1 357,91 est votre mensualité de prêt.</li>
+<li><strong>On ne peut pas donner la liste à la CI.</strong> La liste de ce qui identifie votre foyer est elle-même le fichier le plus sensible que vous ayez. On ne peut pas la committer, et un hash n&rsquo;aide pas : le hash d&rsquo;un prénom se retrouve en quelques secondes avec un dictionnaire.</li>
+<li><strong>Les relecteurs ne le voient pas non plus.</strong> Un nom dans une fixture de test ressemble à n&rsquo;importe quel autre nom de test. Quand on relit des centaines de pull requests d&rsquo;agents, on lit la logique, pas les valeurs d&rsquo;exemple.</li>
+</ul>
+<p>Le contrôle doit donc tourner là où se trouve la liste : sur ma machine. Et il doit tourner à chaque fois, ce qui veut dire que je ne peux pas compter sur ma mémoire.</p>
+
+<h2 class="relative group">3. Une seule commande pour toutes les vérifications obligatoires
+    <div id="3-une-seule-commande-pour-toutes-les-vérifications-obligatoires" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-une-seule-commande-pour-toutes-les-v%c3%a9rifications-obligatoires" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La première décision a été d&rsquo;arrêter d&rsquo;avoir une checklist dans la tête. Tout ce qui doit être vrai avant une release est un script, avec un seul code de sortie : <code>coach dev release-check</code> (<a href="https://github.com/mmornati/ai-finance-coach/blob/main/src/coach/release.py"  target="_blank" rel="noreferrer"><code>src/coach/release.py</code></a>, documenté dans <a href="https://github.com/mmornati/ai-finance-coach/blob/main/docs/release.md"  target="_blank" rel="noreferrer"><code>docs/release.md</code></a>).</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">coach dev release-check (coach 0.2.0, ~/Projects/ai-finance-coach)
+</span></span><span class="line"><span class="cl">  [ok  ] LICENSE file              LICENSE
+</span></span><span class="line"><span class="cl">  [ok  ] Owner placeholders        no licence / contact / repository placeholder left
+</span></span><span class="line"><span class="cl">  [ok  ] Version                   0.2.0, changelog dated 2026-10-06
+</span></span><span class="line"><span class="cl">  [ok  ] Web app build             built (5 asset reference(s) present)
+</span></span><span class="line"><span class="cl">  [FAIL] Personal data scan        142 hit(s) in 885 files (publishable + sdist): .github/CODEOWNERS:2  [real-data:machine#1163]; CODE_OF_CONDUCT.md:17  [real-data:machine#1163]; ...
+</span></span><span class="line"><span class="cl">  [ok  ] Real-data terms           the local term file was used (1163 terms)
+</span></span><span class="line"><span class="cl">  [ok  ] Package metadata          ai-finance-coach 0.2.0, python &gt;=3.11
+</span></span><span class="line"><span class="cl">  [ok  ] Wheel contents            the built web app, the configuration example and the import profiles are packaged
+</span></span><span class="line"><span class="cl">  [ok  ] Shipped templates         memory skeleton present
+</span></span><span class="line"><span class="cl">  [ok  ] Project URLs              set
+</span></span><span class="line"><span class="cl">  [ok  ] Documentation             9 required documents present
+</span></span><span class="line"><span class="cl">  [ok  ] .gitignore                personal-data paths are ignored
+</span></span><span class="line"><span class="cl">  [ok  ] Docker files (static)     Dockerfile, docker-compose.yml and .dockerignore pass the policy (not built here)
+</span></span><span class="line"><span class="cl">  [ok  ] CI workflow               runs pytest, the web tests, ruff and release-check
+</span></span><span class="line"><span class="cl">  [FAIL] Python tests              exit 1: FAILED tests/test_hygiene.py::test_with_the_owners_local_term_file_the_repository_is_clean_too
+</span></span><span class="line"><span class="cl">  [ok  ] Lint (ruff)               passed
+</span></span><span class="line"><span class="cl">  [ok  ] Web tests (vitest)        passed
+</span></span><span class="line"><span class="cl">  [ok  ] Web type check            passed
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">NOT READY: 2 check(s) failed. See docs/release.md.</span></span></code></pre></div></div>
+<p>C&rsquo;est la vraie sortie de l&rsquo;exécution dont je parlais au début. Les corrections sont parties dans la pull request de la 1.0.0, et c&rsquo;est cette même commande qui doit afficher READY avant un tag.</p>
+<p>Trois règles la rendent utile plutôt que décorative :</p>
+<ol>
+<li><strong>Chaque vérification est <code>ok</code>, <code>fail</code> ou <code>skip</code>, et un skip n&rsquo;est jamais un succès.</strong> <code>--skip-tests</code> existe pour aller plus vite, mais l&rsquo;exécution dit alors qu&rsquo;elle ne vaut pas pour une release. Un fichier de termes absent est un <strong>échec</strong>, pas un passage silencieux : un scan sans la liste ne prouve rien sur votre foyer.</li>
+<li><strong>Elle vérifie aussi les choses ennuyeuses.</strong> Version dans <code>pyproject.toml</code> = version dans le code = première section datée du changelog. Plus aucun marqueur <code>TODO(license)</code>. L&rsquo;application web construite, et pas plus ancienne que ses sources. Les vérifications ennuyeuses sont celles qu&rsquo;un agent saute quand il a « presque fini ».</li>
+<li><strong>Elle n&rsquo;envoie rien nulle part.</strong> Elle ne lance que des outils locaux, donc on peut la lancer sans hésiter sur la machine qui contient les données.</li>
+</ol>
+
+<h2 class="relative group">4. Le scan des données personnelles, en deux couches
+    <div id="4-le-scan-des-données-personnelles-en-deux-couches" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-le-scan-des-donn%c3%a9es-personnelles-en-deux-couches" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La vérification intéressante, c&rsquo;est le scan des données personnelles (<a href="https://github.com/mmornati/ai-finance-coach/blob/main/src/coach/hygiene.py"  target="_blank" rel="noreferrer"><code>src/coach/hygiene.py</code></a>). Il a deux couches.</p>
+<p><strong>Des règles structurelles, dans le dépôt.</strong> Elles ne contiennent rien sur personne, donc elles peuvent être publiques et tourner partout, CI comprise : un bloc de clé privée, une clé d&rsquo;API, un chemin de dossier personnel (<code>/Users/&lt;name&gt;/</code>) qui n&rsquo;est pas un exemple évident, un IBAN <strong>avec une clé de contrôle valide</strong> (les exemples et les tests utilisent des IBAN invalides), une adresse e-mail hors des domaines d&rsquo;exemple réservés.</p>
+<p><strong>Les termes réels, hors du dépôt.</strong> Tout ce qui identifie mon foyer vit dans un fichier local, <code>~/.ai-finance-coach/hygiene-terms.txt</code>, construit à partir de ma propre base et de ma mémoire :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">$ uv run coach dev hygiene --build-terms
+</span></span><span class="line"><span class="cl">wrote 1163 term(s) to ~/.ai-finance-coach/hygiene-terms.txt (mode 0600; never commit or share it). Terms per category:
+</span></span><span class="line"><span class="cl">  name         20
+</span></span><span class="line"><span class="cl">  employer     3
+</span></span><span class="line"><span class="cl">  place        19
+</span></span><span class="line"><span class="cl">  school       1
+</span></span><span class="line"><span class="cl">  account      14
+</span></span><span class="line"><span class="cl">  id           22
+</span></span><span class="line"><span class="cl">  counterparty 19
+</span></span><span class="line"><span class="cl">  merchant     955
+</span></span><span class="line"><span class="cl">  amount       108
+</span></span><span class="line"><span class="cl">  machine      2</span></span></code></pre></div></div>
+<p>Des noms, des employeurs, des villes, des écoles, des libellés de comptes, des morceaux d&rsquo;IBAN, les personnes à qui j&rsquo;envoie de l&rsquo;argent, les commerçants qui se distinguent, les montants récurrents exacts, les chiffres des prêts, et le nom d&rsquo;utilisateur et le nom d&rsquo;hôte de la machine. Les détails qui rendent un tel fichier acceptable :</p>
+<ul>
+<li>il est écrit <strong>en 0600 dès le premier octet</strong> et ignoré par git ;</li>
+<li>le scan <strong>refuse un fichier de termes situé dans le dépôt</strong>, il ne peut donc pas être committé par erreur ;</li>
+<li>la commande <strong>affiche des compteurs, jamais un terme</strong> ;</li>
+<li>un résultat <strong>n&rsquo;affiche jamais le texte trouvé</strong>, seulement <code>fichier:ligne</code> avec la catégorie et le numéro du terme, comme <code>CODE_OF_CONDUCT.md:17 [real-data:machine#1163]</code> plus haut. Le rapport lui-même peut être collé dans une issue ou lu par un agent ;</li>
+<li>la recherche ignore la casse, les accents, la ponctuation et les espaces, et trouve un montant écrit <code>1234.56</code>, <code>1 234,56</code> ou <code>1234,56</code>.</li>
+</ul>
+<p>Les commerçants génériques (une chaîne de supermarchés, un libellé de banque) sont exclus exprès : ils sont publics, et les signaler ne ferait que du bruit.</p>
+
+<h2 class="relative group">5. Scanner ce qui est vraiment publié
+    <div id="5-scanner-ce-qui-est-vraiment-publié" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-scanner-ce-qui-est-vraiment-publi%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La première exécution complète sur ma machine a échoué pour une raison inattendue : le scan est entré dans <code>.claude/worktrees/</code>, où Claude Code garde une copie du dépôt par session. Chaque copie avait son propre <code>docs/release.md</code> avec les marqueurs à remplacer et son propre <code>.claude/settings.json</code> avec mon dossier personnel. 4 211 fichiers scannés, trois vérifications en rouge, tout ça à cause de l&rsquo;espace de travail des agents.</p>
+<p>Ces fichiers ne sont pas publiés : ils sont ignorés par git, ou ils appartiennent à un autre checkout. La correction a été de définir précisément ce qui est « publiable » :</p>
+<ul>
+<li><strong>ce que git publierait</strong> : le scan applique lui-même <code>.gitignore</code> (la dernière règle gagne, négations, parents exclus), donc la règle est la même que le dossier soit un dépôt ou non ;</li>
+<li><strong>jamais un autre checkout</strong> : un dossier sous la racine qui contient son propre <code>.git</code> est un worktree, un clone imbriqué ou un sous-module, et il est ignoré ;</li>
+<li><strong>plus ce que vous livrez vraiment</strong> : la liste des fichiers du sdist, et le contenu du wheel et du sdist dans <code>dist/</code> quand ils existent. Un fichier peut être ignoré par git et finir quand même dans un paquet.</li>
+</ul>
+<p>Après ça, 885 fichiers. C&rsquo;est la vraie surface, et le contrôle la regarde en entier.</p>
+
+<h2 class="relative group">6. Obliger tout le monde à passer le contrôle, agents compris
+    <div id="6-obliger-tout-le-monde-à-passer-le-contrôle-agents-compris" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-obliger-tout-le-monde-%c3%a0-passer-le-contr%c3%b4le-agents-compris" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Un contrôle qui dépend de la mémoire de quelqu&rsquo;un, c&rsquo;est une suggestion. ai-finance-coach le met à quatre endroits, du moins cher au plus strict.</p>
+<p><strong>1. Les instructions de l&rsquo;agent.</strong> <code>CLAUDE.md</code> dit quelles variantes un agent peut lancer seul sans risque (<code>coach dev hygiene --ci</code>, <code>coach dev release-check --skip-tests --skip-web --ci</code>), et ce qu&rsquo;il ne doit jamais faire : construire les termes à partir de la vraie base, ou lire, afficher, déplacer ou chercher dans le fichier de termes. Le modèle de permissions le confirme avec des règles de refus (<code>Read(**/hygiene-terms*)</code>, <code>Bash(*hygiene-terms*)</code>), et un test échoue si l&rsquo;une d&rsquo;elles disparaît.</p>
+<p><strong>2. La suite de tests.</strong> Le scan est un test pytest (<code>tests/test_hygiene.py</code>). Les agents lancent la suite de tests avant d&rsquo;ouvrir une pull request (la checklist de contribution le demande), donc ils lancent le scan sans qu&rsquo;on le leur demande. Les règles structurelles tournent partout ; sur ma machine, où le fichier de termes existe, la règle des données réelles tourne aussi. Les tests eux-mêmes n&rsquo;utilisent que des valeurs inventées (le foyer de test, c&rsquo;est la famille Zorbax, qui habite à Quenby-sur-Loze), et les chaînes à détecter sont construites à l&rsquo;exécution, pour que le fichier de test ne contienne jamais ce qu&rsquo;il cherche.</p>
+<p><strong>3. La CI.</strong> Un job <code>release-check</code> lance <code>release-check --ci</code> après les jobs de tests. <code>--ci</code> saute la règle des données réelles, parce que la CI n&rsquo;a pas la liste, et le dit dans la sortie au lieu de faire semblant.</p>
+<p><strong>4. Le workflow de release.</strong> Les tags ne sont pas poussés à la main. Le workflow <strong>Tag a release</strong> prend une seule entrée, une case à cocher : <em>« I ran <code>uv run coach dev release-check</code> (no &ndash;ci, no skips) on this commit and it printed READY »</em>. Il vérifie ensuite que les trois versions concordent, que le tag n&rsquo;existe pas, et que chaque job de CI est vert sur ce commit précis. Ce n&rsquo;est qu&rsquo;à ce moment qu&rsquo;il pousse le tag et construit la release, qui relance le contrôle sur les archives construites.</p>
+<p>La case à cocher est une déclaration humaine, pas une preuve, et ça me va. C&rsquo;est la seule étape qui a besoin de la liste privée, donc c&rsquo;est la seule étape qui reste chez moi.</p>
+<p>Si vous voulez une version plus stricte du point 1, les hooks de Claude Code peuvent transformer l&rsquo;instruction en blocage. Ce n&rsquo;est pas dans ai-finance-coach aujourd&rsquo;hui, mais la recette générique est courte. Un hook <code>PreToolUse</code> sur <code>Bash</code> qui refuse un push, un tag ou une release tant que le contrôle n&rsquo;est pas vert :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="cp">#!/usr/bin/env bash
+</span></span></span><span class="line"><span class="cl"><span class="c1"># .claude/hooks/release-gate.sh: no push, tag or release while the gate is red</span>
+</span></span><span class="line"><span class="cl"><span class="nv">cmd</span><span class="o">=</span><span class="k">$(</span>jq -r <span class="s1">&#39;.tool_input.command // &#34;&#34;&#39;</span><span class="k">)</span>
+</span></span><span class="line"><span class="cl"><span class="k">case</span> <span class="s2">&#34;</span><span class="nv">$cmd</span><span class="s2">&#34;</span> in
+</span></span><span class="line"><span class="cl">  *<span class="s2">&#34;git push&#34;</span>*<span class="p">|</span>*<span class="s2">&#34;git tag&#34;</span>*<span class="p">|</span>*<span class="s2">&#34;gh release&#34;</span>*<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> ! uv run coach dev release-check --skip-tests --skip-web &gt; <span class="s2">&#34;</span><span class="si">${</span><span class="nv">TMPDIR</span><span class="k">:-</span><span class="p">/tmp</span><span class="si">}</span><span class="s2">/release-check.log&#34;</span> 2&gt;<span class="p">&amp;</span>1<span class="p">;</span> <span class="k">then</span>
+</span></span><span class="line"><span class="cl">      <span class="nb">echo</span> <span class="s2">&#34;release-check is NOT READY: read </span><span class="nv">$TMPDIR</span><span class="s2">/release-check.log and fix it before delivering.&#34;</span> &gt;<span class="p">&amp;</span><span class="m">2</span>
+</span></span><span class="line"><span class="cl">      <span class="nb">exit</span> <span class="m">2</span>   <span class="c1"># exit 2 blocks the tool call and sends the message back to the agent</span>
+</span></span><span class="line"><span class="cl">    <span class="k">fi</span> <span class="p">;;</span>
+</span></span><span class="line"><span class="cl"><span class="k">esac</span>
+</span></span><span class="line"><span class="cl"><span class="nb">exit</span> <span class="m">0</span></span></span></code></pre></div></div>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;hooks&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;PreToolUse&#34;</span><span class="p">:</span> <span class="p">[</span>
+</span></span><span class="line"><span class="cl">      <span class="p">{</span> <span class="nt">&#34;matcher&#34;</span><span class="p">:</span> <span class="s2">&#34;Bash&#34;</span><span class="p">,</span> <span class="nt">&#34;hooks&#34;</span><span class="p">:</span> <span class="p">[</span> <span class="p">{</span> <span class="nt">&#34;type&#34;</span><span class="p">:</span> <span class="s2">&#34;command&#34;</span><span class="p">,</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;\&#34;$CLAUDE_PROJECT_DIR\&#34;/.claude/hooks/release-gate.sh&#34;</span> <span class="p">}</span> <span class="p">]</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">]</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>L&rsquo;agent ne peut alors plus livrer sans passer le contrôle, et le message lui explique pourquoi. Un hook git <code>pre-push</code> fait la même chose pour les humains.</p>
+
+<h2 class="relative group">7. Le contrôle est du code aussi, et il se trompe
+    <div id="7-le-contrôle-est-du-code-aussi-et-il-se-trompe" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-le-contr%c3%b4le-est-du-code-aussi-et-il-se-trompe" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Revenons aux 142 résultats. La plupart venaient d&rsquo;un seul terme : mon nom d&rsquo;utilisateur, qui est aussi mon identifiant GitHub. Il correspondait à chaque URL du dépôt, à <code>CODEOWNERS</code>, à la <code>LICENSE</code> et au README. La correction : <code>--build-terms</code> exclut maintenant un nom de machine qui correspond au propriétaire du dépôt dans les URL du projet. Ce nom est public par ma propre décision.</p>
+<p>Ensuite, une couleur CSS (<code>#0d1422</code>) et un identifiant (<code>housing-5050</code>) correspondaient à deux de mes vrais montants. La correction : un nombre collé à un mot fait partie d&rsquo;un identifiant, ce n&rsquo;est pas un montant.</p>
+<p>Et cette correction était trop large. Une revue de sécurité automatique sur le commit a signalé que <code>17.43EUR</code> ou <code>EUR17.43</code>, un montant avec la devise collée, était maintenant ignoré aussi. Un faux négatif dans un scanner de fuites, c&rsquo;est le pire genre de bug : rien n&rsquo;échoue, et les données partent. Une devise à côté d&rsquo;un nombre compte de nouveau comme un montant, avec des tests pour les deux formes.</p>
+<p>Trois leçons de cette soirée :</p>
+<ul>
+<li><strong>Testez le contrôle comme n&rsquo;importe quel autre code</strong>, avec des données inventées qui couvrent chaque règle, chaque faux positif corrigé et chaque faux négatif que vous pourriez introduire.</li>
+<li><strong>Un contrôle bruyant finit ignoré.</strong> 142 résultats dont la plupart viennent d&rsquo;un seul faux positif, c&rsquo;est comme ça qu&rsquo;on apprend à sauter une vérification. Corrigez le bruit vite.</li>
+<li><strong>Faites relire le relecteur.</strong> Le faux négatif a été trouvé par une deuxième passe automatique, pas par moi.</li>
+</ul>
+
+<h2 class="relative group">8. Ce que le scan ne peut pas savoir
+    <div id="8-ce-que-le-scan-ne-peut-pas-savoir" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-ce-que-le-scan-ne-peut-pas-savoir" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La liste de termes connaît des noms, des lieux et des montants. Elle ne connaît pas une situation qui n&rsquo;est dans aucun terme : combien d&rsquo;enfants vous avez, un problème de santé mentionné en passant dans le backlog, le travail que vous n&rsquo;avez jamais déclaré dans l&rsquo;application. L&rsquo;étape 6 de la procédure de release reste donc humaine : relire encore une fois le diff du README et du backlog, en cherchant tout ce qui est personnel et qu&rsquo;aucune liste ne peut attraper.</p>
+<p>Le contrôle enlève la partie mécanique, pour que la partie humaine reçoive l&rsquo;attention dont elle a besoin.</p>
+
+<h2 class="relative group">9. La recette, sans la finance
+    <div id="9-la-recette-sans-la-finance" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-la-recette-sans-la-finance" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Rien de tout ça n&rsquo;est propre aux données bancaires. Si vos agents travaillent avec de vraies données, des données clients, les noms internes de votre entreprise, vos propres données de santé ou d&rsquo;entraînement, la même recette s&rsquo;applique :</p>
+<ol>
+<li><strong>Scriptez chaque vérification obligatoire dans une seule commande</strong>, avec un seul code de sortie. <code>ok</code>, <code>fail</code>, <code>skip</code> ; un skip n&rsquo;est pas un succès.</li>
+<li><strong>Coupez le scan en deux</strong> : les règles génériques dans le dépôt, la liste des termes privés dans un fichier local que le dépôt refuse de contenir.</li>
+<li><strong>N&rsquo;affichez jamais ce que vous avez trouvé</strong>, seulement où et quelle catégorie. Le rapport peut alors circuler sans risque, vers un agent, une issue, un log de CI.</li>
+<li><strong>Scannez ce qui est livré</strong> : ce que git publie plus vos paquets, et jamais les worktrees des agents.</li>
+<li><strong>Mettez le contrôle partout</strong> : dans les instructions et les permissions de l&rsquo;agent, dans la suite de tests, dans la CI, et comme étape obligatoire du workflow de release. Un hook si vous voulez un vrai blocage.</li>
+<li><strong>Gardez une étape humaine</strong> pour la partie qui a besoin de la liste privée, ou du jugement.</li>
+<li><strong>Testez le contrôle</strong>, et corrigez son bruit avant que les gens apprennent à l&rsquo;ignorer.</li>
+</ol>
+<p>Les agents ont rendu la production de code bon marché. Ils n&rsquo;ont pas rendu bon marché le fait de dépublier des données : une fois dans un historique git public, elles sont dans chaque clone et chaque miroir. Quelques centaines de lignes de vérifications, lancées à chaque fois, coûtent beaucoup moins cher.</p>
+<p>Le code est dans le <a href="https://github.com/mmornati/ai-finance-coach"  target="_blank" rel="noreferrer">dépôt ai-finance-coach</a> (MIT) : <code>src/coach/release.py</code>, <code>src/coach/hygiene.py</code> et <code>docs/release.md</code> sont un bon point de départ si vous voulez reprendre l&rsquo;idée.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/vos-agents-livrent-vite-faites-les-passer-par-un-controle-de-release/cover.jpg"/></item></channel></rss>

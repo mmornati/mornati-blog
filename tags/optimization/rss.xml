@@ -1,0 +1,610 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Optimization on Mornati Blog</title><link>https://blog.mornati.net/tags/optimization/</link><description>Recent content in Optimization on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 05 Nov 2017 23:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/optimization/rss.xml" rel="self" type="application/rss+xml"/><item><title>Docker images and files chown</title><link>https://blog.mornati.net/docker-images-and-files-chown/</link><pubDate>Sun, 05 Nov 2017 23:00:00 +0000</pubDate><guid>https://blog.mornati.net/docker-images-and-files-chown/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I never thought much about the Docker containers and the impact the <strong>chown</strong> (change the ownership of a file) command can have on the final image. I think chown should be forbidden (as much as possible) because it will produce bigger images than necessary.</p>
+<p>But let&rsquo;s review together how Docker works to understand what I just said.</p>
+
+<h2 class="relative group">Docker Image Layers
+    <div id="docker-image-layers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#docker-image-layers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>As you surely know, any Docker image consists of overlapping layers</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/docker-images-and-files-chown/00-0_7afKkmuMtuOGywTq.jpg"
+    ></figure>
+<p>In the Docker official documentation, you can find</p>
+<blockquote><p><em>A Docker image is built up from a series of layers. Each layer represents an instruction in the image&rsquo;s Dockerfile. Each layer except the very last one is read-only. \[…\] Each layer is only a set of differences from the layer before it.</em></p>
+</blockquote><p>For any instruction contained in your Dockerfile (and in all the FROM images) you get an additional layer. You can check by running the <strong>history</strong> command on it:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker <span class="nb">history</span> mmornati/docker-ghostblog:1.16.0 /bin/sh -c <span class="c1">#(nop) CMD [&#34;/bin/sh&#34; &#34;/ghost/... 0B /bin/sh -c #(nop) VOLUME [/ghost-override] 0B /bin/sh -c #(nop) HEALTHCHECK &amp;{[&#34;CMD-SHE... 0B /bin/sh -c #(nop) EXPOSE 2368 0B /bin/sh -c #(nop) ENV NODE_ENV=production 0B /bin/sh -c #(nop) WORKDIR /ghost 0B /bin/sh -c #(nop) ENV HOME=/ghost 0B /bin/sh -c #(nop) USER ghost 0B /bin/sh -c chown -R ghost:ghost /ghost &amp;&amp; ... 108MB /bin/sh -c #(nop) COPY dir:ec27a30893731c0... 108MB /bin/sh -c addgroup -S -g 1276 ghost &amp;&amp; ... 5.13kB /bin/sh -c #(nop) LABEL maintainer=Marco ... 0B /bin/sh -c #(nop) CMD [&#34;node&#34;] 0B /bin/sh -c apk add --no-cache --virtual .b... 3.91MB /bin/sh -c #(nop) ENV YARN_VERSION=0.27.5 0B /bin/sh -c addgroup -g 1000 node &amp;&amp; ad... 45.6MB /bin/sh -c #(nop) ENV NODE_VERSION=6.11.3 0B /bin/sh -c #(nop) ENV NPM_CONFIG_LOGLEVEL... 0B /bin/sh -c #(nop) CMD [&#34;/bin/sh&#34;] 0B /bin/sh -c #(nop) ADD file:89e72bfc19e8162... 4.81MB</span></span></span></code></pre></div></div>
+<p>In the output, you can see the list of commands and the disk space consumed by each one. The result should be read bottom-up: the lower layer is the first one.</p>
+
+<h2 class="relative group">Copy-on-Write
+    <div id="copy-on-write" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#copy-on-write" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To manage the files in the multiple layers, Docker is using the copy on write strategy.</p>
+<blockquote><p><em>Copy-on-write is a strategy of sharing and copying files for maximum efficiency. If a file or directory exists in a lower layer within the image, and another layer (including the writable layer) needs read access to it, it just uses the existing file. The first time another layer needs to modify the file (when building the image or running the container), the file is copied into that layer and modified. This minimizes I/O and the size of each of the subsequent layers. These advantages are explained in more depth below.</em></p>
+</blockquote><p>So, simply put, when you need to change a file contained in another layer, Docker copies the file in the layer where you are modifying it, so in your final image, the file appears twice and takes up twice the disk space (one per layer).</p>
+<p><strong>What about if you need to delete a file present in another layer?</strong> Following what we just see, the file is &ldquo;hidden&rdquo; in the final layer because you delete it, but the disk space is taken because the file is still present in the previous layer! So it is &ldquo;useless&rdquo; to remove a file.</p>
+<p>This is the reason why, for example, the <strong>clean all</strong> in the following command is useless if your target is to prevent waste of disk space:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">RUN yum -y install php RUN yum clean all</span></span></code></pre></div></div>
+<p>This other one instead will produce a single layer with the PHP package installed and with the yum cache correctly cleaned.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">RUN yum -y install php <span class="o">&amp;&amp;</span> yum clean all</span></span></code></pre></div></div>
+
+<h2 class="relative group">The Chown Problem
+    <div id="the-chown-problem" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-chown-problem" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>What about the chown? It is following the same rules: applying change ownership to a file, for Docker means copy that file in the new layer and change the ownership. Every time you use it, you&rsquo;re taking up more disk space than you need. In the history I pasted before there is the example about the image I was using for this blog:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">/bin/sh -c chown -R ghost:ghost /ghost <span class="o">&amp;&amp;</span> ... 108MB /bin/sh -c <span class="c1">#(nop) COPY dir:ec27a30893731c0... 108MB</span></span></span></code></pre></div></div>
+<p>The first line (reading bottom-top) COPY a folder into the container (1 layer) the second one is changing the ownership of the file (1 layer). Result: 108Mb the copy <strong>+</strong> 108Mb to chown. <strong>I was wasting 108Mb of space because of the chown!!</strong></p>
+
+<h2 class="relative group">The Fix
+    <div id="the-fix" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-fix" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To prevent waste of disk space we have always to think <strong>how we can reduce the number of layers</strong>. Specifically for the chown problem, in the recent versions of Docker, you can add the ownership of the files as a parameter of the COPY command ( <strong>— chown=-user-</strong>):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">COPY --from<span class="o">=</span>plugin-builder --chown<span class="o">=</span>node /builder/cloudinary-store</span></span></code></pre></div></div>
+<p>which is producing the copy and the ownership in the same command and so in a single layer.</p>
+<p>The result refactoring this blog image (~270Mb-108Mb):</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/docker-images-and-files-chown/02-0_pPmGpr6TAHkvELrU.png"
+    ></figure>
+<p>In the end, when you are building images for the production it is important to think of the disk space and to keep in mind that your goal is to reduce the number of layers.</p>
+<p><em>Originally published at</em> <a href="https://blog.mornati.net/docker-images-and-chown/"  target="_blank" rel="noreferrer"><em>https://blog.mornati.net</em></a> <em>on November 6, 2017.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/docker-images-and-files-chown/cover.jpg"/></item><item><title>Docker Ghost Blog Slim down</title><link>https://blog.mornati.net/docker-ghost-blog-slim-down/</link><pubDate>Thu, 14 Sep 2017 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/docker-ghost-blog-slim-down/</guid><description/><content:encoded><![CDATA[<p>A big image isn&rsquo;t ideal if it contains build and development tools.</p>
+<p>I spent the last two days working on the <a href="https://github.com/mmornati/docker-ghostblog"  target="_blank" rel="noreferrer">Docker used for this blog</a> following this base concept:</p>
+<blockquote><p>The image used during the development is maybe not the best one for the production environment.</p>
+</blockquote><p>In the end one thing was clear: I didn&rsquo;t need a <strong>1GB</strong> image just to run the Ghost Blog.
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="oaid9fkubxvnis2qagw5"
+    src="https://blog.mornati.net/images/docker-ghost-blog-slim-down/00-oaid9fkubxvnis2qagw5.png"
+    ></figure>
+
+Into the image there were a lot of useless stuff and lot of intermediate layers.
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="uzw5w5kftxcuywn2vdgg"
+    src="https://blog.mornati.net/images/docker-ghost-blog-slim-down/01-uzw5w5kftxcuywn2vdgg.png"
+    ></figure>
+</p>
+
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h2 class="relative group">Step 1: Change Base Image
+    <div id="step-1-change-base-image" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-1-change-base-image" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Before I was using the <a href="https://github.com/nodejs/docker-node/blob/17c50cb300581280805a4183524fbf57840f3a7e/6.11/Dockerfile"  target="_blank" rel="noreferrer">Node 6</a> which is great for development of a NodeJS application but it contains a lot of stuff which is not necessary in production.
+Now I decided to use the <a href="https://github.com/nodejs/docker-node/blob/17c50cb300581280805a4183524fbf57840f3a7e/6.11/alpine/Dockerfile"  target="_blank" rel="noreferrer">alpine</a> version of Node.
+What is the difference?
+<strong>265Mb</strong> vs <strong>19Mb</strong> !!
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="qe9i7koa9fagrdnwzgtb"
+    src="https://blog.mornati.net/images/docker-ghost-blog-slim-down/02-qe9i7koa9fagrdnwzgtb.png"
+    ></figure>
+</p>
+
+<h2 class="relative group">Step 2: Multi-Stage Build
+    <div id="step-2-multi-stage-build" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-2-multi-stage-build" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Since the 17.05 version, Docker introduces the multi-stage builds: in the same Dockerfile you can use multiple <strong>FROM</strong> statements. Each can use a specific image and starts a new stage of build.
+You can then copy artifacts from 1 stage to another.</p>
+<p>Ex:
+<strong>Stage 1</strong>: build front application from sources
+<strong>Stage 2</strong>: build java back application from source
+<strong>Stage 3</strong>: create the final image getting binaries from Stage 1 and Stage 2</p>
+<p>In this way you can add to the Stage 1 the packages required to build and check the front application, in the Stage 2 the java utils/library/packages to build the application&hellip; but in the final image (the one you want to deploy in production) you don&rsquo;t need all this build tools.</p>
+<p>You can check the result of this big refactor looking to this <a href="https://github.com/mmornati/docker-ghostblog/blob/master/Dockerfile"  target="_blank" rel="noreferrer">Dockerfile</a>.
+The installation of Ghost, using the GhostCLI, doesn&rsquo;t work correctly in the node alpine image. For this build stage I used the standard node image, <strong>but it is not the one used in the final container</strong>.</p>
+
+<h2 class="relative group">Step 3: Separate Migration
+    <div id="step-3-separate-migration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-3-separate-migration" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I also decided to separate the Ghost database migration script and the Ghost Blog.
+So far I used the migration script only 2 times, but it is taking lot of space in the blog image.</p>
+<p>Right now there is a new <a href="https://github.com/mmornati/docker-ghostdbmigrate"  target="_blank" rel="noreferrer">Docker</a> we can use when a database migration is required.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker run -it --rm --name blogmigrate -e <span class="nv">NODE_ENV</span><span class="o">=</span>production -e <span class="nv">DB_CURRENT_VERSION</span><span class="o">=</span>1.0.2 -v /Users/mmornati/ghost-blog-test:/ghost-override mmornati/docker-ghostdbmigrate:v1.8.6</span></span></code></pre></div></div>
+<p>You need to use the same version of the Ghost blog you want to run!</p>
+
+<h2 class="relative group">Result
+    <div id="result" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#result" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="qbqcwuq7fw7uqhz3xulf"
+    src="https://blog.mornati.net/images/docker-ghost-blog-slim-down/03-qbqcwuq7fw7uqhz3xulf.png"
+    ></figure>
+
+Impressive, isn&rsquo;t it? :)</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/docker-ghost-blog-slim-down/cover.jpg"/></item><item><title>DareBoost: Analyse your web pages performances and improve them</title><link>https://blog.mornati.net/dareboost-analyse-your-web-pages-performances-and-improve-them/</link><pubDate>Thu, 27 Jul 2017 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/dareboost-analyse-your-web-pages-performances-and-improve-them/</guid><description/><content:encoded><![CDATA[<p>With just a few steps you can really improve the performances of your web page.</p>
+
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I recently migrated to the latest version of <a href="https://ghost.org"  target="_blank" rel="noreferrer">Ghost Blog</a> platform (v1.0.2 at the moment I&rsquo;m writing this article) and, during the migration, due to a huge amount of work to completely rewrite my blog theme, I decided to start by modifying <a href="https://github.com/TryGhost/Casper"  target="_blank" rel="noreferrer">Casper</a>: the Ghost default theme adding back some basic functionalities I need (such as Google Analytics, Disqus and the CookieBar plugin). You can check the version I made here: <a href="https://github.com/mmornati/Casper"  target="_blank" rel="noreferrer">https://github.com/mmornati/Casper</a></p>
+<p>Performing this migration I also decided to check my web page&rsquo;s performance using <a href="https://www.dareboost.com"  target="_blank" rel="noreferrer">DareBoost</a>.</p>
+
+<h2 class="relative group">Initial Results
+    <div id="initial-results" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#initial-results" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>On the first test I did locally (using <a href="https://ngrok.com/"  target="_blank" rel="noreferrer">ngrok</a>) the result was not so cool:
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="kepxbbm6sxghooj059at"
+    src="https://blog.mornati.net/images/dareboost-analyse-your-web-pages-performances-and-improve-them/00-kepxbbm6sxghooj059at.png"
+    ></figure>
+</p>
+<ul>
+<li>The page size was quite large (more than <strong>2 Mb</strong>)</li>
+<li>Some resources were missing</li>
+<li>A couple of images were loaded using the <strong>http</strong> instead of <strong>https</strong></li>
+<li>Some security problems requiring HTTP Headers injections</li>
+</ul>
+<p>In this first test, considering it was done locally on my laptop, I didn&rsquo;t take care a lot to the page <strong>fully load</strong> time because it could be related to my connection.</p>
+
+<h2 class="relative group">Improvements
+    <div id="improvements" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#improvements" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I then just followed the list of improvements proposed by DareBoost in the generated report and with few iterations I got a pretty good final result.
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="jrar8cqudtk8n0z6apvt"
+    src="https://blog.mornati.net/images/dareboost-analyse-your-web-pages-performances-and-improve-them/01-jrar8cqudtk8n0z6apvt.png"
+    ></figure>
+</p>
+<p>The home page size decrease to <strong>947Kb</strong>.
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="l5dt9suulfpyf8wkimhe"
+    src="https://blog.mornati.net/images/dareboost-analyse-your-web-pages-performances-and-improve-them/02-l5dt9suulfpyf8wkimhe.png"
+    ></figure>
+</p>
+
+<h2 class="relative group">Final Results
+    <div id="final-results" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#final-results" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Most of the work was done on Cloudinary, which is the service I&rsquo;m using to store my blog images.
+I will talk about the improvements to the plugin in another article, but, thanks to <a href="https://github.com/aphe"  target="_blank" rel="noreferrer">@aphe</a> which made a pullrequest to use the Cloudinary Image Manipulation API, now when we are uploading images the version used on the webpage is a compressed version of the original (based on the configuration you put on the plugin). Stay tuned if you are interested on this part&hellip; but if you can&rsquo;t wait, the information are on <a href="https://github.com/mmornati/ghost-cloudinary-store/tree/update_ghost_1.0.0"  target="_blank" rel="noreferrer">this</a> github repository</p>
+]]></content:encoded></item><item><title>Speed up your Wordpress site with a cache system</title><link>https://blog.mornati.net/speed-up-your-wordpress-site-with-a-cache-system/</link><pubDate>Tue, 12 Nov 2013 23:00:00 +0000</pubDate><guid>https://blog.mornati.net/speed-up-your-wordpress-site-with-a-cache-system/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I was reading articles about caching systems for Wordpress, and I found many conflicting opinions: or completely pro cache or absolutely against cache framework.</p>
+<p>I then decided to make a simple test to verify if it was really useful to have caching on this blog (I&rsquo;ve had <a href="http://wordpress.org/plugins/w3-total-cache/"  target="_blank" rel="noreferrer">W3 Total Cache</a> installed since the beginning) and here are the results&hellip;
+NB. On my nginx web server I&rsquo;ve gzip activated on both tests with a browser cache for all static files.</p>
+
+<h2 class="relative group">Test Results
+    <div id="test-results" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#test-results" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><strong>Without cache</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">MacBook-Pro-di-Marco:~ mmornati$ ab -n <span class="m">100</span> -c5 http://blog.mornati.net/
+</span></span><span class="line"><span class="cl">This is ApacheBench, Version 2.3 &lt;<span class="nv">$Revision</span>: <span class="m">655654</span> $&gt;
+</span></span><span class="line"><span class="cl">Copyright <span class="m">1996</span> Adam Twiss, Zeus Technology Ltd, http://www.zeustech.net/
+</span></span><span class="line"><span class="cl">Licensed to The Apache Software Foundation, http://www.apache.org/
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Benchmarking blog.mornati.net <span class="o">(</span>be patient<span class="o">)</span>.....done
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Server Software:        nginx/1.4.3
+</span></span><span class="line"><span class="cl">Server Hostname:        blog.mornati.net
+</span></span><span class="line"><span class="cl">Server Port:            <span class="m">80</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Document Path:          /
+</span></span><span class="line"><span class="cl">Document Length:        <span class="m">55299</span> bytes
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Concurrency Level:      <span class="m">5</span>
+</span></span><span class="line"><span class="cl">Time taken <span class="k">for</span> tests:   65.994 seconds
+</span></span><span class="line"><span class="cl">Complete requests:      <span class="m">100</span>
+</span></span><span class="line"><span class="cl">Failed requests:        <span class="m">0</span>
+</span></span><span class="line"><span class="cl">Write errors:           <span class="m">0</span>
+</span></span><span class="line"><span class="cl">Total transferred:      <span class="m">5576900</span> bytes
+</span></span><span class="line"><span class="cl">HTML transferred:       <span class="m">5529900</span> bytes
+</span></span><span class="line"><span class="cl">Requests per second:    1.52 <span class="o">[</span><span class="c1">#/sec] (mean)</span>
+</span></span><span class="line"><span class="cl">Time per request:       3299.694 <span class="o">[</span>ms<span class="o">]</span> <span class="o">(</span>mean<span class="o">)</span>
+</span></span><span class="line"><span class="cl">Time per request:       659.939 <span class="o">[</span>ms<span class="o">]</span> <span class="o">(</span>mean, across all concurrent requests<span class="o">)</span>
+</span></span><span class="line"><span class="cl">Transfer rate:          82.53 <span class="o">[</span>Kbytes/sec<span class="o">]</span> received
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Connection Times <span class="o">(</span>ms<span class="o">)</span>
+</span></span><span class="line"><span class="cl">              min  mean<span class="o">[</span>+/-sd<span class="o">]</span> median   max
+</span></span><span class="line"><span class="cl">Connect:      <span class="m">173</span>  <span class="m">321</span>  79.4    <span class="m">317</span>     <span class="m">483</span>
+</span></span><span class="line"><span class="cl">Processing:  <span class="m">1676</span> <span class="m">2906</span> 587.0   <span class="m">2845</span>    <span class="m">4604</span>
+</span></span><span class="line"><span class="cl">Waiting:     <span class="m">1068</span> <span class="m">2113</span> 596.4   <span class="m">2058</span>    <span class="m">3726</span>
+</span></span><span class="line"><span class="cl">Total:       <span class="m">2038</span> <span class="m">3226</span> 577.0   <span class="m">3178</span>    <span class="m">4947</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Percentage of the requests served within a certain <span class="nb">time</span> <span class="o">(</span>ms<span class="o">)</span>
+</span></span><span class="line"><span class="cl">  50%   <span class="m">3178</span>
+</span></span><span class="line"><span class="cl">  66%   <span class="m">3424</span>
+</span></span><span class="line"><span class="cl">  75%   <span class="m">3673</span>
+</span></span><span class="line"><span class="cl">  80%   <span class="m">3720</span>
+</span></span><span class="line"><span class="cl">  90%   <span class="m">3873</span>
+</span></span><span class="line"><span class="cl">  95%   <span class="m">4160</span>
+</span></span><span class="line"><span class="cl">  98%   <span class="m">4779</span>
+</span></span><span class="line"><span class="cl">  99%   <span class="m">4947</span>
+</span></span><span class="line"><span class="cl"> 100%   <span class="m">4947</span> <span class="o">(</span>longest request<span class="o">)</span></span></span></code></pre></div></div>
+<p><strong>With W3 Total Cache</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">MacBook-Pro-di-Marco:~ mmornati$ ab -n <span class="m">100</span> -c5 http://blog.mornati.net/
+</span></span><span class="line"><span class="cl">This is ApacheBench, Version 2.3 &lt;<span class="nv">$Revision</span>: <span class="m">655654</span> $&gt;
+</span></span><span class="line"><span class="cl">Copyright <span class="m">1996</span> Adam Twiss, Zeus Technology Ltd, http://www.zeustech.net/
+</span></span><span class="line"><span class="cl">Licensed to The Apache Software Foundation, http://www.apache.org/
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Benchmarking blog.mornati.net <span class="o">(</span>be patient<span class="o">)</span>.....done
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Server Software:        nginx/1.4.3
+</span></span><span class="line"><span class="cl">Server Hostname:        blog.mornati.net
+</span></span><span class="line"><span class="cl">Server Port:            <span class="m">80</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Document Path:          /
+</span></span><span class="line"><span class="cl">Document Length:        <span class="m">55619</span> bytes
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Concurrency Level:      <span class="m">5</span>
+</span></span><span class="line"><span class="cl">Time taken <span class="k">for</span> tests:   2.994 seconds
+</span></span><span class="line"><span class="cl">Complete requests:      <span class="m">100</span>
+</span></span><span class="line"><span class="cl">Failed requests:        <span class="m">0</span>
+</span></span><span class="line"><span class="cl">Write errors:           <span class="m">0</span>
+</span></span><span class="line"><span class="cl">Total transferred:      <span class="m">5640878</span> bytes
+</span></span><span class="line"><span class="cl">HTML transferred:       <span class="m">5617244</span> bytes
+</span></span><span class="line"><span class="cl">Requests per second:    33.40 <span class="o">[</span><span class="c1">#/sec] (mean)</span>
+</span></span><span class="line"><span class="cl">Time per request:       149.717 <span class="o">[</span>ms<span class="o">]</span> <span class="o">(</span>mean<span class="o">)</span>
+</span></span><span class="line"><span class="cl">Time per request:       29.943 <span class="o">[</span>ms<span class="o">]</span> <span class="o">(</span>mean, across all concurrent requests<span class="o">)</span>
+</span></span><span class="line"><span class="cl">Transfer rate:          1839.70 <span class="o">[</span>Kbytes/sec<span class="o">]</span> received
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Connection Times <span class="o">(</span>ms<span class="o">)</span>
+</span></span><span class="line"><span class="cl">              min  mean<span class="o">[</span>+/-sd<span class="o">]</span> median   max
+</span></span><span class="line"><span class="cl">Connect:       <span class="m">16</span>   <span class="m">21</span>   2.6     <span class="m">21</span>      <span class="m">29</span>
+</span></span><span class="line"><span class="cl">Processing:    <span class="m">81</span>  <span class="m">125</span>  18.5    <span class="m">121</span>     <span class="m">186</span>
+</span></span><span class="line"><span class="cl">Waiting:       <span class="m">34</span>   <span class="m">54</span>  15.3     <span class="m">52</span>     <span class="m">105</span>
+</span></span><span class="line"><span class="cl">Total:        <span class="m">105</span>  <span class="m">145</span>  18.4    <span class="m">141</span>     <span class="m">207</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Percentage of the requests served within a certain <span class="nb">time</span> <span class="o">(</span>ms<span class="o">)</span>
+</span></span><span class="line"><span class="cl">  50%    <span class="m">141</span>
+</span></span><span class="line"><span class="cl">  66%    <span class="m">148</span>
+</span></span><span class="line"><span class="cl">  75%    <span class="m">155</span>
+</span></span><span class="line"><span class="cl">  80%    <span class="m">158</span>
+</span></span><span class="line"><span class="cl">  90%    <span class="m">169</span>
+</span></span><span class="line"><span class="cl">  95%    <span class="m">184</span>
+</span></span><span class="line"><span class="cl">  98%    <span class="m">200</span>
+</span></span><span class="line"><span class="cl">  99%    <span class="m">207</span>
+</span></span><span class="line"><span class="cl"> 100%    <span class="m">207</span> <span class="o">(</span>longest request<span class="o">)</span></span></span></code></pre></div></div>
+
+<h2 class="relative group">Conclusion
+    <div id="conclusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#conclusion" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I think the results are impressive:
+4947 vs 207 ms = <strong>2289,855%</strong> better with the cache activated</p>
+<p>You need to correctly configure your Wordpress cache framework to prevent caching problems; for example, new posts not showing up on the homepage&hellip; but, I think you should use a caching framework on a wordpress website!</p>
+
+<h2 class="relative group">Nginx Configuration
+    <div id="nginx-configuration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#nginx-configuration" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you decide to use it with the NGINX web server, here is my configuration.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-nginx" data-lang="nginx"><span class="line"><span class="cl"><span class="k">server</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">listen</span> <span class="n">5.135.145.38</span><span class="p">:</span><span class="mi">80</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">server_name</span> <span class="s">blog.mornati.net</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="kn">root</span> <span class="s">/usr/share/nginx/blog</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">index</span>               <span class="s">index.php</span> <span class="s">index.html</span> <span class="s">index.htm</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="kn">access_log</span> <span class="s">/var/log/nginx/blog.access.log</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">error_log</span> <span class="s">/var/log/nginx/blog.error.log</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># Use gzip compression
+</span></span></span><span class="line"><span class="cl">    <span class="c1"># gzip_static       on;  # Uncomment if you compiled Nginx using --with-http_gzip_static_module
+</span></span></span><span class="line"><span class="cl">    <span class="kn">gzip</span>                <span class="no">on</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">gzip_disable</span>        <span class="s">&#34;msie6&#34;</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">gzip_vary</span>           <span class="no">on</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">gzip_proxied</span>        <span class="s">any</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">gzip_comp_level</span>     <span class="mi">5</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">gzip_buffers</span>        <span class="mi">16</span> <span class="mi">8k</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">gzip_http_version</span>   <span class="mi">1</span><span class="s">.0</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">gzip_types</span>          <span class="s">text/plain</span> <span class="s">text/css</span> <span class="s">application/json</span> <span class="s">application/x-javascript</span> <span class="s">text/xml</span> <span class="s">application/xml</span> <span class="s">application/xml+rss</span> <span class="s">text/javascript</span> <span class="s">image/png</span> <span class="s">image/gif</span> <span class="s">image/jpeg</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># Rewrite minified CSS and JS files
+</span></span></span><span class="line"><span class="cl">    <span class="kn">location</span> <span class="p">~</span><span class="sr">*</span> <span class="s">\.(css|js)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">if</span> <span class="s">(!-f</span> <span class="nv">$request_filename</span><span class="s">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">            <span class="kn">rewrite</span> <span class="s">^/wp-content/w3tc/min/(.+\.(css|js))</span>$ <span class="s">/wp-content/w3tc/min/index.php?file=</span><span class="nv">$1</span> <span class="s">last</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">            <span class="c1"># Use the following line instead for versions of W3TC pre-0.9.2.2
+</span></span></span><span class="line"><span class="cl">            <span class="c1"># rewrite ^/wp-content/w3tc/min/([a-f0-9]+)\/(.+)\.(include(\-(footer|body))?(-nb)?)\.[0-9]+\.(css|js)$ /wp-content/w3tc/min/index.php?tt=$1&amp;gg=$2&amp;g=$3&amp;t=$7 last;
+</span></span></span><span class="line"><span class="cl">        <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># Set a variable to work around the lack of nested conditionals
+</span></span></span><span class="line"><span class="cl">    <span class="kn">set</span> <span class="nv">$cache_uri</span> <span class="nv">$request_uri</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># POST requests and urls with a query string should always go to PHP
+</span></span></span><span class="line"><span class="cl">    <span class="kn">if</span> <span class="s">(</span><span class="nv">$request_method</span> <span class="p">=</span> <span class="s">POST)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">set</span> <span class="nv">$cache_uri</span> <span class="s">&#39;no</span> <span class="s">cache&#39;</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="kn">if</span> <span class="s">(</span><span class="nv">$query_string</span> <span class="s">!=</span> <span class="s">&#34;&#34;)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">set</span> <span class="nv">$cache_uri</span> <span class="s">&#39;no</span> <span class="s">cache&#39;</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># Don&#39;t cache uris containing the following segments
+</span></span></span><span class="line"><span class="cl">    <span class="kn">if</span> <span class="s">(</span><span class="nv">$request_uri</span> <span class="p">~</span><span class="sr">*</span> <span class="s">&#34;(\/wp-admin\/|\/xmlrpc.php|\/wp-(app|cron|login|register|mail)\.php|wp-.*\.php|index\.php|wp\-comments\-popup\.php|wp\-links\-opml\.php|wp\-locations\.php)&#34;)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">set</span> <span class="nv">$cache_uri</span> <span class="s">&#34;no</span> <span class="s">cache&#34;</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># Don&#39;t use the cache for logged in users or recent commenters
+</span></span></span><span class="line"><span class="cl">    <span class="kn">if</span> <span class="s">(</span><span class="nv">$http_cookie</span> <span class="p">~</span><span class="sr">*</span> <span class="s">&#34;comment_author|wordpress_[a-f0-9]+|wp\-postpass|wordpress_logged_in&#34;)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">set</span> <span class="nv">$cache_uri</span> <span class="s">&#39;no</span> <span class="s">cache&#39;</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># Use cached or actual file if they exists, otherwise pass request to WordPress
+</span></span></span><span class="line"><span class="cl">    <span class="kn">location</span> <span class="s">/</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">try_files</span> <span class="s">/wp-content/w3tc/pgcache/</span><span class="nv">$cache_uri/_index.html</span> <span class="nv">$uri</span> <span class="nv">$uri/</span> <span class="s">/index.php?q=</span><span class="nv">$uri&amp;$args</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># Cache static files for as long as possible
+</span></span></span><span class="line"><span class="cl">    <span class="kn">location</span> <span class="p">~</span><span class="sr">*</span> <span class="s">\.(xml|ogg|ogv|svg|svgz|eot|otf|woff|mp4|ttf|css|rss|atom|js|jpg|jpeg|gif|png|ico|zip|tgz|gz|rar|bz2|doc|xls|exe|ppt|tar|mid|midi|wav|bmp|rtf)</span>$ <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">try_files</span>       <span class="nv">$uri</span> <span class="p">=</span><span class="mi">404</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">expires</span>         <span class="s">max</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">access_log</span>      <span class="no">off</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># Deny access to hidden files
+</span></span></span><span class="line"><span class="cl">    <span class="kn">location</span> <span class="p">~</span><span class="sr">*</span> <span class="s">/\.ht</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">deny</span>            <span class="s">all</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">access_log</span>      <span class="no">off</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">log_not_found</span>   <span class="no">off</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1"># Pass PHP scripts on to PHP-FPM
+</span></span></span><span class="line"><span class="cl">    <span class="kn">location</span> <span class="p">~</span><span class="sr">*</span> <span class="s">\.php</span>$ <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">try_files</span>       <span class="nv">$uri</span> <span class="s">/index.php</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">fastcgi_index</span>   <span class="s">index.php</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">fastcgi_pass</span>    <span class="n">127.0.0.1</span><span class="p">:</span><span class="mi">9000</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">include</span>         <span class="s">fastcgi_params</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">fastcgi_param</span>   <span class="s">SCRIPT_FILENAME</span>    <span class="nv">$document_root$fastcgi_script_name</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">        <span class="kn">fastcgi_param</span>   <span class="s">SCRIPT_NAME</span>        <span class="nv">$fastcgi_script_name</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+]]></content:encoded></item><item><title>MacBook Pro and SSD Disk Tips</title><link>https://blog.mornati.net/macbook-pro-and-ssd-disk-tips/</link><pubDate>Mon, 03 Jun 2013 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/macbook-pro-and-ssd-disk-tips/</guid><description/><content:encoded><![CDATA[<p>Putting an SSD drive in your Mac will speed up most daily activities (e.g. startup from 1 minute to 12 seconds), but there&rsquo;s still a serious problem with this type of technology: the number of disk writes is limited.</p>
+<p>In everyday usage, maybe you don&rsquo;t install/delete applications or store your documents on a separate device (USB stick for example), but your OS will surely write stuff to your SSD disk: logs, tmp files, downloads (with default location), &hellip;
+There are some tips and changes you can make in OS X to try to extend the life of your powerful SSD drive.</p>
+
+<h2 class="relative group">SSD TRIM
+    <div id="ssd-trim" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ssd-trim" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>&ldquo;TRIM is a feature that allows solid state drives to automatically handle garbage collection, cleaning up unused blocks of data and preparing them for rewriting.&rdquo; Knowing that on an SSD drive you don&rsquo;t have access time (there are no mechanical heads to place before reading data), with the TRIM function an SSD will write to a different area of your disk each time. In this way you can extend your disk life.</p>
+<p>Unfortunately the SSD TRIM function is activated by default for all MacBooks with an &ldquo;Apple&rdquo; SSD, but if you decide to change your disk later, nothing is prepared in OS X to activate this function.
+You can simply bypass this limitation using <a href="http://chameleon.alessandroboschini.it/index.php"  target="_blank" rel="noreferrer">Chameleon SSD Optimizer</a>: open the application, click on the trim button, restart your Mac and that&rsquo;s all.</p>
+
+<h2 class="relative group">MEDIA FILES
+    <div id="media-files" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#media-files" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>An easy first step is to put all your media files on a different disk: iTunes, iPhoto, iMovie, Aperture, &hellip; libraries can be placed on a secondary disk (for disk size reasons too).</p>
+
+<h2 class="relative group">HIBERNATE
+    <div id="hibernate" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#hibernate" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>By default any MacBook is not configured with real hibernate mode: the RAM content is not directly written to the disk every time you close the lid. It uses a <em>Safe Sleep:</em> the content of the RAM remains in place and the RAM is powered to keep these data. When the Mac passes the <strong>standby delay</strong>, this content is written to the disk to enter hibernate mode.</p>
+<p>Always using Chameleon you can easily change the hibernate mode forcing, for example, your Mac to never write to the SSD. The problem is that if your battery runs flat, you&rsquo;ll lose your session (and maybe documents/information).</p>
+<p>An alternative to this method could be to just place the &ldquo;ram file&rdquo; on a different drive (if you have a second disk drive in your Mac).</p>
+<p>Using the command <em>pmset -g</em> you can check the current configuration for hibernate.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"> MacBook-Pro-di-Marco:~ mmornati$ sudo pmset -g
+</span></span><span class="line"><span class="cl">Active Profiles:
+</span></span><span class="line"><span class="cl">Battery Power           -1*
+</span></span><span class="line"><span class="cl">AC Power                -1
+</span></span><span class="line"><span class="cl">Currently in use:
+</span></span><span class="line"><span class="cl"> standbydelay         <span class="m">4200</span>
+</span></span><span class="line"><span class="cl"> standby              <span class="m">0</span>
+</span></span><span class="line"><span class="cl"> halfdim              <span class="m">1</span>
+</span></span><span class="line"><span class="cl"> sms                  <span class="m">1</span>
+</span></span><span class="line"><span class="cl"> hibernatefile        /var/vm/sleepimage
+</span></span><span class="line"><span class="cl"> disksleep            <span class="m">10</span>
+</span></span><span class="line"><span class="cl"> sleep                <span class="m">10</span>
+</span></span><span class="line"><span class="cl"> hibernatemode        <span class="m">3</span>
+</span></span><span class="line"><span class="cl"> ttyskeepawake        <span class="m">1</span>
+</span></span><span class="line"><span class="cl"> displaysleep         <span class="m">2</span>
+</span></span><span class="line"><span class="cl"> acwake               <span class="m">0</span>
+</span></span><span class="line"><span class="cl"> lidwake              <span class="m">1</span></span></span></code></pre></div></div>
+<p>The important information here are: <em>standbydelay</em> and <em>hibernatefile.</em> The first one tells us that our Mac will wait 4200 seconds before entering &ldquo;real hibernate mode&rdquo; (before any information is written to the disk). The <em>hibernatefile</em> is the location where RAM content is stored.</p>
+<p>For example I decided just to relocate my <em>sleepimage</em> file.</p>
+<p>Create folder on the second drive:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"> MacBook-Pro-di-Marco:~ mmornati$ mkdir -p /Volumes/Media/System/vm</span></span></code></pre></div></div>
+<p>Change the <em>hibernatefile</em> property:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"> sudo pmset -a hibernatefile /Volumes/Media/System/vm/sleepimage</span></span></code></pre></div></div>
+<p>Check your current settings:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"> MacBook-Pro-di-Marco:~ mmornati$ sudo pmset -g
+</span></span><span class="line"><span class="cl">Active Profiles:
+</span></span><span class="line"><span class="cl">Battery Power           -1*
+</span></span><span class="line"><span class="cl">AC Power                -1
+</span></span><span class="line"><span class="cl">Currently in use:
+</span></span><span class="line"><span class="cl"> standbydelay         <span class="m">4200</span>
+</span></span><span class="line"><span class="cl"> standby              <span class="m">0</span>
+</span></span><span class="line"><span class="cl"> halfdim              <span class="m">1</span>
+</span></span><span class="line"><span class="cl"> sms                  <span class="m">1</span>
+</span></span><span class="line"><span class="cl"> hibernatefile        /Volumes/Media/System/vm/sleepimage
+</span></span><span class="line"><span class="cl"> disksleep            <span class="m">10</span>
+</span></span><span class="line"><span class="cl"> sleep                <span class="m">10</span>
+</span></span><span class="line"><span class="cl"> hibernatemode        <span class="m">3</span>
+</span></span><span class="line"><span class="cl"> ttyskeepawake        <span class="m">1</span>
+</span></span><span class="line"><span class="cl"> displaysleep         <span class="m">2</span>
+</span></span><span class="line"><span class="cl"> acwake               <span class="m">0</span>
+</span></span><span class="line"><span class="cl"> lidwake              <span class="m">1</span></span></span></code></pre></div></div>
+<p>Now any time your Mac enters hibernate mode, the RAM content is written to /Volumes/Media drive (my second internal HD).</p>
+
+<h2 class="relative group">DOWNLOAD LOCATION
+    <div id="download-location" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#download-location" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>In your browser(s), any time you want to download files, they are written into the default download folder (~/Downloads). If you use a single drive in your Mac, you can change the settings to select a different location. If you want to &ldquo;keep&rdquo; this default location but write files to the secondary disk, you can create a <em>symbolic link</em> to it.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"> cp -r ~/Downloads /Volumes/Media/
+</span></span><span class="line"><span class="cl"> sudo rm -rf ~/Downloads/
+</span></span><span class="line"><span class="cl"> ln -s /Volumes/Media/Downloads/ ~/Downloads</span></span></code></pre></div></div>
+<p>Now when any of your browsers writes to ~/Downloads, it&rsquo;s written to the secondary disk into the configured location.</p>
+<p>There are surely many other services you can switch to the secondary disk drive, but proceeding this way you have an SSD drive you are not using for your Mac (all files are written, and so read, from the secondary disk).</p>
+
+<h2 class="relative group">Resources
+    <div id="resources" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#resources" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><a href="http://www.garron.me/en/mac/macbook-hibernate-sleep-deep-standby.html"  target="_blank" rel="noreferrer">http://www.garron.me/en/mac/macbook-hibernate-sleep-deep-standby.html</a></p>
+]]></content:encoded></item></channel></rss>

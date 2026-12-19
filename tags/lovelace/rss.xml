@@ -1,0 +1,814 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Lovelace on Mornati Blog</title><link>https://blog.mornati.net/tags/lovelace/</link><description>Recent content in Lovelace on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Tue, 18 Aug 2026 12:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/lovelace/rss.xml" rel="self" type="application/rss+xml"/><item><title>Integrating Your Self-Hosted Arlo Stack with Home Assistant: Sensors, Automations and the Lovelace Dashboard</title><link>https://blog.mornati.net/integrating-self-hosted-arlo-with-home-assistant/</link><pubDate>Tue, 18 Aug 2026 12:00:00 +0000</pubDate><guid>https://blog.mornati.net/integrating-self-hosted-arlo-with-home-assistant/</guid><description/><content:encoded><![CDATA[<p>This is Post 3 — the final one — of a three-part series on replacing the proprietary Arlo base station with a self-hosted stack. In <a href="https://blog.mornati.net/replacing-arlo-base-station-with-a-netgear-orbi-router/" >Post 1 of this series</a> I covered the networking layer: how to make a Netgear Orbi RBR760 impersonate the Arlo base station well enough that the cameras connect, register, and keep streaming. In <a href="https://blog.mornati.net/self-hosting-arlo-cam-api-patches-and-improvements/" >Post 2 of this series</a> I covered the server layer: the <code>arlo-cam-api</code> Docker stack, the <code>arlo-snapshot</code> on-demand sidecar, the on-demand RTSP relay via MediaMTX, and the three upstream pull requests I contributed to fix the bugs I hit on the way.</p>
+<p>In this post I cover the <em>Home Assistant</em> layer — how the four cameras become first-class entities in HA, how a single <code>input_select</code> lets you trade battery life for instant presence, and how the Lovelace dashboard ends up looking almost exactly like the Arlo app, except every line is under your control. The companion repository at <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a> holds every config file and patch mentioned here.</p>
+<p>Here is the architecture we are sitting on top of by the end of this post. The drawing is the same one from Post 1; the dashed arrow is the new piece — the REST polling that HA runs against <code>/device/&lt;serial&gt;</code> on port 5000.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">                            WAN
+</span></span><span class="line"><span class="cl">                             │
+</span></span><span class="line"><span class="cl">                  ┌──────────▼──────────┐
+</span></span><span class="line"><span class="cl">                  │  Netgear Orbi RBR760│  guest isolation
+</span></span><span class="line"><span class="cl">                  │  172.14.1.1 (Arlo)  │◀──── 4x Arlo VMC4040P (192.168.2.x)
+</span></span><span class="line"><span class="cl">                  │  192.168.1.x (LAN)  │           WiFi guest, isolated
+</span></span><span class="line"><span class="cl">                  └──────────┬──────────┘
+</span></span><span class="line"><span class="cl">                             │ DNAT tcp/4000
+</span></span><span class="line"><span class="cl">                  ┌──────────▼──────────┐
+</span></span><span class="line"><span class="cl">                  │  Server (mini PC)   │
+</span></span><span class="line"><span class="cl">                  │  192.168.1.48       │
+</span></span><span class="line"><span class="cl">                  │                     │
+</span></span><span class="line"><span class="cl">                  │  ┌───────────────┐  │  :5000 REST ───┐ HA polling
+</span></span><span class="line"><span class="cl">                  │  │  arlo-cam-api │  │  :8000 snaps ───┤ (5 min)
+</span></span><span class="line"><span class="cl">                  │  │  :4000 / :5000│  │                │
+</span></span><span class="line"><span class="cl">                  │  └───────────────┘  │                │
+</span></span><span class="line"><span class="cl">                  │  ┌───────────────┐  │                │
+</span></span><span class="line"><span class="cl">                  │  │ arlo-snapshot │  │  :8000 ────────┤
+</span></span><span class="line"><span class="cl">                  │  │   (Flask)     │  │                │
+</span></span><span class="line"><span class="cl">                  │  └───────────────┘  │                │
+</span></span><span class="line"><span class="cl">                  │  ┌───────────────┐  │                │
+</span></span><span class="line"><span class="cl">                  │  │   mediamtx    │  │  :8554 RTSP ───┤
+</span></span><span class="line"><span class="cl">                  │  │  on-demand    │  │                │
+</span></span><span class="line"><span class="cl">                  │  └───────────────┘  │                │
+</span></span><span class="line"><span class="cl">                  └─────────────────────┘                │
+</span></span><span class="line"><span class="cl">                                                          │
+</span></span><span class="line"><span class="cl">                  ┌───────────────────────────────────────┘
+</span></span><span class="line"><span class="cl">                  │
+</span></span><span class="line"><span class="cl">          ┌───────▼────────┐
+</span></span><span class="line"><span class="cl">          │ Home Assistant │
+</span></span><span class="line"><span class="cl">          │  192.168.1.32  │
+</span></span><span class="line"><span class="cl">          │                │
+</span></span><span class="line"><span class="cl">          │  4 REST sensors│
+</span></span><span class="line"><span class="cl">          │  4 cameras     │
+</span></span><span class="line"><span class="cl">          │  9 automations │
+</span></span><span class="line"><span class="cl">          │  4 button-cards│
+</span></span><span class="line"><span class="cl">          │  Lovelace UI   │
+</span></span><span class="line"><span class="cl">          └────────────────┘</span></span></code></pre></div></div>
+<blockquote><p><strong>A note on redaction.</strong> As in Posts 1 and 2, real camera serial numbers, MAC addresses, and the production LAN IP of the server have been replaced with <code>XXXXXXXXXXXX</code> and a generic placeholder. The well-known <code>172.14.1.1</code> Arlo gateway value is kept because it is part of the wire protocol. The guest subnet <code>192.168.2.x</code> (where the cameras live on the Orbi) is left as-is because it is the standard Orbi default and reveals nothing specific.</p>
+</blockquote>
+<h2 class="relative group">Why REST Sensors (and Not <code>pyaarlo</code> / <code>aarlo</code>)
+    <div id="why-rest-sensors-and-not-pyaarlo--aarlo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-rest-sensors-and-not-pyaarlo--aarlo" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you have ever wired Arlo cameras into Home Assistant before, you almost certainly went through <code>pyaarlo</code> — the unofficial Python Arlo client — and the <code>aarlo</code> Home Assistant integration on top of it. <code>aarlo</code> has been the de facto path for years. It exposes battery, signal, motion, sound, doorbell presses, last-capture, recent activity, and a <code>camera.&lt;name&gt;</code> entity per camera through one friendly config flow.</p>
+<p>I kept <code>aarlo</code> installed on this deployment. For the past three years, the four <code>sensor.aarlo_battery_level_*</code> entities were the ones whose values triggered the mobile push notifications on my phone. During the migration, when I rebooted the server, or the cameras went offline, or I was testing a new PR, those push notifications were the early-warning signal that something was wrong. But there is a catch I had to be honest about: <code>aarlo</code> is a cloud client. The battery values it reported came from the Arlo cloud API — <code>pyaarlo</code> authenticates against <code>myapi.arlo.com</code> and reads device state from the cloud&rsquo;s device list, not from the cameras or the local emulator. The moment the cameras stop being registered with the Arlo cloud — which is the whole point of this series — <code>aarlo</code> has nothing left to poll.</p>
+<p>But every other entity — every sensor, every camera, every arm/disarm switch, every PIR LED toggle — is 100% REST. Here is the entire <code>aarlo.yaml</code> configuration file:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">aarlo</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">backend</span><span class="p">:</span><span class="w"> </span><span class="l">sse</span></span></span></code></pre></div></div>
+<p>Three lines. <code>backend: sse</code> only selects the event-stream transport <code>pyaarlo</code> uses for its cloud connection (SSE instead of the MQTT stream); it does not create a session-free mode and it does not point <code>aarlo</code> at the local emulator. Everything <code>aarlo</code> exposes still comes from the Arlo cloud. Once the cameras are no longer registered there, the cloud-facing entities have nothing to report — the camera, motion, sound, siren and snapshot entities go <code>unavailable</code>, and the four battery sensors we keep around only freeze at the last value the cloud reported. They are a historical record, not a live feed.</p>
+<p>The <code>customize.yaml</code> entry for each one keeps the auto-generated battery-card from creating a duplicate:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">sensor.aarlo_battery_level_entree</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">battery_alert_disabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">battery_sensor_creation_disabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">sensor.aarlo_battery_level_jardin_1</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">battery_alert_disabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">battery_sensor_creation_disabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">sensor.aarlo_battery_level_jardin_2</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">battery_alert_disabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">battery_sensor_creation_disabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">sensor.aarlo_battery_level_portail</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">battery_alert_disabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">battery_sensor_creation_disabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span></span></span></code></pre></div></div>
+<p>That&rsquo;s it. Three lines of <code>aarlo</code> config and four <code>customize</code> entries. Everything else is REST.</p>
+<p>The reason for the divorce is simple: <code>aarlo</code> was never designed for cameras that don&rsquo;t talk to the Arlo cloud. Its <code>camera.aarlo_*</code> entity assumes the standard Arlo cloud stream mechanism, which the local emulator doesn&rsquo;t implement. Its <code>binary_sensor.aarlo_motion_*</code> and <code>binary_sensor.aarlo_sound_*</code> come from the same cloud feed. Its <code>switch.aarlo_siren_*</code> and <code>switch.aarlo_snapshot_*</code> are cloud actions. None of those work when the cameras are happily chatting with <code>arlo-cam-api</code> on <code>192.168.1.48:4000</code> and have never heard of <code>arlo-api.arlo.com</code>.</p>
+<p>The REST sensor layer is also more flexible. You decide the polling interval per sensor. You decide how to derive binary sensors. You decide which attribute becomes a device-class-battery card and which becomes a glance row. And you get the full 25-field status document from <code>/device/&lt;serial&gt;</code> for free, which <code>aarlo</code> would never expose.</p>
+
+<h2 class="relative group">The REST Sensor Layer
+    <div id="the-rest-sensor-layer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-rest-sensor-layer" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The whole package is in <code>packages/arlo_cameras.yaml</code>. The first block is the four REST sensors — one per camera. Here is the full block for the first camera (<code>Jardin 1</code>); the other three are identical except for the serial and the friendly name:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">sensor</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">platform</span><span class="p">:</span><span class="w"> </span><span class="l">rest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Jardin 1 Status&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">resource</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">value_template</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ value_json.BatPercent | int(-1) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">unit_of_measurement</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;%&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">device_class</span><span class="p">:</span><span class="w"> </span><span class="l">battery</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">scan_interval</span><span class="p">:</span><span class="w"> </span><span class="m">300</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">json_attributes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">BatPercent</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">ChargingState</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">SignalStrengthIndicator</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">WifiRSSI</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">Temperature</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">Uptime</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">PIREvents</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">PIRTriggers</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">MotionStreamed</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">UserStreamed</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">Streamed</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">Bat1Volt</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">FailedStreams</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">CameraOnline</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">CameraOffline</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">IRLEDsOn</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">SpotlightEnabled</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">WifiConnectionCount</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">SystemFirmwareVersion</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">HardwareRevision</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">WifiChannel</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">PoweredOn</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">CriticalBatStatus</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">ChargerTech</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">BatTech</span></span></span></code></pre></div></div>
+<p>Four cameras, four sensors, four copy-paste blocks. The polling interval is <code>scan_interval: 300</code> (5 minutes), which is the right frequency for battery — battery percentage does not change measurably inside a 5-minute window on a healthy solar panel. The <code>value_template</code> extracts <code>BatPercent</code> from the JSON body and converts it to int with a default of <code>-1</code> for the case where the camera is offline (the API returns an empty body when the device is unknown to the server, and <code>int(-1)</code> makes the resulting state a recognizable sentinel that I can route on in templates — anything negative means &ldquo;no data&rdquo;, positive means &ldquo;real value&rdquo;).</p>
+<p>The <code>json_attributes</code> block is the magic that makes the rest of the integration cheap. Every field returned by <code>GET /device/&lt;serial&gt;</code> lands in the sensor&rsquo;s attributes (the full field table is in Post 2 §8). Twenty-five attributes per camera, four cameras, all visible from the Developer Tools → States panel. The <code>device_class: battery</code> makes the main state show up as a battery icon in any card that knows how to render it.</p>
+<p>The four sensors are named consistently: <code>Arlo Jardin 1 Status</code>, <code>Arlo Jardin 2 Status</code>, <code>Arlo Portail Status</code>, <code>Arlo Entree Status</code>. The match between the friendly name and the actual location of the camera (Jardin 1, Jardin 2, Portail, Entrée) is what makes the dashboard readable without a glossary.</p>
+<blockquote><p><strong>Why four sensors and not one with a <code>select</code> attribute?</strong> Because Home Assistant&rsquo;s <code>template</code> platform expects one sensor per attribute. If you put all 25 attributes on one sensor, you have to write 25 helpers that read from it. If you split per camera, you get 4 × 25 attributes that you can re-derive into 4 × 15 friendly template sensors — and the per-camera namespacing keeps the rest of the YAML readable.</p>
+</blockquote>
+<h2 class="relative group">The <code>template:</code> Derived Sensors
+    <div id="the-template-derived-sensors" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-template-derived-sensors" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The raw REST sensor exposes 25 attributes per camera. HA&rsquo;s card UI does not pick those up automatically — you have to materialise each as its own sensor if you want a glance row, a battery icon, or a unit-of-measurement-aware sparkline. The <code>template:</code> block in <code>packages/arlo_cameras.yaml</code> derives 15 friendly sensors per camera, all read from the corresponding <code>sensor.arlo_*_status</code> via <code>state_attr()</code>.</p>
+<p>Here is the <code>Jardin 1</code> block. The other three cameras follow the same pattern with their name and serial:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">template</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">sensor</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Temperature&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_temp</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unit_of_measurement</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;°C&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">device_class</span><span class="p">:</span><span class="w"> </span><span class="l">temperature</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state_class</span><span class="p">:</span><span class="w"> </span><span class="l">measurement</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;Temperature&#39;) | int(-99) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Charging&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_charging</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;ChargingState&#39;) | default(&#39;Off&#39;) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Signal&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_signal</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:wifi</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;SignalStrengthIndicator&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 WiFi RSSI&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_rssi</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unit_of_measurement</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;dBm&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state_class</span><span class="p">:</span><span class="w"> </span><span class="l">measurement</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:wifi-arrow-up-down</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;WifiRSSI&#39;) | int(-99) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Uptime&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_uptime</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unit_of_measurement</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;s&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:clock-outline</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;Uptime&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 PIR Events&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_pir_events</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:motion-sensor</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;PIREvents&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 PIR Triggers&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_pir_triggers</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:motion-sensor</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;PIRTriggers&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Motion Streams&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_motion_streamed</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:video</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;MotionStreamed&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 User Streams&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_user_streamed</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:video-switch</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;UserStreamed&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Total Streams&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_streamed</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:filmstrip</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;Streamed&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Battery Voltage&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_bat_voltage</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unit_of_measurement</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;V&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">device_class</span><span class="p">:</span><span class="w"> </span><span class="l">voltage</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state_class</span><span class="p">:</span><span class="w"> </span><span class="l">measurement</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:battery</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;Bat1Volt&#39;) | float(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Failed Streams&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_failed_streams</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:video-off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;FailedStreams&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Camera Online&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_online</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unit_of_measurement</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;s&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:camera</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;CameraOnline&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 WiFi Channel&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_wifi_channel</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:wifi</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;WifiChannel&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Firmware&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_firmware</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:chip</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;SystemFirmwareVersion&#39;) | default(&#39;unknown&#39;) }}&#34;</span></span></span></code></pre></div></div>
+<p>Fifteen sensors per camera. Four cameras. Sixty template sensors total. The <code>unique_id</code> is the key — without it, HA complains about &ldquo;duplicate entity IDs&rdquo; when you rename or reload the package. The <code>state_class: measurement</code> on the temperature, RSSI, and voltage sensors is what makes the long-term statistics engine plot them on the History panel.</p>
+<p>The <code>int(-99)</code> and <code>int(-100)</code> defaults on the temperature and RSSI template sensors are sentinel values for &ldquo;no data&rdquo;. I picked them deliberately so that on a freshly-rebooted HA, the dashboard shows <code>-99 °C</code> rather than <code>unknown</code> for a couple of minutes until the first polling cycle hits. The badge icons know what to do with <code>-99</code> (red badge) and the eye learns to ignore it.</p>
+<p>The other three cameras are identical. The full block is in the companion repo at <a href="https://github.com/mmornati/arlo-base-station/blob/main/home-assistant/packages/arlo_cameras.yaml.example"  target="_blank" rel="noreferrer"><code>packages/arlo_cameras.yaml</code></a>.</p>
+
+<h2 class="relative group">The <code>binary_sensor:</code> Layer
+    <div id="the-binary_sensor-layer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-binary_sensor-layer" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Three binary sensors per camera, derived from the same status document. Spotlight state, critical battery flag, and the PIR LED state (which is interesting because it mirrors the <code>input_boolean.camera_*_led</code> rather than the camera attribute — the LED is a toggle surface, not a sensor). Here is the <code>Jardin 1</code> block:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">binary_sensor</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Spotlight&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_spotlight</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">device_class</span><span class="p">:</span><span class="w"> </span><span class="l">light</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;SpotlightEnabled&#39;) == true }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 Critical Battery&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_critical_bat</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">device_class</span><span class="p">:</span><span class="w"> </span><span class="l">battery</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ state_attr(&#39;sensor.arlo_jardin_1_status&#39;, &#39;CriticalBatStatus&#39;) | int(0) &gt; 0 }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Jardin 1 LED&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_j1_led</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">device_class</span><span class="p">:</span><span class="w"> </span><span class="l">light</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ is_state(&#39;input_boolean.camera_jardin_1_led&#39;, &#39;on&#39;) }}&#34;</span></span></span></code></pre></div></div>
+<p>The Spotlight binary is a pure read from the camera&rsquo;s attribute. The Critical Battery binary is the same — <code>CriticalBatStatus</code> is a non-zero integer when the camera has flagged the battery as critical, so a <code>&gt; 0</code> comparison turns it into a clean boolean. The LED binary is the only one that is <em>not</em> a pure read — it mirrors the <code>input_boolean.camera_jardin_1_led</code> state. That is the desired UX: the toggle on the dashboard is the source of truth, and the binary sensor just reflects it.</p>
+<p><code>device_class: light</code> on the Spotlight and LED binary sensors is what lets them show up as <code>light</code> domain tiles if you ever want to add them to a lights card. <code>device_class: battery</code> on the Critical Battery sensor makes the History panel colour-code them red and trigger an event log entry.</p>
+
+<h2 class="relative group">The <code>input_boolean</code> + <code>rest_command</code> + Automation Trinity
+    <div id="the-input_boolean--rest_command--automation-trinity" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-input_boolean--rest_command--automation-trinity" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This is the symmetric pattern that makes arm/disarm and LED control reliable. The same shape repeats: an <code>input_boolean</code> (the user-facing toggle in HA), a <code>rest_command</code> (the HTTP POST that lands on the camera), and a single automation that listens to the boolean and fires the POST. Eight <code>rest_command</code>s in total — two per camera.</p>
+<p>Here are the four <code>*_arm</code> commands:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">rest_command</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_jardin_1_arm</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/arm&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;PIRTargetState&#34;: &#34;{{ &#34;Armed&#34; if arm else &#34;Disarmed&#34; }}&#34;}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_jardin_2_arm</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/arm&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;PIRTargetState&#34;: &#34;{{ &#34;Armed&#34; if arm else &#34;Disarmed&#34; }}&#34;}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_portail_arm</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/arm&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;PIRTargetState&#34;: &#34;{{ &#34;Armed&#34; if arm else &#34;Disarmed&#34; }}&#34;}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_entree_arm</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/arm&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;PIRTargetState&#34;: &#34;{{ &#34;Armed&#34; if arm else &#34;Disarmed&#34; }}&#34;}&#39;</span></span></span></code></pre></div></div>
+<p>The payload is worth pausing on. The <code>arlo-cam-api</code> basestation endpoint accepts the Arlo wire-protocol body verbatim, which means the key is <code>PIRTargetState</code> (camelCase, exactly as the camera sends it) and the value is <code>&quot;Armed&quot;</code> or <code>&quot;Disarmed&quot;</code> (capitalised, exactly as the camera expects). The <code>{{ ... }}</code> template is a Jinja2 expression that gets rendered with the <code>arm</code> argument supplied by the caller. The caller here is the sync automation, which passes <code>arm: true</code> or <code>arm: false</code> from the <code>input_boolean</code> state — <code>true</code> becomes <code>&quot;Armed&quot;</code>, <code>false</code> becomes <code>&quot;Disarmed&quot;</code>.</p>
+<p>Arming mirrors how the real Arlo ecosystem works, but it is worth being precise about what it actually changes. The PIR element itself is a <strong>passive IR detector that is physically always on in both states</strong> and draws negligible power. Arming only changes the <em>response policy</em>: when motion fires, an <strong>armed</strong> camera wakes its SoC and radio, streams ~10 s of video (<code>PIRAction: Stream</code>, <code>DefaultMotionStreamTimeLimit: 10</code>), then goes back to sleep after sending a <code>motionTimeoutAlert</code>; a <strong>disarmed</strong> camera simply ignores the event. That 10 s stream on every motion event is what eats battery — which is why disarming is the single biggest battery lever you have, and why the camera can sleep freely between events either way. Two details matter. First, the cameras boot <strong><code>Armed</code> by default</strong> thanks to the <code>DefaultPIRTargetState</code> config option in <code>arlo-cam-api</code> (values <code>Armed</code> | <code>Disarmed</code>, default <code>Armed</code>), so a freshly booted camera behaves like it did out of the box. Second, the arm/disarm toggle is exactly the control the battery chapter below depends on: disarming a camera you don&rsquo;t need right now stops that motion-triggered streaming cold.</p>
+<p>The four <code>*_led</code> commands follow the same shape but with a different payload:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_jardin_1_led</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/pirled&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;enabled&#34;: {{ led | lower }}, &#34;sensitivity&#34;: 80}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_jardin_2_led</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/pirled&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;enabled&#34;: {{ led | lower }}, &#34;sensitivity&#34;: 80}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_portail_led</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/pirled&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;enabled&#34;: {{ led | lower }}, &#34;sensitivity&#34;: 80}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_entree_led</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/pirled&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;enabled&#34;: {{ led | lower }}, &#34;sensitivity&#34;: 80}&#39;</span></span></span></code></pre></div></div>
+<p>The <code>| lower</code> filter ensures that <code>true</code> and <code>false</code> get serialised as JSON booleans rather than the strings <code>&quot;True&quot;</code> and <code>&quot;False&quot;</code>. Without it, the <code>arlo-cam-api</code> JSON parser rejects the body with a 400. The <code>sensitivity: 80</code> is hard-coded — the API field is 0–100 and 80 is the sweet spot between &ldquo;PIR triggers on every leaf&rdquo; and &ldquo;PIR only triggers on a truck&rdquo;. If you want to expose it as a slider, the <code>rest_command</code> payload becomes <code>'&quot;sensitivity&quot;: {{ sensitivity }}'</code> and the automation passes the value from a <code>input_number</code>.</p>
+<p>The four input_booleans per camera that drive the automation are in <code>packages/arlo_cameras.yaml</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">input_boolean</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_portail_armed</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Camera Portail Armed&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:shield-lock</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_portail_led</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Camera Portail PIR LED&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:led-on</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_entree_armed</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Camera Entree Armed&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:shield-lock</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">camera_entree_led</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Camera Entree PIR LED&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:led-on</span></span></span></code></pre></div></div>
+<p>The same pattern repeats for <code>camera_jardin_1_armed</code>, <code>camera_jardin_1_led</code>, <code>camera_jardin_2_armed</code>, <code>camera_jardin_2_led</code> — eight input_booleans total, two per camera.</p>
+<p>The sync automations for the <em>Portail</em> and <em>Entrée</em> cameras live in <code>automations.yaml</code> (the legacy file in this deployment). The <em>Jardin 1</em> and <em>Jardin 2</em> camera sync automations are in the companion repo at <a href="https://github.com/mmornati/arlo-base-station/blob/main/home-assistant/automations/arlo_sync.yaml"  target="_blank" rel="noreferrer"><code>home-assistant/automations/arlo_sync.yaml</code></a>. Here is the <em>Portail</em> arm sync as a representative example:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">camera_portail_arm_disarm_sync</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Camera Portail Arm/Disarm Sync&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.camera_portail_armed</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">choose</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">              </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.camera_portail_armed</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">              </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">sequence</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.camera_portail_arm</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">              </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">                </span><span class="nt">arm</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">default</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.camera_portail_arm</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="nt">arm</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span></span></span></code></pre></div></div>
+<p>The LED sync has the same shape with <code>led: true</code> / <code>false</code> instead of <code>arm</code>. Four automations, eight <code>rest_command</code> invocations, eight toggles total. The whole loop from &ldquo;user clicks the toggle in HA&rdquo; to &ldquo;camera&rsquo;s PIR state changes&rdquo; is about 30 ms on the LAN because nothing has to round-trip through the Arlo cloud.</p>
+
+<h2 class="relative group">The <code>arlo_wake</code> Machinery — The Battery-Life Hack
+    <div id="the-arlo_wake-machinery--the-battery-life-hack" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-arlo_wake-machinery--the-battery-life-hack" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This is the most important piece of the integration, and the one that decides whether the camera fleet lasts two weeks or two months on a single solar charge. The mirror of the Arlo app&rsquo;s UX where every camera is &ldquo;always there&rdquo; is exactly what drains the batteries. The reality with custom RTSP is that the camera&rsquo;s RTSP port is closed by default, and waking it up costs 10–14 seconds and a non-trivial amount of battery. You only want to wake it when something is actually happening.</p>
+<p>How non-trivial? I measured it: with the keepalive beacon at 60 seconds, the cameras armed, and the dashboard polling snapshots, the fleet lost roughly <strong>3% of battery per hour</strong> overnight — a full charge gone in a day and a half. The <a href="https://blog.mornati.net/integrating-self-hosted-arlo-with-home-assistant/#measured-battery-drain--the-real-numbers" >battery drain chapter</a> below shows every measurement. That is why the wake dial exists, and why the whole <code>arlo_wake</code> machinery above was built the way it was.</p>
+<p>The <code>arlo_wake</code> package in <code>packages/arlo_wake.yaml</code> solves this with three components: a mode selector, an interval input, and a script that performs the wake-then-snapshot pipeline. Then nine automations route the wake triggers based on the mode.</p>
+
+<h3 class="relative group">The mode selector
+    <div id="the-mode-selector" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-mode-selector" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">input_select</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_wake_mode</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Wake Mode&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:camera-control</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">options</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;off&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;periodic&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;on-demand&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">initial</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;periodic&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">input_number</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_wake_interval_minutes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Wake Interval (min)&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:timer-outline</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">min</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">max</span><span class="p">:</span><span class="w"> </span><span class="m">60</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">step</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">initial</span><span class="p">:</span><span class="w"> </span><span class="m">15</span></span></span></code></pre></div></div>
+<p>Three modes:</p>
+<ul>
+<li><strong><code>off</code></strong> — no automatic wake. The cameras sleep until one of the manual triggers fires (PIR alert via <code>arlo-cam-api</code> webhooks, or a button press). Best for long absences.</li>
+<li><strong><code>periodic</code></strong> <em>(default)</em> — the <code>arlo_wake_periodic</code> automation fires every 15 minutes (<code>time_pattern: minutes: &quot;/15&quot;</code>) and runs the full wake-then-snapshot pipeline for all four cameras. This keeps the cameras warm enough that any RTSP connection attempt succeeds within a couple of seconds. The 15-minute interval is a balance: shorter is friendlier to real-time RTSP, longer is friendlier to battery.</li>
+<li><strong><code>on-demand</code></strong> — the four <code>arlo_wake_on_view_&lt;cam&gt;</code> automations fire when the HA camera entity transitions from <code>idle</code> to <code>streaming</code>. HA only attempts to transition to <code>streaming</code> when the Lovelace card is being viewed, so the wake happens exactly when the user is looking. Best for live dashboards; worst for snap-decision alerts.</li>
+</ul>
+<p>The <code>arlo_wake_interval_minutes</code> <code>input_number</code> lets you push the periodic interval up to 60 minutes (great for vacation) or down to 1 minute (great for demos and live debugging). The nine automations all reference it via <code>states('input_number.arlo_wake_interval_minutes')</code> (or, in the periodic case, the implicit 15-min rate).</p>
+
+<h3 class="relative group">The wake REST commands
+    <div id="the-wake-rest-commands" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-wake-rest-commands" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Four <code>*_wake_*</code> commands, one per camera. They POST <code>{&quot;active&quot;: true, &quot;duration&quot;: 1800}</code> to <code>/device/&lt;serial&gt;/userstreamactive</code> with an 8-second timeout — long enough that a slow camera wake still succeeds, short enough that an unresponsive camera does not block the script:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">rest_command</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_wake_jardin_1</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/userstreamactive&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;active&#34;: true, &#34;duration&#34;: 1800}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="m">8</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_wake_jardin_2</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/userstreamactive&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;active&#34;: true, &#34;duration&#34;: 1800}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="m">8</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_wake_portail</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/userstreamactive&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;active&#34;: true, &#34;duration&#34;: 1800}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="m">8</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_wake_entree</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:5000/device/XXXXXXXXXXXX/userstreamactive&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">content_type</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;application/json&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">payload</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;active&#34;: true, &#34;duration&#34;: 1800}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="m">8</span></span></span></code></pre></div></div>
+<p>The <code>duration: 1800</code> field is the minutes-to-keep-streaming-open hint. The basestation emulator stores this in memory and the camera&rsquo;s RTSP port stays open for 30 minutes after the last successful wake. After 30 minutes of no clients, the camera goes back to sleep on its own — exactly the on-demand property from MediaMTX in Post 2.</p>
+<p>The <code>*_snapshot_*</code> commands are the same idea, but for the <code>arlo-snapshot</code> sidecar:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_snapshot_jardin_1</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:8000/snapshot/XXXXXXXXXXXX&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="m">30</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_snapshot_jardin_2</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:8000/snapshot/XXXXXXXXXXXX&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="m">30</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_snapshot_portail</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:8000/snapshot/XXXXXXXXXXXX&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="m">30</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_snapshot_entree</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;http://192.168.1.48:8000/snapshot/XXXXXXXXXXXX&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">method</span><span class="p">:</span><span class="w"> </span><span class="l">POST</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="m">30</span></span></span></code></pre></div></div>
+<p>The 30-second timeout covers the worst case: the camera is fully asleep, the <code>userstreamactive</code> POST has to wake it up (10–14 s), the sidecar has to open the RTSP stream (3–5 s), AV has to decode a frame (1–2 s), and the encoder has to write a JPEG (sub-second). 30 s is comfortable.</p>
+
+<h3 class="relative group">The <code>script.arlo_wake_all</code> pipeline
+    <div id="the-scriptarlo_wake_all-pipeline" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-scriptarlo_wake_all-pipeline" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The whole pipeline is one script. The structure is <em>parallel wake → 6-second delay → parallel snapshot</em>. The 6-second delay is the magic number — it matches <code>STREAM_WARMUP_SEC=6</code> in <code>arlo-snapshot</code>&rsquo;s environment (Post 2), and it is the time the camera needs after the wake POST before the RTSP port is actually reachable:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">script</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">arlo_wake_all</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Wake All Cameras&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:camera-array</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sequence</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">parallel</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_wake_jardin_1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_wake_jardin_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_wake_portail</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_wake_entree</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">delay</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;00:00:06&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">parallel</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_snapshot_jardin_1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_snapshot_jardin_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_snapshot_portail</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_snapshot_entree</span></span></span></code></pre></div></div>
+<p>The four wake POSTs run in parallel. The 6-second delay is essential — without it, the snapshot POSTs would race the wakes and most of them would time out. The four snapshot POSTs also run in parallel. Total time: 6 s + (max camera wake time) ≈ 16 s. Four cameras, four fresh JPEG snapshots, ready for the Lovelace cards to pick up.</p>
+
+<h3 class="relative group">The nine automations
+    <div id="the-nine-automations" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-nine-automations" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The periodic wake is the simplest:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">automation</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_wake_periodic</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Wake Periodic&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Periodically wakes all Arlo cameras to keep them reachable for RTSP&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">trigger</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">platform</span><span class="p">:</span><span class="w"> </span><span class="l">time_pattern</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">minutes</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;/15&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">condition</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_select.arlo_wake_mode</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;periodic&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">action</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">script.arlo_wake_all</span></span></span></code></pre></div></div>
+<p>The <code>time_pattern: minutes: &quot;/15&quot;</code> means every 15 minutes (the leading <code>/</code> is HA&rsquo;s &ldquo;every N&rdquo; syntax). The condition gates the action on the mode being <code>periodic</code>. If the mode is <code>off</code> or <code>on-demand</code>, the automation does nothing.</p>
+<p>The four <code>*_on_view_*</code> automations fire when the HA camera entity transitions from <code>idle</code> to <code>streaming</code>. That transition happens when the Lovelace card is being viewed and HA is trying to open the RTSP stream. The gateway to the wake is the same REST command, but the action is the single-camera wake, not the full script:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_wake_on_view_jardin_1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Wake on View - Jardin 1&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">trigger</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">platform</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">camera.garden_arlo_jardin_1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">from</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;idle&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">to</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;streaming&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">condition</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_select.arlo_wake_mode</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;on-demand&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">action</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_wake_jardin_1</span></span></span></code></pre></div></div>
+<p>The four <code>*_on_view_*</code> automations (one per camera) are identical in shape: they watch <code>camera.garden_arlo_&lt;cam&gt;</code>, gate on <code>on-demand</code>, and fire the matching <code>rest_command.arlo_wake_&lt;cam&gt;</code>.</p>
+<p>The four <code>*_on_pir_*</code> automations are the always-on piece. They watch the <code>*_pir_triggers</code> template sensor — which is the camera&rsquo;s own PIR counter from <code>/device/&lt;serial&gt;</code> — and fire whenever the counter increments. The <code>above: &quot;{{ states('sensor.arlo_jardin_1_pir_triggers') | int(0) }}&quot;</code> template is the standard &ldquo;any increment&rdquo; trigger. The conditions gate on three things: the wake mode being <em>not</em> <code>off</code>, the master <code>input_boolean.arlo_armed</code> being on, and the camera&rsquo;s own <code>input_boolean.camera_&lt;cam&gt;_armed</code> being on:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_wake_on_pir_jardin_1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Wake on PIR - Jardin 1&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">trigger</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">platform</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.arlo_jardin_1_pir_triggers</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">above</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ states(&#39;sensor.arlo_jardin_1_pir_triggers&#39;) | int(0) }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">condition</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">and</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">not</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">              </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">                </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_select.arlo_wake_mode</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">                </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;off&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.arlo_armed</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;on&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.camera_jardin_1_armed</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;on&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">action</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_wake_jardin_1</span></span></span></code></pre></div></div>
+<p>The <code>arlo_armed</code> master plus the per-camera <code>camera_&lt;cam&gt;_armed</code> gating means a PIR event only costs battery when you actually care about that camera right now. Disarm the camera (or the whole fleet) and the PIR wakes simply stop firing — the same behaviour as the real Arlo system when you set a mode.</p>
+<p>The result: in <code>off</code> mode, the cameras sleep until you manually trigger something. In <code>on-demand</code> mode, they wake when you look at the Lovelace card. In <code>periodic</code> mode, they wake on a 15-minute cadence AND on PIR triggers. The mode selector is the single dial that lets you decide how aggressively the cameras stay warm.</p>
+<p>The full <code>arlo_wake.yaml</code> package is in the companion repo at <a href="https://github.com/mmornati/arlo-base-station/blob/main/home-assistant/packages/arlo_wake.yaml"  target="_blank" rel="noreferrer"><code>packages/arlo_wake.yaml</code></a>.</p>
+
+<h2 class="relative group">Measured Battery Drain — The Real Numbers
+    <div id="measured-battery-drain--the-real-numbers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#measured-battery-drain--the-real-numbers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Everything above is designed around one constraint: the camera battery. When I first moved the fleet to the self-hosted stack, the defaults were close to &ldquo;always warm&rdquo;, and the numbers I measured overnight were a wake-up call. Here is the full data, so you can see exactly what each knob costs.</p>
+
+<h3 class="relative group">The overnight baseline: 60 s beacon, armed, HA wake, dashboard open
+    <div id="the-overnight-baseline-60-s-beacon-armed-ha-wake-dashboard-open" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-overnight-baseline-60-s-beacon-armed-ha-wake-dashboard-open" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The night of the test (22:41 → 09:30, 10.8 h) ran with the keepalive beacon at 60 s, all cameras <strong>armed</strong>, the HA periodic wake active (15 min), and the Lovelace dashboard open — the configuration most people would start with:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Camera</th>
+					<th>Before</th>
+					<th>After</th>
+					<th>Δ</th>
+					<th>Rate</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Jardin 1</td>
+					<td>42%</td>
+					<td>1%</td>
+					<td><strong>−41%</strong></td>
+					<td><strong>−3.8%/h</strong></td>
+			</tr>
+			<tr>
+					<td>Jardin 2</td>
+					<td>47%</td>
+					<td>17%</td>
+					<td>−30%</td>
+					<td>−2.8%/h</td>
+			</tr>
+			<tr>
+					<td>Entrée</td>
+					<td>80%</td>
+					<td>46%</td>
+					<td>−34%</td>
+					<td>−3.1%/h</td>
+			</tr>
+			<tr>
+					<td>Portail</td>
+					<td>59%</td>
+					<td>100%</td>
+					<td>+41%</td>
+					<td>charging</td>
+			</tr>
+	</tbody>
+</table>
+<p>All three battery cameras lost roughly a third of their charge in a single night. That is a full charge gone in about a day and a half — untenable for a solar-powered fleet.</p>
+<p>But look at the connectivity columns: <code>CameraOffline</code> stayed frozen at 37 s, 15 s, and 34 s all night. <strong>The beacon did its job — no camera dropped off WiFi.</strong> So the overnight drain was <em>not</em> a connectivity problem. As we will see, it was dominated by the cameras being armed with active views: motion-triggered streaming, the HA polling storm, and the HA periodic wake — not the beacon.</p>
+
+<h3 class="relative group">The four drain sources
+    <div id="the-four-drain-sources" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-four-drain-sources" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>I broke the overnight number down into four separate drains:</p>
+<ol>
+<li><strong>Motion-triggered video streaming while armed.</strong> Every PIR event on an armed camera wakes the SoC and streams ~10 s of video. In the overnight window the log shows <strong>116 <code>pirMotionAlert</code> events total</strong> (Jardin 1 = 30, Jardin 2 = 16, Entrée = 12, Portail = 0), and <em>every single one</em> is followed ~10 s later by a <code>motionTimeoutAlert</code> with <code>StreamDuration: 10</code>. This is the smoking gun: the battery cost is a function of <strong>motion frequency in each camera&rsquo;s field of view</strong>, not of the beacon. Jardin 1 — the camera with the busiest view — drained at <strong>~5.8%/h</strong> in the later armed test. The beacon&rsquo;s own CPU wakes (~1–2%/h at 60 s) are real but secondary; a TCP <code>statusRequest</code> is not a real base-station WiFi beacon (the real base station keeps the camera&rsquo;s CPU asleep in 802.11 PS-Poll power-save and only wakes it for an actual event), yet the dominant cost is clearly the streaming.</li>
+<li><strong>The HA snapshot polling storm.</strong> <code>arlo-snapshot</code> logged <strong>986 <code>GET /snapshot/</code> requests in 12 h</strong>, peaking at <strong>658 requests/hour between 18:00 and 20:00</strong>. The culprit was the picture-glance dashboard cards: HA keeps polling the <code>camera_proxy</code> / <code>image_url</code> of every card that has ever been on screen — even after the dashboard is closed. Every poll is a wake (if asleep) plus a JPEG grab.</li>
+<li><strong>The HA periodic wake (<code>userstreamactive</code>).</strong> With <code>duration: 1800</code>, the stream window never closed, so the cameras never slept between the 15-minute ticks. The <code>UserStreamed</code> counter exploded: Jardin 1 <strong>536/h</strong>, Jardin 2 399/h, Entrée 326/h, Portail 1443/h. Compare Entrée&rsquo;s ~5 streams/h baseline → 392/h measured = a <strong>77× amplification</strong>. The wake was firing far more often than intended.</li>
+<li><strong>Snapshot on every wake.</strong> Each wake-then-snapshot cycle opens an RTSP session for ~30 s and grabs a JPEG. Cheap on its own; brutal when multiplied by the three above.</li>
+</ol>
+
+<h3 class="relative group">The 200 s experiment: the deep-sleep trap
+    <div id="the-200-s-experiment-the-deep-sleep-trap" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-200-s-experiment-the-deep-sleep-trap" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>I then pushed the beacon interval to its extreme: <code>BeaconIntervalSeconds: 200</code>, with the cameras <code>Disarmed</code>.</p>
+<p>The result over 3 h: <strong>0% drain</strong> on every camera. But there is no free lunch — the cameras were not conserving energy, they were <strong>asleep</strong>. With a 200 s interval the cameras stopped hearing from a base station often enough and entered deep sleep: the radio is effectively off, port 4000 is closed, and nothing can reach it. The beacon fired on schedule and got &ldquo;no response&rdquo; every cycle. A sleeping camera can only be woken by its own firmware cycle (2–5 h) or by physically pressing the sync button.</p>
+<p>Here is the part we initially got wrong: <strong>the deep sleep was caused by the 200 s interval, not by disarming.</strong> The earlier 60 s test was <em>also</em> <code>Disarmed</code> — and those cameras stayed connected the whole night. Disarming only stops the motion-response streaming; it does not make a camera unreachable. Only an interval that long does that.</p>
+<p>This exposed a second problem: after a container restart, <code>known_devices</code> starts empty, so the beacon has <em>nothing</em> to probe until each camera happens to re-register on its own. That is exactly the bug the DeviceDB seeding in <a href="https://blog.mornati.net/self-hosting-arlo-cam-api-patches-and-improvements/" >Post 2</a>&rsquo;s PR #30 fix addresses.</p>
+<p>The &ldquo;great battery&rdquo; result is real — but only because the cameras are unreachable.</p>
+
+<h3 class="relative group">The ARMED + 100 s test
+    <div id="the-armed--100-s-test" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-armed--100-s-test" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Finally I re-armed the fleet and set the beacon to 100 s — a sane interval — to measure what arming actually costs. The result splits cleanly along motion activity, not the armed flag:</p>
+<ul>
+<li><strong>Portail, armed, zero motion events</strong>: <strong>94% → 94% over 2 h 45 min</strong> — <strong>0% drain</strong> while answering every 100 s beacon. Armed with an empty field of view is essentially free.</li>
+<li><strong>Jardin 1, armed, 30 motion events in the same window</strong>: <strong>100% → 84% (−16%)</strong> ≈ <strong>~5.8%/h</strong> — a 2 h 45 min burst from the camera that sees the most activity.</li>
+</ul>
+<p>So the earlier &ldquo;Portail 100% → 94% ≈ 2%/h&rdquo; reading was actually from the <em>60 s, disarmed</em> run — not the armed test. Corrected: <strong>drain tracks motion events per camera, and arming was never a connectivity fix.</strong></p>
+
+<h3 class="relative group">The honest verdict
+    <div id="the-honest-verdict" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-honest-verdict" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>This stack is not at Arlo level. The real base station <em>is</em> the WiFi AP, so it can keep cameras in a low-power active state on its own network; a TCP beacon every 100 s is a coarser approximation of that. And unlike the real cloud service, every motion event on an armed camera costs a ~10 s stream of local video. That is the honest trade-off of self-hosting: you trade cloud convenience for full ownership, and you manage battery with configuration instead of Arlo&rsquo;s black-box optimization.</p>
+<p>But with the configuration knobs above you can get a viable solar-powered fleet:</p>
+<ul>
+<li><strong><code>DefaultPIRTargetState</code></strong> — the <em>response-policy</em> switch, not a power switch. <code>Disarmed</code> = PIR fires, camera ignores it (no streaming, ~0% drain, fully reachable as long as the beacon interval stays sane); <code>Armed</code> = motion triggers a ~10 s stream (the real cost — a busy view can hit ~5.8%/h). Arm what you need, disarm what you don&rsquo;t.</li>
+<li><strong><code>BeaconIntervalSeconds</code></strong> — the <em>reachability</em> dial: keep it at 60–100 s. At 200 s cameras deep-sleep and become unreachable for hours; at 60–100 s they stay attached at a negligible cost. This is not a battery dial — motion activity is.</li>
+<li><strong><code>arlo_wake_mode</code></strong> — the HA-side dial from the previous section (<code>off</code> / <code>periodic</code> / <code>on-demand</code>).</li>
+<li><strong><code>scan_interval: 300</code></strong> on the REST sensors — battery percentage does not change in five-minute windows.</li>
+<li><strong>Keep the dashboard closed</strong> — the picture-glance cards poll <code>image_url</code> continuously; that 658 GETs/h storm is the most insidious drain because it is invisible in HA&rsquo;s UI.</li>
+</ul>
+<blockquote><p><strong>The key insight: measure motion events per camera, not battery % alone.</strong> If a camera drains but shows few or no <code>pirMotionAlert</code> events, look elsewhere — a too-sparse beacon (re-registration cycles), snapshot polling storms, or HA polling keeping <code>UserStreamActive=1</code>. If it drains <em>and</em> has many motion alerts, the drain is the armed motion-streaming — disarm it or reduce its sensitivity.</p>
+</blockquote>
+<h2 class="relative group">The Button-Card Templates
+    <div id="the-button-card-templates" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-button-card-templates" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The button-card templates in <code>templates/buttons.yaml</code> are the manual-wake surface. One button per camera, each with a press-action that does the same wake-then-snapshot pipeline as the script, but for one camera at a time:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">button</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Wake Jardin 1&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_wake_btn_jardin_1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:camera-wireless</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">press</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_wake_jardin_1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">delay</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;00:00:06&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_snapshot_jardin_1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Wake Jardin 2&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_wake_btn_jardin_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:camera-wireless</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">press</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_wake_jardin_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">delay</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;00:00:06&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_snapshot_jardin_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Wake Portail&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_wake_btn_portail</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:camera-wireless</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">press</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_wake_portail</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">delay</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;00:00:06&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_snapshot_portail</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Arlo Wake Entree&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">arlo_wake_btn_entree</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:camera-wireless</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">press</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_wake_entree</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">delay</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;00:00:06&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">rest_command.arlo_snapshot_entree</span></span></span></code></pre></div></div>
+<p>The four button entities (<code>button.arlo_wake_jardin_1</code>, etc.) are surfaced on the Lovelace Cameras panel as the &ldquo;Arlo Wake&rdquo; tiles. Tap → wake → 6-second pause → fresh JPEG snapshot. The tile pulses for the duration of the wake, then settles with the new image. The user sees a real-time &ldquo;wake + grab still&rdquo; action that costs roughly 16 seconds of wall time and a 30-second RTSP session on the camera.</p>
+<p>The button-card template is also the easiest way to surface the wake mechanism outside the dashboard — you can fire it from an automation, a script, an NFC tag, or a Telegram bot. The button entity is just a HA entity like any other.</p>
+<p>The full templates file is in the companion repo at <a href="https://github.com/mmornati/arlo-base-station/blob/main/home-assistant/templates/arlo_buttons.yaml"  target="_blank" rel="noreferrer"><code>templates/arlo_buttons.yaml</code></a>.</p>
+
+<h2 class="relative group">The Lovelace Cameras Panel
+    <div id="the-lovelace-cameras-panel" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-lovelace-cameras-panel" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The dashboard is built on the standard picture-entity card, the standard glance card, the standard entities card, and the standard input-select / input-number cards. No custom card is required. The view is named &ldquo;Cameras&rdquo; in the sidebar.</p>
+<p>The view is arranged as a vertical stack with one row per camera. The top of the view has the global controls (mode selector, interval slider). Each row has, from left to right:</p>
+<ol>
+<li>A <strong><code>picture-entity</code> card</strong> for the camera. The <code>camera_view: auto</code> (default) shows the still image from <code>arlo-snapshot</code> by default. Tap or click the card and HA opens the RTSP stream via MediaMTX (<code>rtsp://192.168.1.48:8554/cam1</code> for Jardin 1, <code>cam2</code> for Jardin 2, <code>cam3</code> for Portail, <code>cam4</code> for Entrée). Navigate away and the stream tears down automatically. The camera entities are <code>camera.garden_arlo_jardin_1</code>, <code>camera.garden_arlo_jardin_2</code>, <code>camera.garden_arlo_portail</code>, and <code>camera.garden_arlo_entree</code> — the <code>garden_arlo_</code> prefix is the namespace the <code>generic</code> camera integration uses by default.</li>
+<li>A <strong>glance card</strong> with four entities: battery percentage (<code>sensor.arlo_&lt;cam&gt;_status</code> with <code>device_class: battery</code>), WiFi RSSI (<code>sensor.&lt;cam&gt;_wifi_rssi</code>), temperature (<code>sensor.&lt;cam&gt;_temperature</code>), and the charging state (<code>sensor.&lt;cam&gt;_charging</code>). The glance card puts a small icon and the value on one row, so all four fit on a single horizontal strip.</li>
+<li>A <strong>switches row</strong> with two <code>switch.toggle</code> mappings — one for the <code>input_boolean.camera_&lt;cam&gt;_armed</code> (the shield icon) and one for the <code>input_boolean.camera_&lt;cam&gt;_led</code> (the LED icon). The mapping is via the <code>switch.toggle</code> template platform; the input_boolean is the source of truth, and the toggle UI is just a window onto it.</li>
+<li>The <strong>button-card</strong> from the previous section (<code>button.arlo_wake_&lt;cam&gt;</code>). The press-action does the wake-then-snapshot pipeline.</li>
+<li>A <strong>row of badge entities</strong> for the three binary sensors: Spotlight (<code>binary_sensor.&lt;cam&gt;_spotlight</code>), Critical Battery (<code>binary_sensor.&lt;cam&gt;_critical_battery</code>), PIR LED (<code>binary_sensor.&lt;cam&gt;_led</code>). The <code>device_class: light</code> and <code>device_class: battery</code> from the binary sensors give them the right default icons.</li>
+</ol>
+<p>The top of the view has two extra cards:</p>
+<ul>
+<li><strong><code>input_select.arlo_wake_mode</code></strong> — the mode selector. Three options: <code>off</code>, <code>periodic</code>, <code>on-demand</code>. Default is <code>periodic</code>.</li>
+<li><strong><code>input_number.arlo_wake_interval_minutes</code></strong> — the interval slider. Range 1–60, default 15. Affects the periodic wake cadence.</li>
+</ul>
+<p>The whole view is about 5 vertical rows of cards on a desktop browser and 4–5 swipes on a phone. The four cameras are laid out left-to-right on a wide screen and stacked vertically on a phone. The cards resize automatically; no media-query configuration is required.</p>
+<p>The view is reached via the main HA sidebar — the &ldquo;Cameras&rdquo; entry — and the four camera rows are visible at a glance. There is no nested view, no modal, no pop-over. The whole pile is one screen.</p>
+
+<h2 class="relative group">Daily-Use UX
+    <div id="daily-use-ux" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#daily-use-ux" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Once the dashboard is built, the user interaction loop is short and predictable:</p>
+<ul>
+<li><strong>Wake Mode selector at the top of the Cameras panel.</strong> <code>off</code> (no auto-wake, cameras sleep until you trigger them), <code>periodic</code> (every 15 minutes, the default), <code>on-demand</code> (wake only when the Lovelace card is being viewed). On vacation, keep the cameras armed (PIR stays active) and leave the mode on <code>on-demand</code> or <code>periodic</code>; disarm what you don&rsquo;t need to cut the wake cost. On a normal day, leave it on <code>periodic</code>.</li>
+<li><strong>PIR event triggers an immediate wake + snapshot.</strong> The <code>arlo_wake_on_pir_&lt;cam&gt;</code> automations fire whenever the camera&rsquo;s PIR counter increments — but only when the camera (and the fleet) is armed. Mode is <code>off</code>, or the camera is disarmed → no wake. Otherwise → wake, then 6 s later a fresh JPEG is in the sidecar&rsquo;s in-memory store. The Lovelace card picks up the new image on the next refresh tick.</li>
+<li><strong>Manual wake via the button-card.</strong> Tap the &ldquo;Arlo Wake&rdquo; tile for the camera you want. The button pulses for ~16 seconds. A fresh JPEG appears in the camera card. The same pipeline runs whether you triggered it from the dashboard or from a Telegram bot.</li>
+<li><strong>Arm/Disarm via the toggle switches.</strong> The <code>input_boolean.camera_&lt;cam&gt;_armed</code> toggle on the dashboard. Toggle off → ARM rest command fires with <code>arm: false</code> → camera&rsquo;s PIRTargetState goes to <code>Disarmed</code>. Toggle on → ARM rest command fires with <code>arm: true</code> → camera&rsquo;s PIRTargetState goes to <code>Armed</code>. The whole round-trip is ~30 ms.</li>
+<li><strong>PIR LED toggle.</strong> Same pattern as arm/disarm. The <code>input_boolean.camera_&lt;cam&gt;_led</code> toggle, the <code>camera_&lt;cam&gt;_led_sync</code> automation, the <code>rest_command.camera_&lt;cam&gt;_led</code> POST. The LED on the front of the camera lights up when the toggle is on.</li>
+</ul>
+<p>The 15-minute periodic cadence is the workhorse. It keeps the cameras on a predictable wake cycle so the RTSP connection succeeds within ~2 seconds when you tap the camera card. Without it, the first RTSP attempt after a long sleep would take the full 10–14 seconds of camera wake-up time, which feels like a frozen page.</p>
+<p>The periodic mode is also the reason the integration works well during demos. If you show the dashboard to someone and they tap a camera, the wake is already in flight from the last periodic tick, so the stream opens in ~2 seconds. The &ldquo;feels instant&rdquo; experience of the Arlo app is mostly the periodic wake.</p>
+
+<h2 class="relative group">Limitations and What&rsquo;s Next
+    <div id="limitations-and-whats-next" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#limitations-and-whats-next" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A few rough edges remain:</p>
+<ul>
+<li><strong>No CVR.</strong> Continuous video recording is a cloud-only feature. The local setup gives you on-demand snapshots and on-demand RTSP; it does not give you a 24/7 timeline. For that you would need a separate recorder (e.g. Frigate) and even then, the local emulator lacks the <code>MotionStreamed</code> event history that would let you rewind.</li>
+<li><strong>No AI detection.</strong> The PIR sensor triggers on any motion — leaves, headlights, shadows. The original Arlo cloud has smart alerts (person, vehicle, package, animal) that filter out the noise. Reproducing that locally would require a CV pipeline (Frigate + Coral, or a remote API), which is out of scope for this project.</li>
+<li><strong><code>userstreamactive</code> does not persist across <code>arlo-cam-api</code> restarts.</strong> When the basestation emulator restarts, the in-memory state of which cameras had a user stream active is lost. The cameras recover on their own (they detect the TCP disconnect and re-register), but the first <code>userstreamactive</code> call after a restart is slower because the RTSP server has to come up from scratch.</li>
+<li><strong>No motion-zone configuration via API.</strong> Activity zones are a cloud-only feature on the official Arlo firmware. Configuring them requires the Arlo app, which defeats the purpose of self-hosting. A custom basestation implementation could in principle push zone definitions to the camera, but the protocol is undocumented.</li>
+<li><strong>No thumbnail proxy for recordings.</strong> Recordings are saved to <code>/recordings</code> as raw video segments; there is no API to fetch a thumbnail at <code>t=10s</code> for a given recording. For now I just take a fresh snapshot via <code>arlo-snapshot</code> when I want a still.</li>
+<li><strong><code>aarlo</code> is a cloud client; the REST sensors are the real battery source.</strong> <code>pyaarlo</code> reads battery and device state from the Arlo cloud API, not from the cameras or the local emulator. Once the cameras leave the cloud, the <code>sensor.aarlo_battery_level_*</code> entities freeze at the last value the cloud reported and eventually go <code>unavailable</code> — there is no local path for them to refresh from. The REST sensors in <code>sensor.arlo_&lt;cam&gt;_status</code> read the same <code>BatPercent</code> attribute directly from the local emulator&rsquo;s <code>/device/&lt;serial&gt;</code> endpoint, so they keep working with no cloud dependency.</li>
+</ul>
+<p>None of these are blockers. They are nice-to-haves that I will get to when I get to them.</p>
+
+<h2 class="relative group">Series Close
+    <div id="series-close" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#series-close" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This is the third and final post in the series. From the <a href="https://blog.mornati.net/replacing-arlo-base-station-with-a-netgear-orbi-router/" >networking layer in Post 1</a>, through the <a href="https://blog.mornati.net/self-hosting-arlo-cam-api-patches-and-improvements/" >services and upstream PRs in Post 2</a>, to the Home Assistant integration in this post, you now have a full open-source replacement for the proprietary Arlo base station. Every piece runs on your own hardware, every line of configuration is in version control, every upstream contribution is documented, and the only ongoing cost is the electricity to run the mini PC.</p>
+<p>The companion repo at <a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">github.com/mmornati/arlo-base-station</a> holds every file referenced in all three posts, with the production copies, the patches, the docker-compose, and the Home Assistant YAML in one place. Fork it, send PRs, file issues, and tell me what works for you.</p>
+<p>Thanks for reading.</p>
+
+<h2 class="relative group">Read the Rest of the Series
+    <div id="read-the-rest-of-the-series" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#read-the-rest-of-the-series" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><a href="https://blog.mornati.net/replacing-arlo-base-station-with-a-netgear-orbi-router/" >Post 1 — Networking &amp; Gateway Hack</a></li>
+<li><a href="https://blog.mornati.net/self-hosting-arlo-cam-api-patches-and-improvements/" >Post 2 — Services &amp; upstream PRs</a></li>
+<li><a href="https://github.com/mmornati/arlo-base-station"  target="_blank" rel="noreferrer">Companion repository</a></li>
+</ul>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/integrating-self-hosted-arlo-with-home-assistant/cover.jpg"/></item></channel></rss>

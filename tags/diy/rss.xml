@@ -1,0 +1,608 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Diy on Mornati Blog</title><link>https://blog.mornati.net/tags/diy/</link><description>Recent content in Diy on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Tue, 25 Aug 2026 09:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/diy/rss.xml" rel="self" type="application/rss+xml"/><item><title>The Sump Pump in the Spotlight: Monitoring Hidden Infrastructure with Home Assistant</title><link>https://blog.mornati.net/monitoring-the-sump-pump-with-home-assistant/</link><pubDate>Tue, 25 Aug 2026 09:00:00 +0000</pubDate><guid>https://blog.mornati.net/monitoring-the-sump-pump-with-home-assistant/</guid><description>A Zigbee smart plug, nine automations, and one invisible pump that saves the house from flooding - the &amp;ldquo;invisible device&amp;rdquo; pattern, monitored with Home Assistant.</description><content:encoded><![CDATA[<p>My cellar has a pump that saves the house, and until a few months ago the only way I knew it still worked was by listening for it. A sump pump (pompe de relevage) sits in a pit in the cellar, collects the groundwater that seeps in, and pushes it out to the drain. When it works, nobody notices. When it fails — stuck float, burned motor, tripped breaker — water rises quietly until the cellar floods.</p>
+<p>That&rsquo;s the definition of hidden infrastructure: invisible, critical, and silent until it&rsquo;s expensive. This post is about how I put mine in the spotlight with Home Assistant — what I monitor, the actual YAML, and the real numbers from my live instance.</p>
+<blockquote><p><strong>Honest setup note first.</strong> Every automation in this post is <strong>live in my config right now</strong>. I pulled the YAML directly from <code>automations.yaml</code> and verified the live state via the API before writing: all nine automations are enabled, and the last forced-off event dates back to October 2025. What you see below is what runs today.</p>
+</blockquote><p><strong>Disclaimer:</strong> I am not a plumber or an electrician. Sump pumps and cellar drainage are my field notes from one house in northern France, not installation advice for yours. A pump that runs dry or a flooded cellar can damage things; monitor, but never skip the physical maintenance.</p>
+
+<h2 class="relative group">TL;DR — what could fail, what HA does
+    <div id="tldr--what-could-fail-what-ha-does" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#tldr--what-could-fail-what-ha-does" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Failure mode</th>
+					<th>What Home Assistant does</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Pump runs too long (stuck float, blockage)</td>
+					<td>Warning at 2 min, anomaly alert at 5 min</td>
+			</tr>
+			<tr>
+					<td>Pump keeps restarting without fixing itself</td>
+					<td>3 retries, then <strong>forced shutdown</strong> + 24 h lockout</td>
+			</tr>
+			<tr>
+					<td>Pump never starts again after a forced-off</td>
+					<td>Auto-reactivation after 24 h</td>
+			</tr>
+			<tr>
+					<td>Pump hasn&rsquo;t run in 48 h (stuck float, outage)</td>
+					<td>&ldquo;Not started&rdquo; alert every 6 h</td>
+			</tr>
+			<tr>
+					<td>Any run at all</td>
+					<td>Full tracking: start/stop timestamps, runtime, energy</td>
+			</tr>
+			<tr>
+					<td>Week in review</td>
+					<td>Monday report: run time, energy, last start/stop</td>
+			</tr>
+	</tbody>
+</table>
+<p>The hardware is deliberately boring: <strong>a Zigbee smart plug with power monitoring</strong> (<code>zigbee2mqtt</code> friendly name <code>pompe_cave</code>) that the pump is plugged into. No float sensor, no water-level probe — everything is inferred from the power draw. The pump tells us everything we need just by how much electricity it consumes.</p>
+<hr>
+
+<h2 class="relative group">Why monitor hidden infrastructure
+    <div id="why-monitor-hidden-infrastructure" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-monitor-hidden-infrastructure" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The &ldquo;invisible device&rdquo; pattern is everywhere: the sewage pump, the circulation pump on your heating, the freezer in the garage, the UPS under the desk. You only think about them when they stop, and by then the damage is done.</p>
+<p>For a sump pump the stakes are concrete. Groundwater rises; the pump cycles; if it stops cycling the cellar floods within hours. A monitoring layer doesn&rsquo;t fix the pump — it fixes the <em>surprise</em>. You find out at 14:00 via a notification instead of at 19:00 ankle-deep in water.</p>
+<p>There&rsquo;s a second, subtler reason: <strong>pumps degrade slowly</strong>. A float that gets stiffer, an impeller that starts clogging — the symptoms show up as <em>changed run patterns</em> long before a hard failure. Tracking the pattern is how you catch them early.</p>
+<hr>
+
+<h2 class="relative group">Hardware: how HA sees the pump
+    <div id="hardware-how-ha-sees-the-pump" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#hardware-how-ha-sees-the-pump" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The pump runs on mains power through a Zigbee smart plug with a power meter. In Home Assistant this shows up as a cluster of entities:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Entity</th>
+					<th>What it reports</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>sensor.pompe_cave_power_2</code></td>
+					<td>Instant power draw in W (0 W = idle)</td>
+			</tr>
+			<tr>
+					<td><code>sensor.pompe_cave_energy_2</code></td>
+					<td>Device-side energy counter in kWh</td>
+			</tr>
+			<tr>
+					<td><code>switch.pompe_cave_2</code></td>
+					<td>The physical plug itself (off = pump has no power)</td>
+			</tr>
+			<tr>
+					<td><code>binary_sensor.pompe_cave</code></td>
+					<td>Template: power &gt; 5 W → <code>on</code> (the pump is running)</td>
+			</tr>
+			<tr>
+					<td><code>sensor.pompe_cave_on_today</code> / <code>on_weekly</code></td>
+					<td><code>history_stats</code> run time today / last 7 days</td>
+			</tr>
+	</tbody>
+</table>
+<p>The binary sensor is the heart of everything. It turns a continuous wattage reading into a clean on/off signal that every automation below can trigger on:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># templates/sensors.yaml</span><span class="w">
+</span></span></span><span class="line"><span class="cl">- <span class="nt">binary_sensor</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">pompe_cave_running</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave Running&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:pump</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">device_class</span><span class="p">:</span><span class="w"> </span><span class="l">running</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">        {% set power = states(&#39;sensor.pompe_cave_power_2&#39;) %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">        {% if power in [&#39;unavailable&#39;, &#39;unknown&#39;, &#39;none&#39;] or power == &#39;&#39; %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">          {{ &#39;off&#39; }}
+</span></span></span><span class="line"><span class="cl"><span class="sd">        {% else %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">          {{ &#39;on&#39; if power | float &gt; 5.0 else &#39;off&#39; }}
+</span></span></span><span class="line"><span class="cl"><span class="sd">        {% endif %}</span></span></span></code></pre></div></div>
+<p>The <code>&gt; 5.0 W</code> threshold matters: it filters out the plug&rsquo;s own idle draw and any measurement noise, so only a <em>real</em> pump run counts as <code>on</code>.</p>
+<p>Two template sensors complete the picture. One converts the tracked timestamps into hours since the last start (999 when never started), the other computes the current run length in minutes:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">sensor</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">unique_id</span><span class="p">:</span><span class="w"> </span><span class="l">pompe_cave_hours_since_last_start</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave Hours Since Last Start&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">unit_of_measurement</span><span class="p">:</span><span class="w"> </span><span class="l">h</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:clock-outline</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">        {% set last = states(&#39;input_datetime.pompe_cave_last_started&#39;) %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">        {% if last in [&#39;unavailable&#39;, &#39;unknown&#39;, &#39;none&#39;, &#39;&#39;] %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">          {{ 999 }}
+</span></span></span><span class="line"><span class="cl"><span class="sd">        {% else %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">          {{ ((now() - as_datetime(last)) / 3600) | round(1) }}
+</span></span></span><span class="line"><span class="cl"><span class="sd">        {% endif %}</span></span></span></code></pre></div></div>
+<hr>
+
+<h2 class="relative group">The automations, one by one
+    <div id="the-automations-one-by-one" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-automations-one-by-one" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">A. Start/stop tracking
+    <div id="a-startstop-tracking" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#a-startstop-tracking" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Two automations record every run by watching the binary sensor flip. When the pump starts, we stamp <code>input_datetime.pompe_cave_last_started</code>; when it stops, <code>input_datetime.pompe_cave_last_stopped</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">pompe_cave_track_start</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave - Suivi demarrage&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">binary_sensor.pompe_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">from</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">to</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_datetime.set_datetime</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_datetime.pompe_cave_last_started</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">datetime</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ now() }}&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">pompe_cave_track_stop</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave - Suivi arret&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">binary_sensor.pompe_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">from</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">to</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_datetime.set_datetime</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_datetime.pompe_cave_last_stopped</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">datetime</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ now() }}&#34;</span></span></span></code></pre></div></div>
+<p>These two timestamps are the backbone of every other automation — the runtime, the &ldquo;not started&rdquo; alert, and the weekly report all read from them.</p>
+
+<h3 class="relative group">B. Anomaly detection (with retries and a lockout)
+    <div id="b-anomaly-detection-with-retries-and-a-lockout" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#b-anomaly-detection-with-retries-and-a-lockout" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The pump runs in bursts of about a minute. If it runs for <strong>5 minutes straight</strong>, something is wrong — a blocked discharge, a stuck float, a pump fighting water it can&rsquo;t move. This is the heart of the system, so it&rsquo;s the most defensive automation:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">pompe_cave_anomalie_detection</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave - Detection d&#39;anomalie&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">max_exceeded</span><span class="p">:</span><span class="w"> </span><span class="l">silent</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.pompe_cave_power_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">above</span><span class="p">:</span><span class="w"> </span><span class="m">0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">for</span><span class="p">:</span><span class="w"> </span><span class="m">00</span><span class="p">:</span><span class="m">05</span><span class="p">:</span><span class="m">00</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.pompe_cave_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.pompe_cave_force_disable</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe cave - Detection d&#39;anomalie (5 min).&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.pompe_cave_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_number.increment</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_number.pompe_cave_retry_count</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">delay</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">delay</span><span class="p">:</span><span class="w"> </span><span class="m">00</span><span class="p">:</span><span class="m">02</span><span class="p">:</span><span class="m">00</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_on</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.pompe_cave_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">delay</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">delay</span><span class="p">:</span><span class="w"> </span><span class="m">00</span><span class="p">:</span><span class="m">01</span><span class="p">:</span><span class="m">00</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">choose</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.pompe_cave_power_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">above</span><span class="p">:</span><span class="w"> </span><span class="m">0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_number.pompe_cave_retry_count</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">above</span><span class="p">:</span><span class="w"> </span><span class="m">2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">sequence</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe cave - Desactivation forcee (apres 3 essais).&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.pompe_cave_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.turn_on</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.pompe_cave_force_disable</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_datetime.set_datetime</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_datetime.pompe_cave_last_forced_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">datetime</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;{{ now() }}&#34;</span></span></span></code></pre></div></div>
+<p>The logic is a retry ladder: power on for 5 min → cut power, alert, count one retry; wait 2 minutes; power back on; wait 1 minute; if it&rsquo;s <strong>still drawing power and we&rsquo;ve done this 3 times</strong> → give up. The pump is forced off, the <code>pompe_cave_force_disable</code> lockout is raised so nothing retries it automatically, and the forced-off time is stamped. After three attempts and a 5-minute nonstop run, leaving it running is riskier than leaving it off.</p>
+<p>This is the &ldquo;why monitors fail differently than people&rdquo; moment: a human would eventually notice the pump never stopping. Home Assistant notices after 5 minutes, reacts, and tells us about it — without us being anywhere near the cellar.</p>
+
+<h3 class="relative group">C. Forced reactivation after 24 h
+    <div id="c-forced-reactivation-after-24-h" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#c-forced-reactivation-after-24-h" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>A forced-off pump is protected from burning itself out — but a disabled pump is also a <em>flooded</em> cellar waiting to happen. So the lockout self-expires after 24 hours:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">pompe_cave_restart_once_a_day</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave - Reactivation forcee apres 24h&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">time_pattern</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">hours</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;/1&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.pompe_cave_force_disable</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">template</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">value_template</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">      {% set last_off = as_timestamp(states(&#39;input_datetime.pompe_cave_last_forced_off&#39;)) %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">      {% set since = (now().timestamp() - last_off) | int %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">      {{ since &gt; 86400 }}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.turn_off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.pompe_cave_force_disable</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">input_number.set_value</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_number.pompe_cave_retry_count</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="m">0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">switch.turn_on</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">target</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">switch.pompe_cave_2</span></span></span></code></pre></div></div>
+<p>Every hour it checks: is the lockout on, and has it been more than 24 h since the forced-off? If yes, clear the counters and give the pump power back. The pump gets a second chance — and if the problem is still there, the anomaly detection catches it again. If the float is physically stuck, this single test also acts as a <strong>manual test cycle</strong>: it powers the pump for a moment, and if the water has drained in the meantime, the run ends cleanly.</p>
+
+<h3 class="relative group">D. &ldquo;Not started&rdquo; and &ldquo;running too long&rdquo; alerts
+    <div id="d-not-started-and-running-too-long-alerts" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#d-not-started-and-running-too-long-alerts" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Two alerts cover the opposite failure: the pump that <em>should</em> have run and didn&rsquo;t.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">pompe_cave_alert_not_started</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave - Pas demarree depuis longtemps&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">time_pattern</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">hours</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;/6&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">template</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">value_template</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">      {% set last = states(&#39;input_datetime.pompe_cave_last_started&#39;) %}
+</span></span></span><span class="line"><span class="cl"><span class="sd">      {{ last != &#39;&#39; and states(&#39;sensor.pompe_cave_hours_since_last_start&#39;) | float &gt; 48 }}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.pompe_cave_force_disable</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;-</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Pompe cave pas demarree depuis longtemps.
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Dernier demarrage: {{ states(&#39;input_datetime.pompe_cave_last_started&#39;) }}.
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Heures depuis: {{ states(&#39;sensor.pompe_cave_hours_since_last_start&#39;) }}h</span></span></span></code></pre></div></div>
+<p>Every 6 hours, if the pump hasn&rsquo;t started in more than 48 hours, a notification reminds us. In a dry season this can fire legitimately (my pump barely ran during the summer), so the message carries the actual &ldquo;hours since&rdquo; value — it&rsquo;s a nudge, not a panic.</p>
+<p>The companion alert fires when a run <em>does</em> happen but refuses to end:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">pompe_cave_alert_running_too_long</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave - Fonctionnement prolonge&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">max_exceeded</span><span class="p">:</span><span class="w"> </span><span class="l">silent</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">numeric_state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">sensor.pompe_cave_power_2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">above</span><span class="p">:</span><span class="w"> </span><span class="m">0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">for</span><span class="p">:</span><span class="w"> </span><span class="m">00</span><span class="p">:</span><span class="m">10</span><span class="p">:</span><span class="m">00</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">binary_sensor.pompe_cave</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">input_boolean.pompe_cave_force_disable</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">state</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;-</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Pompe cave - Fonctionnement prolonge (10 min).
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Puissance: {{ states(&#39;sensor.pompe_cave_power_2&#39;) }}W.
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Duree: {{ states(&#39;sensor.pompe_cave_current_runtime_minutes&#39;) }}min</span></span></span></code></pre></div></div>
+<p>A 10-minute continuous run is beyond anything a healthy pump needs — the alert is the last word before (or in parallel with) the anomaly ladder, and it includes the live power draw so we can tell a full-current pump from a struggling one.</p>
+<p>There&rsquo;s also a gentler first stage, <code>notify_pompe_cave_problem</code>, that raises a warning at the 2-minute mark — a heads-up that the pump is running long, before the 5-minute anomaly escalation kicks in.</p>
+
+<h3 class="relative group">E. The weekly report
+    <div id="e-the-weekly-report" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#e-the-weekly-report" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Every Monday at 08:00, a single notification summarizes the week — run time, energy, last activity:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l">pompe_cave_weekly_report</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave - Rapport Hebdomadaire&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">time</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">at</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;08:00:00&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">condition</span><span class="p">:</span><span class="w"> </span><span class="l">time</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">weekday</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="l">mon</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">title</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;-</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Rapport hebdomadaire pompe cave.
+</span></span></span><span class="line"><span class="cl"><span class="sd">        ON cette semaine: {{ states(&#39;sensor.pompe_cave_on_weekly&#39;) }}h.
+</span></span></span><span class="line"><span class="cl"><span class="sd">        ON aujourd&#39;hui: {{ states(&#39;sensor.pompe_cave_on_today&#39;) }}h.
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Energie: {{ states(&#39;sensor.pompe_cave_energy_2&#39;) }} kWh.
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Dernier demarrage: {{ states(&#39;input_datetime.pompe_cave_last_started&#39;) }}.
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Dernier arret: {{ states(&#39;input_datetime.pompe_cave_last_stopped&#39;) }}.
+</span></span></span><span class="line"><span class="cl"><span class="sd">        Heures depuis demarrage: {{ states(&#39;sensor.pompe_cave_hours_since_last_start&#39;) }}h</span></span></span></code></pre></div></div>
+<p>The report is where the &ldquo;monitor the pattern&rdquo; idea pays off: weeks that show suddenly more run time, or a run that never stops, stand out in a single glance. A float that&rsquo;s slowly stiffening shows up as a trending weekly number before it becomes an actual failure.</p>
+
+<h3 class="relative group">The supporting cast: inputs
+    <div id="the-supporting-cast-inputs" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-supporting-cast-inputs" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Several <code>input_*</code> helpers back these automations. The most important is the lockout toggle:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># components/input_boolean.yaml</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">pompe_cave_force_disable</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave Forcee Off&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">icon</span><span class="p">:</span><span class="w"> </span><span class="l">mdi:power-off</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">initial</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># components/input_number.yaml</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">pompe_cave_retry_count</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Pompe Cave Retry Count&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">min</span><span class="p">:</span><span class="w"> </span><span class="m">0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">max</span><span class="p">:</span><span class="w"> </span><span class="m">5</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">step</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">initial</span><span class="p">:</span><span class="w"> </span><span class="m">0</span></span></span></code></pre></div></div>
+<p>Plus three <code>input_datetime</code> helpers (<code>pompe_cave_last_started</code>, <code>pompe_cave_last_stopped</code>, <code>pompe_cave_last_forced_off</code>) that the tracking and alert automations read and write.</p>
+<hr>
+
+<h2 class="relative group">Real numbers (from my live instance)
+    <div id="real-numbers-from-my-live-instance" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#real-numbers-from-my-live-instance" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I pulled these straight from the statistics API while writing this post — a dry summer day, so today&rsquo;s value is the interesting kind of zero:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Metric</th>
+					<th>Value</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>ON time today</td>
+					<td>0.0 h (dry summer day)</td>
+			</tr>
+			<tr>
+					<td>ON time last 7 days</td>
+					<td>0.55 h total</td>
+			</tr>
+			<tr>
+					<td>ON time/day, last 90 days (mean)</td>
+					<td>~0.13 h (~8 min/day)</td>
+			</tr>
+			<tr>
+					<td>ON time/day, last 90 days (median)</td>
+					<td>0.135 h</td>
+			</tr>
+			<tr>
+					<td>ON time/day, last 90 days (max)</td>
+					<td>0.28 h</td>
+			</tr>
+			<tr>
+					<td>ON time/week, last 90 days (mean)</td>
+					<td>0.35 h</td>
+			</tr>
+			<tr>
+					<td>Total energy, device counter</td>
+					<td>67.78 kWh</td>
+			</tr>
+			<tr>
+					<td>Last run</td>
+					<td>2026-08-22 18:20:55 → 18:21:05 (~10 s)</td>
+			</tr>
+			<tr>
+					<td>Hours since last start</td>
+					<td>3.2 h</td>
+			</tr>
+			<tr>
+					<td>Last forced-off</td>
+					<td>2025-10-14 18:46:48</td>
+			</tr>
+	</tbody>
+</table>
+<p>Two things stand out. First, <strong>typical runs are short</strong> — on 2026-08-16 the logbook shows runs of 1 min 06 s, 8 s, and 1 min 15 s: the pump works in tiny bursts as groundwater trickles in. That&rsquo;s exactly why the 5-minute anomaly threshold works: a healthy run never comes close to it. Second, <strong>dry summers are quiet</strong> — ~8 minutes of pump time per day on average over 90 days, and essentially zero on a summer day. The &ldquo;not started in 48 h&rdquo; alert has to tolerate that, which is why it reports the hours-since value instead of just alarming.</p>
+<p>The forced-off event from October 2025 is worth mentioning: that&rsquo;s the anomaly ladder doing its job once, during a wet winter period, and the system self-recovered via the 24 h reactivation.</p>
+<hr>
+
+<h2 class="relative group">Lessons and tradeoffs
+    <div id="lessons-and-tradeoffs" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lessons-and-tradeoffs" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>False positives are the real risk.</strong> Every threshold I picked (5 W, 2 min, 5 min, 48 h) was chosen to sit far above the normal pattern so alerts are rare and meaningful. The summer quiet period almost guaranteed the &ldquo;not started&rdquo; alert would fire harmlessly — so it carries context instead of crying wolf.</li>
+<li><strong>Cooldowns matter.</strong> The 2-minute/1-minute delays in the anomaly ladder exist so the pump isn&rsquo;t slammed on/off by the automations themselves. Without them, the monitor would <em>create</em> the failures it&rsquo;s watching for.</li>
+<li><strong>Dry vs. rainy periods need different expectations.</strong> In a dry spell the pump may not run for days — that&rsquo;s fine. In a wet spell it runs constantly — also fine. Only <em>changes</em> from the established pattern are suspicious.</li>
+<li><strong>The plug is the cheap sensor.</strong> A Zigbee power-monitoring plug costs a few dozen euros and requires zero plumbing work. The float and the motor already exist — we&rsquo;re just listening to the one signal they already produce.</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Generalizing: a template for any hidden appliance
+    <div id="generalizing-a-template-for-any-hidden-appliance" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#generalizing-a-template-for-any-hidden-appliance" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Nothing here is pump-specific. The same skeleton — a power draw, an on/off binary sensor derived from it, start/stop tracking, an anomaly ladder with a lockout, a &ldquo;didn&rsquo;t run&rdquo; alert, and a periodic report — maps directly onto:</p>
+<ul>
+<li><strong>Sewage / lift pump</strong> — same logic, same thresholds roughly.</li>
+<li><strong>Heating circulation pump</strong> — track runtime, alert on no-runs in winter.</li>
+<li><strong>Freezer / fridge</strong> — alert if the compressor hasn&rsquo;t cycled in hours.</li>
+<li><strong>UPS</strong> — alert on battery age, on-battery events, or a load that changed.</li>
+<li><strong>Any appliance you only notice when it stops.</strong></li>
+</ul>
+<p>The reusable recipe: <em>derive a binary &ldquo;is it doing its job&rdquo; sensor from power, track start/stop timestamps, build a retry-and-lockout ladder for &ldquo;runs but doesn&rsquo;t fix it&rdquo;, alert on &ldquo;should have run and didn&rsquo;t&rdquo;, and summarize weekly.</em> That covers the vast majority of hidden-infrastructure failures.</p>
+<hr>
+
+<h2 class="relative group">Do the same at home, with your AI assistant
+    <div id="do-the-same-at-home-with-your-ai-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#do-the-same-at-home-with-your-ai-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The YAML above is specific to my house: my plug, my entity names, thresholds picked for a pump that runs in one-minute bursts. Copying it would not get you far, you would have to rewrite most of it. What travels from one cellar to another is the recipe below: the intent, the rules, the safeguards, and my real cases as tests. Give it to your own assistant (Claude, ChatGPT, whichever you use), ideally connected to your Home Assistant, and let it start from your devices instead of mine.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: monitoring a cellar sump pump from its power draw (Home Assistant)
+Source: https://blog.mornati.net/monitoring-the-sump-pump-with-home-assistant/
+
+You are going to help me build this monitoring in MY Home Assistant. Do not copy someone else&#39;s code: start from my devices.
+
+BEFORE WRITING ANYTHING
+1. Find the smart plug my pump is plugged into and what it exposes: instant power, energy counter, switch.
+2. Read its power history: idle draw, draw during a run, usual run length, runs per day.
+3. Check which automations already touch this plug and which notification services I have.
+4. Ask me, then wait for my answers: may the automation cut power to the pump, who must be alerted, what a normal run looks like.
+If you have no access to my Home Assistant, ask me instead of assuming.
+
+THE PROBLEM
+A sump pump empties the groundwater that seeps into the cellar. When it fails (stuck float, blocked discharge, burned motor), nobody notices until the cellar floods. I have no level sensor: everything must be inferred from the power draw.
+
+WHAT I WANT
+A. A &#34;pump is running&#34; signal derived from power, and the time of every start and stop.
+B. When a run does not end: a warning, then an alert with a power cut, a pause and a retry.
+C. After several failed retries: forced off, a lockout so nothing restarts the pump, the time recorded.
+D. The lockout expires by itself: power restored, retry counter reset.
+E. An alert when the pump has not started for a long time, with the hours since the last start.
+F. A weekly report: run time, energy, last start and stop.
+
+STARTING THRESHOLDS (to calibrate at my home)
+- Running: power above 5 W.
+- Warning at 2 minutes of continuous run, anomaly at 5, extra alert with live power at 10.
+- Retries: cut, wait 2 minutes, power back, check after 1 minute; give up at the 3rd attempt.
+- Lockout: 24 hours. Not started: more than 48 hours, checked every 6 hours. Report: Monday 08:00.
+These suit a pump whose normal runs last about a minute. Compare with MY history first.
+
+SAFEGUARDS (non negotiable)
+- Plug unavailable or unknown: neither a run nor a stop. Do nothing, cut nothing.
+- Never switch the plug on and off quickly: without the pauses, the monitor creates the failure it watches for.
+- A lockout must always end on its own: a disabled pump is a flooded cellar in waiting.
+- No &#34;not started&#34; alert while the lockout is active.
+
+TEST CASES (real facts from the post)
+1. Runs of 1 min 06 s, 8 s and 1 min 15 s on the same day -&gt; recorded, no alert.
+2. Run from 18:20:55 to 18:21:05 (about 10 s) -&gt; recorded, nothing else.
+3. Continuous run reaching 2 minutes -&gt; warning only, power stays on.
+4. Continuous run reaching 5 minutes -&gt; alert, power cut, one retry counted, power back after 2 minutes.
+5. Still drawing power 1 minute after the 3rd attempt -&gt; forced off, lockout, no restart before 24 hours (it happened once, on 14 October 2025).
+6. Lockout older than 24 hours -&gt; counter back to 0, power restored.
+7. Dry summer, no start for more than 48 hours -&gt; a reminder with the hours elapsed, not an alarm.
+8. Plug briefly unavailable (Zigbee drop) -&gt; nothing recorded, no alert, no power cut.
+
+METHOD
+First give me a short plan and your questions. Then write the automations with my entities, explain every threshold, and show me how to test them against my history before enabling them. Start with tracking and alerts only, and add the power cut and the lockout afterwards.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/monitoring-the-sump-pump-with-home-assistant/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+<hr>
+
+<h2 class="relative group">Disclaimers
+    <div id="disclaimers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#disclaimers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Field notes, not advice.</strong> These are my thresholds for my pump in my cellar in northern France. Your pump, your water table, your wiring are different.</li>
+<li><strong>I am not a plumber or electrician.</strong> The physical side — the pump, the pit, the discharge line — is maintained and installed by professionals; I describe the monitoring layer, not the plumbing.</li>
+<li><strong>Monitoring is not maintenance.</strong> No automation replaces the yearly check, the float test, or cleaning the pit. What HA buys you is <em>time</em>: early detection instead of surprise.</li>
+<li><strong>Zigbee is a mesh, and meshes drop.</strong> My logbook shows an <code>unavailable</code> blip on the plug on 2026-08-16 (a Zigbee hiccup, not a pump failure). Alerts should be designed around the sensor being temporarily blind, not just around pump failures.</li>
+</ul>
+<p>If I were to build this again from scratch, I&rsquo;d keep the same core: a power-monitoring plug, a derived binary sensor, and the retry-with-lockout ladder. That trio turned an invisible pump into a device with a heartbeat — and a cellar I don&rsquo;t have to think about until something actually needs thinking about.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/monitoring-the-sump-pump-with-home-assistant/cover.jpg"/></item></channel></rss>

@@ -1,0 +1,2024 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Hitachi on Mornati Blog</title><link>https://blog.mornati.net/tags/hitachi/</link><description>Recent content in Hitachi on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Wed, 02 Dec 2026 18:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/hitachi/rss.xml" rel="self" type="application/rss+xml"/><item><title>One Valve per Room, and a Heat Pump That Only Listens to Demand</title><link>https://blog.mornati.net/one-valve-per-room-and-a-heat-pump-that-only-listens-to-demand/</link><pubDate>Wed, 02 Dec 2026 18:00:00 +0000</pubDate><guid>https://blog.mornati.net/one-valve-per-room-and-a-heat-pump-that-only-listens-to-demand/</guid><description>Sonoff TRVZB valves that regulate on the room&amp;rsquo;s sensor, a setpoint per room based on time and presence, a heat pump whose setpoint follows the rooms&amp;rsquo; demand, learned wake-up times and heating rates. Then the numbers: about 7 valve openings a day, a battery losing 0.5% a day on the busiest valves, and bedrooms between 18.5 and 19.5 °C. Second episode of the series &amp;ldquo;My heat pump, the right way round&amp;rdquo;.</description><content:encoded><![CDATA[<p>In <a href="https://blog.mornati.net/my-heat-pump-heating-curve-tuned-with-data/" >the first post of this series</a>, I explained how we tuned my heat pump&rsquo;s heating curve from the data. Quite a lot of that data came from the <strong>upstairs radiator valves</strong>: how long they heat, how fast each room warms up. Three weeks ago those valves gave none of that. This post is about how they became the heart of the upstairs heating.</p>
+<p>As a reminder, the house has two circuits on a single Hitachi heat pump: underfloor heating on the ground floor (C2) and radiators upstairs (C1), <a href="https://blog.mornati.net/five-years-of-swapped-circuits-my-heat-pump-reviewed-with-claude/" >put the right way round on 11 November</a>. Upstairs there are four heated rooms: two children&rsquo;s bedrooms (two radiators each), a guest room and a library, which is where the heat pump&rsquo;s wall thermostat for this circuit lives.</p>
+
+<h2 class="relative group">The starting point: valves that regulated nothing
+    <div id="the-starting-point-valves-that-regulated-nothing" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-starting-point-valves-that-regulated-nothing" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Each of the six upstairs radiators has a <strong>Sonoff TRVZB</strong> Zigbee thermostatic valve, connected to Home Assistant through Zigbee2MQTT. On paper, then, every room could have its own temperature. In practice, on 11 November, the data told a different story:</p>
+<ul>
+<li>the valves measured temperature with <strong>their own sensor, right next to the radiator</strong>. It read 22 to 25 °C in bedrooms that were at 19 °C. To get the rooms to heat anyway, their setpoints had been pushed up to 22-27 °C: they were simply <strong>wide open, all the time</strong>;</li>
+<li>the library&rsquo;s wall thermostat, set to 19.5 °C, read 18-18.5 °C at night and <strong>called for heat almost constantly</strong>. The upstairs temperature depended on nothing but the heating curve;</li>
+<li>every bedroom sat at 18.5-19.5 °C day and night, occupied or not.</li>
+</ul>
+<p>The idea was to make the two levels work together: <strong>each room controls its own temperature</strong>, and <strong>the heat pump only heats upstairs if a room needs it</strong>.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">room sensors ──► setpoint per room ──► TRVZB valves (room sensor)
+</span></span><span class="line"><span class="cl">                     │
+</span></span><span class="line"><span class="cl">                     └──► upstairs demand ──► CSNet setpoint ──► heat pump</span></span></code></pre></div></div>
+
+<h2 class="relative group">First level: each valve regulates on its room
+    <div id="first-level-each-valve-regulates-on-its-room" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#first-level-each-valve-regulates-on-its-room" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">The room&rsquo;s sensor, not the radiator&rsquo;s
+    <div id="the-rooms-sensor-not-the-radiators" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-rooms-sensor-not-the-radiators" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The TRVZB can use an external temperature: you switch its sensor selector to <code>remote_temperature</code> and write the room temperature into its <code>external_temperature_input</code>. An automation does this for each valve, from the Zigbee sensor in its room (both valves in a bedroom get the same value):</p>
+<ul>
+<li>every time the sensor changes by 0.1 °C or more;</li>
+<li><strong>every 30 minutes</strong>, even without a change: without this heartbeat, the valve treats the value as stale and falls back to its internal sensor on its own (<code>remote_source_offline</code>);</li>
+<li>when Home Assistant starts, and as soon as a valve falls back to its internal sensor (which happens a few minutes after a Zigbee2MQTT restart).</li>
+</ul>
+<p>If the room sensor fails (unavailable, silent, or reporting nonsense), the valve goes back to its internal sensor with a fallback setpoint of 24 °C, since that sensor reads 3 to 6 °C too high, and Home Assistant sends me an alert.</p>
+
+<h3 class="relative group">The reopening gap
+    <div id="the-reopening-gap" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-reopening-gap" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The TRVZB is all or nothing: open or closed. By default it reopens when the temperature drops <strong>1 °C below the setpoint</strong>. A bedroom set to 18 °C at night would therefore drop to 17 °C before heating. The automation keeps this parameter (<code>temperature_accuracy</code>) at <strong>−0.4 °C</strong> on the bedroom valves. The temperature then swings between the setpoint minus 0.4 °C and a little above the setpoint, since the radiator keeps heating after the valve closes.</p>
+
+<h3 class="relative group">A setpoint per room, based on time and presence
+    <div id="a-setpoint-per-room-based-on-time-and-presence" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#a-setpoint-per-room-based-on-time-and-presence" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>For each room, a template sensor computes the setpoint, along with a mode and the reason for the choice, taking the first rule that applies:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Order</th>
+					<th>Situation</th>
+					<th>Mode</th>
+					<th>Default setpoint</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>House in holiday mode</td>
+					<td>eco</td>
+					<td>16 °C</td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>Guest room not occupied</td>
+					<td>eco</td>
+					<td>16 °C</td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>Window open (sudden temperature drop)</td>
+					<td>frost protection</td>
+					<td>12 °C</td>
+			</tr>
+			<tr>
+					<td>4</td>
+					<td>From 22:00 until wake-up minus preheat</td>
+					<td>night</td>
+					<td>18 °C</td>
+			</tr>
+			<tr>
+					<td>5</td>
+					<td>One hour before night (bedrooms)</td>
+					<td>bedtime</td>
+					<td>19.5 °C</td>
+			</tr>
+			<tr>
+					<td>6</td>
+					<td>Otherwise</td>
+					<td>comfort</td>
+					<td>19 °C</td>
+			</tr>
+	</tbody>
+</table>
+<p>Wake-up is at 06:30 on school days (a sensor follows the zone B French school calendar) and at 08:30 otherwise. The <strong>preheat</strong> starts 90 minutes earlier: at first it was 45 minutes, and the bedrooms only reached 19 °C an hour to an hour and a half after wake-up. The guest room stays at 16 °C until a &ldquo;guest room occupied&rdquo; switch is turned on; it then follows the profile of a child&rsquo;s bedroom on a day without school.</p>
+<p>One detail that mattered: a child&rsquo;s &ldquo;holidays&rdquo; switch means &ldquo;they&rsquo;re at home and not leaving early for school&rdquo;, not &ldquo;their room is empty&rdquo;. Their room then follows the 08:30 wake-up instead of dropping to 16 °C. Only the whole-house holiday mode empties it.</p>
+<p>All the settings (temperatures, times, preheat, gap) are helpers that can be changed from the dashboard, and the automations have no hard-coded numbers. To spare the batteries, a setpoint is only sent to a valve if it changes by at least 0.25 °C.</p>
+
+<h3 class="relative group">The library, the odd room out
+    <div id="the-library-the-odd-room-out" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-library-the-odd-room-out" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>There is <strong>no hydraulic bypass</strong> upstairs. If every valve closes while the heat pump is pushing water through the circuit, the water has nowhere to go. And the heat pump&rsquo;s wall thermostat is in the library: it needs to feel the heat. So the library valve regulates on its sensor like the others, but <strong>never closes completely</strong>. The minimum opening went from 30% to 20%, then to <strong>10%</strong>: at 30%, the room stayed at 20.5-21.4 °C for a 19 °C setpoint, with the valve &ldquo;closed&rdquo;.</p>
+<p>Here is what a day looks like in a bedroom, on 27 November, with an average of −1 °C outside:</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="A day in a bedroom: the setpoint goes from 18 °C at night to 19 °C at 05:00 (preheat for a 06:30 wake-up), to 19.5 °C at 21:00, then 18 °C at 22:00; the room temperature swings around the setpoint, with short valve openings of about fifteen minutes"
+    src="https://blog.mornati.net/images/heat-pump-room-valves/bedroom-day-en.webp"
+    ></figure>
+<p>The whole system is there: the preheat at 05:00 that takes the bedroom from 17.4 to 19.4 °C in half an hour, the sawtooth during the day (the valve opens for a quarter of an hour, the room gains almost a degree, then slowly drifts back down), the &ldquo;bedtime&rdquo; setpoint at 21:00 and the night at 18 °C. You can also see that the water is still a bit too hot: openings this short and an overshoot like that are the headroom the <a href="https://blog.mornati.net/my-heat-pump-heating-curve-tuned-with-data/" >first post</a> talks about, and that I chose to keep for comfort.</p>
+
+<h2 class="relative group">Second level: the heat pump only heats upstairs if a room asks for it
+    <div id="second-level-the-heat-pump-only-heats-upstairs-if-a-room-asks-for-it" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#second-level-the-heat-pump-only-heats-upstairs-if-a-room-asks-for-it" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>With valves that actually regulated, one problem remained: the library&rsquo;s wall thermostat was still deciding on its own when the heat pump heated upstairs. Between 13 and 16 November it <strong>called for heat all night</strong>, while every bedroom valve was closed. The heat pump&rsquo;s water then stayed 6 °C hotter than the floor needed, for nothing.</p>
+<p>Since 16 November, Home Assistant drives that thermostat&rsquo;s setpoint:</p>
+<ul>
+<li>a binary sensor <code>chauffage_etage_demande</code> (upstairs heating demand) turns on when <strong>a valve in an active room is heating</strong> (with, as a fallback, a room more than 0.7 °C below its setpoint). It only turns off after <strong>15 minutes without demand</strong>, so the radiators can finish their cycle and the circuit doesn&rsquo;t short-cycle;</li>
+<li>when there is demand, the CSNet setpoint becomes <strong>the temperature read by the thermostat + 0.5 °C</strong> (1 °C until 25 November);</li>
+<li>without demand, it becomes <strong>the reading − 1 °C</strong>;</li>
+<li>it is only rewritten if it moves by at least 0.5 °C.</li>
+</ul>
+<p>Why &ldquo;reading ± something&rdquo; rather than a fixed setpoint? Because the wall thermostat is no longer there to measure comfort: the library has its own valve and its own setpoint. It works <strong>as a switch</strong>, and the most reliable way to turn it on or off is to put its setpoint just above or just below what it reads.</p>
+<p>The next day, the data brought a surprise: lowering the setpoint <strong>doesn&rsquo;t stop circuit C1</strong>. The circuit&rsquo;s demand and its circulation pump stayed on all night. What the setpoint does do is shift the water temperature, by about 2 °C per degree: 37 °C water for a 20 °C setpoint, 32-33 °C for 17-18 °C. So the control is less &ldquo;on/off&rdquo; than planned, but it lowers the water temperature when nobody is cold, and that&rsquo;s what matters for efficiency. The first version also counted a room as &ldquo;in demand&rdquo; as soon as it dropped 0.4 °C below its setpoint, which kept the demand on too often: since 17 November, the valve decides.</p>
+<p>The automation has three modes: <code>actif</code> (it writes to CSNet), <code>observation</code> (it computes without writing) and <code>manuel</code> (it doesn&rsquo;t touch anything). When leaving active mode, it puts back a fallback setpoint of 19 °C. It never changes the heat pump&rsquo;s mode, and writes nothing if the thermostat isn&rsquo;t in heating mode. In practice it sends <strong>22 to 31 setpoints a day</strong> to the CSNet cloud, a bit more than one an hour, and every write is recorded in the Home Assistant logbook with its reason.</p>
+
+<h2 class="relative group">What the house learns along the way
+    <div id="what-the-house-learns-along-the-way" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-the-house-learns-along-the-way" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Two sensors record what happens, without controlling anything for now:</p>
+<ul>
+<li><strong>wake-up times</strong>: for each bedroom, the first light switched on in the morning (bathroom excluded: the dog sets off the motion sensors every night, so they&rsquo;re left out), sorted by day of the week and by type of day (school or not). The sensor gives the median of the last six mornings of each type. The November data showed that one child gets up around 06:00-06:15 on school days, not 06:30 as planned, and around 07:35 at the weekend, not 08:30;</li>
+<li><strong>the heating rate</strong> of each room: every heating episode is recorded (start, duration, temperature at the start and the end, outdoor temperature, minutes to gain 0.5 °C), and the sensor keeps the median of the last twelve. Today: <strong>2.4 °C/h</strong> for one bedroom, <strong>1.3 °C/h</strong> for the other, <strong>0.9 °C/h</strong> for the library. The ground-floor underfloor heating is too slow to gain 0.5 °C during an episode: its inertia is counted in hours.</li>
+</ul>
+<p>The next step is to use them: a preheat computed for each bedroom from its learned wake-up time and its heating rate, instead of 90 minutes for everyone. A bedroom that warms up at 2.4 °C/h doesn&rsquo;t need an hour and a half to gain one degree.</p>
+
+<h2 class="relative group">And when we open the windows?
+    <div id="and-when-we-open-the-windows" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#and-when-we-open-the-windows" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A question I had: when we air the rooms, while cleaning for example, the automation cuts the room&rsquo;s heating. Fine, we don&rsquo;t heat the street. But if the room then takes hours to get back to temperature, that&rsquo;s a shame, and maybe not even that economical overall.</p>
+<p><strong>How it works.</strong> There are no contact sensors on the upstairs windows. In the two children&rsquo;s bedrooms, a Home Assistant trend sensor watches the room temperature: if it sees it fall by more than <strong>3.6 °C in 30 minutes</strong>, it assumes a window is open, and the room&rsquo;s setpoint switches to frost protection (12 °C). As soon as the temperature stops falling (window closed), the sensor drops back and the normal setpoint returns immediately. So the cut lasts as long as the airing, no longer.</p>
+<p><strong>What the data says.</strong> I looked for every fast temperature drop in the four upstairs rooms since 12 November. Result: <strong>no real airing</strong> detected in 16 days, and only two triggers, both false:</p>
+<ul>
+<li>on 14 November at 07:58, in one bedroom, the room sensor dropped off the Zigbee network for a minute and came back with a lower value. The trend sensor saw a drop, and since the temperature then barely moved, it <strong>stayed on for two hours</strong>. The room went from 18.1 to 17.9 °C in that time, then climbed back to 19 °C <strong>in 53 minutes</strong> once the setpoint came back;</li>
+<li>on the evening of 22 November, in the living room, a 0.1 °C change was enough to trigger it. Downstairs, this sensor does not drive the heating.</li>
+</ul>
+<p>The 3.6 °C in 30 minutes threshold is therefore quite strict: a wide-open window in winter crosses it, a window left ajar probably doesn&rsquo;t. And the real flaw isn&rsquo;t how long the recovery takes, but a sensor that stays stuck when readings become sparse. A time limit (30 to 45 minutes of frost protection at most) would fix that.</p>
+<p><strong>How long to recover?</strong> With no real airing measured, the heating rates give an order of magnitude. For <strong>2 °C lost</strong>, it takes about <strong>50 minutes</strong> for the fastest bedroom (2.4 °C/h), <strong>1 h 30</strong> for the other one (1.3 °C/h) and a little over <strong>2 hours</strong> for the library (0.9 °C/h). In practice, after a short airing it&rsquo;s often faster: the air cools quickly, but the walls and furniture keep their heat and give it back to the room. That&rsquo;s a long way from the 10 hours I was afraid of, at least upstairs. Downstairs is another story: the underfloor heating takes hours to react, and there is no automatic cut. I don&rsquo;t yet have a clean measurement of an airing downstairs.</p>
+<p><strong>And the savings?</strong> Cutting the heat while airing is still the right choice. The air in a bedroom holds very little heat: warming it by 3 °C takes a few hundredths of a kWh. What costs is heating while the window is open, since the heat goes straight outside, and walls cooling down when the airing goes on. And a room that has cooled loses less heat while it&rsquo;s cool: bringing it back never costs more than what was saved by letting it cool. The only real price is comfort during the recovery. Good practice doesn&rsquo;t change: <strong>air wide and short</strong> rather than leaving a window ajar for a long time.</p>
+<p>Next step: log a few real airings, cleaning included, to measure the actual recovery, downstairs as well as upstairs, and add that time limit to the frost protection mode.</p>
+
+<h2 class="relative group">How often the valves move, and what it costs in batteries
+    <div id="how-often-the-valves-move-and-what-it-costs-in-batteries" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-often-the-valves-move-and-what-it-costs-in-batteries" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This was the question that worried me most: a valve that really regulates moves much more than a valve stuck wide open, and every motor movement is paid for in batteries.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Valve openings per day, averaged from 12 to 27 November: 8.3 and 8.2 for the two valves in bedroom A, 5.9 and 6.1 for those in bedroom B, 5.6 for the library, 0.3 for the guest room"
+    src="https://blog.mornati.net/images/heat-pump-room-valves/valve-openings-en.webp"
+    ></figure>
+<p>On average over the first 16 days, each bedroom valve opens <strong>6 to 8 times a day</strong> (and closes as many). Bedroom A, which heats up fastest, does the most cycles and the shortest ones. The guest room, at 16 °C and unoccupied, almost never opens. The setpoints, on the other hand, only change <strong>2 to 3 times a day</strong> (night, preheat, bedtime). The rest of the radio traffic is the room temperature, sent on every 0.1 °C change and every 30 minutes.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Battery level of four valves, from 7 to 27 November: almost flat before 11 November; after that, the two valves in bedroom A go from 62% to 51% and 55%, while the ones that move less lose 2 to 3 points"
+    src="https://blog.mornati.net/images/heat-pump-room-valves/valve-batteries-en.webp"
+    ></figure>
+<p>The result is fairly clear, even if these valves&rsquo; battery percentage is coarse and moves in steps:</p>
+<ul>
+<li>the two valves in bedroom A, the busiest ones, lose <strong>about 0.5% a day</strong> since the automation started (from 62-63% to 51% and 55% in two weeks). At the same pace, the lowest one will be empty in about three months, so towards the end of winter;</li>
+<li>the valves that move less lose 0.1 to 0.2% a day;</li>
+<li>before 11 November, when the valves stayed open, the levels barely moved.</li>
+</ul>
+<p>That&rsquo;s the price of fine-grained control, and I find it reasonable: one set of batteries per winter for the hardest-working valves. There are two levers if it becomes a nuisance: widening the reopening gap (−0.4 °C → −0.6 °C: fewer cycles, a bit more swing), and spacing out the external temperature heartbeat. A lower heating curve would help too: longer heating cycles mean fewer openings.</p>
+
+<h2 class="relative group">And comfort?
+    <div id="and-comfort" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#and-comfort" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This is the easiest part to sum up. Since mid-November, the bedrooms have stayed between <strong>18.5 and 19.5 °C</strong> during the day and around <strong>18 °C at night</strong>, right on the setpoint, including during the freezing week at the end of November (−3 °C early in the morning). Downstairs, the living room is between 19 and 20 °C <strong>87% of the time</strong>, against 69% on 9 and 10 November. The library, which used to be at 21 °C all day, is back to its setpoint.</p>
+
+<h2 class="relative group">What I take away
+    <div id="what-i-take-away" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-i-take-away" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Connected thermostatic valves regulate nothing on their own if they measure the temperature in the wrong place. I thought I had &ldquo;room by room&rdquo; heating: in reality, I had six open valves and a wall thermostat deciding everything. It took three things to make it work: <strong>the room&rsquo;s sensor</strong> in each valve, <strong>a setpoint that depends on how the house is lived in</strong>, and <strong>a heat pump that listens to the rooms</strong> rather than to a single thermostat.</p>
+<p>And, as often happens, the most useful part wasn&rsquo;t planned: these valves have become the best sensor in the house for telling whether the water is too hot.</p>
+<p>The third and last post will be the winter&rsquo;s verdict: comfort and consumption over the whole season, compared with last winter (the <a href="https://blog.mornati.net/my-heat-pump-heating-curve-tuned-with-data/" >first post</a> already gives a first comparison).</p>
+
+<h2 class="relative group">Do the same at home, with your AI assistant
+    <div id="do-the-same-at-home-with-your-ai-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#do-the-same-at-home-with-your-ai-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>My configuration is specific to my house: my valves, my wall thermostat, my children&rsquo;s schedules, an upstairs circuit with no bypass. Copying it would not get you far, you would have to rewrite most of it. What travels from one house to another is the recipe below: the intent, the rules, the safeguards, and my real cases as tests. Give it to your own assistant (Claude, ChatGPT, whichever you use), ideally connected to your Home Assistant, and let it start from your devices instead of mine.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: one valve per room, and a heat pump that only heats on demand (Home Assistant)
+Source: https://blog.mornati.net/one-valve-per-room-and-a-heat-pump-that-only-listens-to-demand/
+
+You are going to help me build this two-level heating control in MY Home Assistant. Do not copy someone else&#39;s code: start from my devices.
+
+BEFORE WRITING ANYTHING
+1. Find my radiator valves and what they expose: external temperature input, reopening gap, minimum opening, heating state, battery.
+2. Find each room&#39;s temperature sensor, and the thermostat that drives my heat pump on this circuit: can you write its setpoint?
+3. Read the history of room temperatures, valve openings and batteries.
+4. Ask me, then wait for my answers: wake-up and bedtime hours, rooms that are often empty, whether there is a hydraulic bypass, who must be alerted.
+If you have no access to my Home Assistant, ask me instead of assuming.
+
+THE PROBLEM
+My valves measure temperature right next to the radiator and read too high, so they stay wide open. And the heat pump&#39;s thermostat calls for heat even when no room needs any.
+
+WHAT I WANT
+A. Each valve regulates on its room&#39;s sensor, resent on every change and at a regular interval so the valve does not fall back to its internal sensor.
+B. A setpoint per room, with its reason, first rule that applies: holiday, room not occupied, window open, night, bedtime, comfort.
+C. A preheat before wake-up, school day or not.
+D. A &#34;demand&#34; signal: on when a valve in an active room is heating, off after a delay without demand.
+E. The thermostat setpoint just above its reading when there is demand, just below otherwise.
+F. Window open inferred from a fast temperature drop: frost protection while the airing lasts.
+
+STARTING THRESHOLDS (to calibrate at my home)
+- Room temperature sent on every 0.1 °C change and every 30 minutes.
+- Reopening gap −0.4 °C; setpoint sent only if it changes by 0.25 °C or more.
+- Comfort 19 °C, bedtime 19.5 °C one hour before night, night 18 °C from 22:00, eco 16 °C, frost protection 12 °C, preheat 90 minutes.
+- Demand off after 15 minutes without demand.
+- Thermostat: reading &#43; 0.5 °C with demand, reading − 1 °C without, rewritten only if it moves by 0.5 °C or more.
+- Window: more than 3.6 °C lost in 30 minutes.
+
+SAFEGUARDS (non negotiable)
+- Room sensor unavailable or reporting nonsense: back to the internal sensor with a fallback setpoint, and an alert.
+- Without a hydraulic bypass, one valve never closes completely (10% in the post).
+- Never change the heat pump&#39;s mode; write nothing if the thermostat is not heating.
+- An observation mode that computes without writing; a fallback setpoint (19 °C) when control is switched off.
+- A maximum duration for &#34;window open&#34; (30 to 45 minutes).
+
+TEST CASES (real facts from the post)
+1. Bedroom at 18 °C at night -&gt; reopens 0.4 °C below the setpoint, not at 17 °C.
+2. School day, wake-up at 06:30 -&gt; 19 °C at 05:00, 19.5 °C at 21:00, 18 °C at 22:00.
+3. Guest room not occupied -&gt; 16 °C. Child on holiday but at home -&gt; 08:30 wake-up, not 16 °C.
+4. Every bedroom valve closed at night -&gt; demand off after 15 minutes, thermostat at reading − 1 °C.
+5. Room sensor gone for a minute, back with a lower value (14 November, 07:58) -&gt; not two hours of frost protection: the maximum duration ends it.
+6. A 0.1 °C change (22 November) -&gt; no window open.
+
+METHOD
+First a short plan and your questions. Then write the automations with my entities, explain every threshold, and test them on my history before enabling them. Start with the valves; keep the thermostat part in observation and check what lowering its setpoint really does (in the post it does not stop the circuit, it lowers the water temperature by about 2 °C per degree). Watch the batteries: in the post, the busiest valves lose about 0.5% a day.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/one-valve-per-room-and-a-heat-pump-that-only-listens-to-demand/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+
+<h2 class="relative group">How it was done
+    <div id="how-it-was-done" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-done" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Several Claude Code sessions with Opus 5.5, between 11 and 25 November, in the repository of my Home Assistant configuration. Claude analysed the history (valves, room sensors, CSNet thermostat, lights for the wake-up times), proposed the two-level plan, and wrote the <code>chauffage_etage</code> package and the Jinja macros, with tests that replay real data in the production Home Assistant image before every pull request. Each correction (reopening gap, library minimum opening, preheat, valve-based demand, heat pump margin) started from a review of the previous days&rsquo; data. The answers to questions about life in the house (what time the children get up, the dog, the holidays) came from me. The numbers and charts in this post were pulled from the Home Assistant history in a separate session.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/one-valve-per-room-and-a-heat-pump-that-only-listens-to-demand/cover.jpg"/></item><item><title>My Heat Pump's Heating Curve, Tuned with Data</title><link>https://blog.mornati.net/my-heat-pump-heating-curve-tuned-with-data/</link><pubDate>Sat, 28 Nov 2026 18:00:00 +0000</pubDate><guid>https://blog.mornati.net/my-heat-pump-heating-curve-tuned-with-data/</guid><description>A heating curve explained simply, the signals that show the water is too hot (valve opening time, how fast rooms heat up, overshooting the set point), the four November changes with their numbers, the comparison with last winter, and why I keep 50 °C despite the headroom left. First episode of the series &amp;ldquo;My heat pump, the right way round&amp;rdquo;.</description><content:encoded><![CDATA[<p>Three weeks ago I told the story of how <a href="https://blog.mornati.net/five-years-of-swapped-circuits-my-heat-pump-reviewed-with-claude/" >Claude and I found out that my heat pump&rsquo;s two circuits had been swapped for five years</a>. The ground floor underfloor heating was controlled by the upstairs thermostat, the radiators were getting 25 °C water, and the mixing valve that &ldquo;didn&rsquo;t work in auto&rdquo; was obeying the wrong circuit. Once the configuration was put right, the house finally heated the way it should.</p>
+<p>But fixing the circuits was only the first step. With a heat pump, every extra degree of water costs you efficiency, and now that I had clean data I wanted to know <strong>what water temperature was just enough</strong>. That&rsquo;s what this short series is about:</p>
+<ol>
+<li><strong>The heating curve, tuned with data</strong> (this post): how a heating curve works, which signals tell you the water is too hot, what we changed.</li>
+<li><strong>One valve per room, and a heat pump that only listens to demand</strong>: the Home Assistant automations that control each upstairs bedroom and drive the heat pump, with how often the valves move and what that costs in batteries.</li>
+<li><strong>The winter&rsquo;s verdict</strong>: comfort and consumption over the whole season, compared with last winter. This post already gives a first comparison with last winter.</li>
+</ol>
+
+<h2 class="relative group">The heating curve, in two minutes
+    <div id="the-heating-curve-in-two-minutes" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-heating-curve-in-two-minutes" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A heat pump doesn&rsquo;t make heat: it <strong>moves</strong> it from the outside air into the heating water. The bigger the gap between the two, the harder it works for each kWh of heat. That&rsquo;s why you always want the coldest water you can get away with: the figure often quoted is <strong>2 to 3% of efficiency (COP) gained per degree of water less</strong>.</p>
+<p>But a house loses more heat when it&rsquo;s cold outside. The <strong>heating curve</strong> (<em>OTC</em> at Hitachi) links the two: it gives the water temperature to produce for a given outdoor temperature. When it&rsquo;s mild the water can be lukewarm; when it freezes you need hotter water.</p>
+<p>On my Yutaki each circuit has its own curve, and it comes in two forms:</p>
+<ul>
+<li><strong>by points</strong>: two points (for example &ldquo;50 °C water when it&rsquo;s −10 °C&rdquo; and &ldquo;21 °C water when it&rsquo;s +20 °C&rdquo;), a straight line between them, and a flat section beyond;</li>
+<li><strong>by curve</strong>: a straight line starting from 20 °C water at 20 °C outside, rising by a <strong>slope</strong> (0.2 to 2.2) for every degree the outdoor temperature drops. With a slope of 0.6 you ask for 32 °C water when it&rsquo;s 0 °C.</li>
+</ul>
+<p>Both can be shifted up or down as a whole (<em>offset</em>), and the heat pump adds <strong>room compensation</strong>: when the thermostat&rsquo;s room is below its set point, it pushes the water a bit higher. We measured the effect on 17 Nov: <strong>about 2 °C more water per degree of set point</strong> (set point 17-18 °C → water at 32-33 °C, 19 °C → 36 °C, 20 °C → 37 °C).</p>
+<p>One last point changes everything in a house with two circuits: <strong>there&rsquo;s only one compressor</strong>. The heat pump produces water for whichever circuit asks for the hottest, and the floor (C2) then cools its own down by mixing it with its return, through its three-way valve. In my house it&rsquo;s therefore the <strong>upstairs radiators (C1) that set the water temperature for the whole house</strong>. The floor only needs about 31 °C at 0 °C outside. Every extra degree the radiators ask for is a degree the heat pump produces for nothing.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="The heating curves of my two circuits: the radiator curve before 14 Nov (60 °C at −10 °C), the one after (50 °C at −10 °C), the floor curve (slope 0.6), and the actual water set points from 22 to 27 Nov, sitting on the new radiator curve"
+    src="https://blog.mornati.net/images/heat-pump-heating-curve/heating-curves-en.webp"
+    ></figure>
+<p>The green dots are the heat pump&rsquo;s actual water set points, averaged per day, during the cold spell at the end of November: they follow the radiator curve almost to the degree. That curve really is the one in charge.</p>
+<p>A practical detail: CSNet tells you which <em>type</em> of curve each circuit uses, but not its values. Since version 2.14 of the <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">CSNet integration</a>, you can copy the values from the controller into the options, and Home Assistant then shows, for each circuit, the water temperature the curve is asking for right now. That&rsquo;s what lets you see on a chart whether the heat pump is following its curve or whether something else is pushing it.</p>
+
+<h2 class="relative group">The signals that tell you the water is too hot
+    <div id="the-signals-that-tell-you-the-water-is-too-hot" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-signals-that-tell-you-the-water-is-too-hot" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Nobody tells you &ldquo;your heating curve is too high&rdquo;. But a well-instrumented house shows it in several ways, and it&rsquo;s by cross-checking these signals that we made progress.</p>
+<p><strong>1. Valve opening time.</strong> Since 11 Nov every upstairs radiator has a connected valve that regulates on its room&rsquo;s sensor (more on that in the next post). If the rooms hold their set point while the valves are closed most of the time, every minute of opening brings in a lot of heat: the water is hotter than it needs to be. From 12 to 14 Nov the bedroom valves were open only <strong>6 to 13% of the time</strong>.</p>
+<p><strong>2. Short heating bursts that overshoot the set point.</strong> When a valve opens, a bedroom gains half a degree in a quarter of an hour, then keeps climbing after it closes, because the radiator stays hot. The result: a sawtooth of nearly a degree around the set point. With cooler water the openings are longer and the temperature steadier.</p>
+<p><strong>3. How fast each room heats up.</strong> Home Assistant now records every heating episode (start, duration, temperature at the start and at the end, outdoor temperature) and derives a median heating rate per room. Today: <strong>2.4 °C/h for one bedroom, 1.3 °C/h for the other, 0.9 °C/h for the library</strong>. The slowest room sets the lower limit: if the water gets too cold, it&rsquo;s the one that won&rsquo;t reach its set point in the morning.</p>
+<p><strong>4. Morning preheat time.</strong> The bedrooms go from 18 °C at night to 19 °C at wake-up. With a 90-minute preheat they get there in about an hour. There&rsquo;s still headroom.</p>
+<p><strong>5. The gap between what the floor asks for and what the heat pump produces.</strong> At the end of November, at 0 °C outside, the heat pump was producing 40 °C water for a floor that asked for 31. The whole difference was for the radiators.</p>
+
+<h2 class="relative group">What we changed, in order
+    <div id="what-we-changed-in-order" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-we-changed-in-order" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Four changes in two weeks. The chart below places them against the outdoor temperature, the heat pump&rsquo;s water set point and its COP for each day (heat produced divided by the electricity measured by the heat pump&rsquo;s meter).</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="November 2026 day by day: outdoor temperature, heat pump water set point and daily COP, with the four changes: circuits put right (11 Nov), radiator curve from 60 to 50 °C (14 Nov), Home Assistant drives the heat pump (16 Nov), margin from 1 to 0.5 °C (25 Nov)"
+    src="https://blog.mornati.net/images/heat-pump-heating-curve/november-timeline-en.webp"
+    ></figure>
+<table>
+	<thead>
+			<tr>
+					<th>Date</th>
+					<th>Change</th>
+					<th>Why</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>11 Nov</td>
+					<td>Circulation pump: fixed 100% speed → ΔT control</td>
+					<td>Flow too high, supply/return difference of 1 to 2 °C instead of 5. Standby consumption went from about 240 W to 130 W.</td>
+			</tr>
+			<tr>
+					<td>11 Nov</td>
+					<td>Circuits put the right way round</td>
+					<td>See <a href="https://blog.mornati.net/five-years-of-swapped-circuits-my-heat-pump-reviewed-with-claude/" >the previous post</a>. Water goes up by about 12 °C at the same outdoor temperature: the radiators finally get enough to heat.</td>
+			</tr>
+			<tr>
+					<td>14 Nov</td>
+					<td>Radiator curve: <strong>60 → 50 °C at −10 °C</strong> (21 °C at +20 °C unchanged)</td>
+					<td>Valves open 6 to 13% of the time, library at 21 °C for a set point of 19.</td>
+			</tr>
+			<tr>
+					<td>16 Nov</td>
+					<td>Home Assistant drives the upstairs CSNet set point</td>
+					<td>The wall thermostat was calling for heat all night while every valve was closed.</td>
+			</tr>
+			<tr>
+					<td>25 Nov</td>
+					<td>Heat pump margin: <strong>1 → 0.5 °C</strong></td>
+					<td>The valves were heating 3 to 5 h a day, but the heat pump stayed in demand for 15 to 17 h.</td>
+			</tr>
+	</tbody>
+</table>
+<p>On 11 Nov the water set point jumps all at once: that&rsquo;s the price of radiators that finally heat. On the 14th the new curve brings it back down by 4 to 5 °C. From the 21st it&rsquo;s the cold that pushes it back up, following the new curve.</p>
+<p>What stands out on the COP line is above all the <strong>outdoor temperature</strong>: a little over 3 at 9-10 °C outside (17-20 Nov), around 2.2 at 0 °C. To isolate the effect of a change you have to compare days at the same temperature. 14 and 22 Nov both averaged 2.2 °C outside:</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>14 Nov (curve at 60 °C)</th>
+					<th>22 Nov (curve at 50 °C)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Average water set point</td>
+					<td>38.6 °C</td>
+					<td>37.7 °C</td>
+			</tr>
+			<tr>
+					<td>Daily COP</td>
+					<td>2.12</td>
+					<td>2.28 (+7.5%)</td>
+			</tr>
+			<tr>
+					<td>Heat pump electricity</td>
+					<td>53.0 kWh</td>
+					<td>46.0 kWh (−13%)</td>
+			</tr>
+			<tr>
+					<td>Upstairs (average)</td>
+					<td>20.1 °C</td>
+					<td>18.5 °C</td>
+			</tr>
+			<tr>
+					<td>Ground floor (average)</td>
+					<td>19.3 °C</td>
+					<td>19.5 °C</td>
+			</tr>
+	</tbody>
+</table>
+<p>This table needs reading honestly. The gap in water set point is smaller than the curve would suggest (0.9 °C), because on the 14th Home Assistant wasn&rsquo;t yet driving the thermostat set point and room compensation was kicking in. And a good part of the 13% comes from the fact that <strong>upstairs was overheating on the 14th</strong>: 20.1 °C on average, with the library at 21 °C. On the 22nd upstairs is at its set point, with nights at 18 °C. That&rsquo;s exactly the point: stop producing heat nobody asked for.</p>
+<p>For the 25 Nov margin change I have <strong>no measurable effect yet</strong>: the average water set point went from 40.3 °C on the 24th to 39.7 °C on the 25th, then 40.2 and 40.1 °C the following days, with a bit colder outside each day. At that scale the day-to-day noise wins. We&rsquo;ll see over several weeks.</p>
+
+<h2 class="relative group">And compared with last winter?
+    <div id="and-compared-with-last-winter" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#and-compared-with-last-winter" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Last winter the house was still running with the circuits swapped: the heat pump made its water for the curve meant for the floor, the three-way valve was on manual, and the circulation pump ran at 100% day and night. What did all these changes really change, compared with that?</p>
+<p><strong>First, a trap.</strong> My first comparison said that last winter the heat pump used <strong>twice as much</strong> at the same outdoor temperature. That was wrong: the &ldquo;average outdoor temperature&rdquo; sensor I had built in Home Assistant read <strong>3 to 5 °C too high</strong> last winter (an 8.9 °C average in January, when my Netatmo station and the Ecojoko probe, which agree with each other, said 3.4 to 4 °C). Last winter&rsquo;s &ldquo;mild&rdquo; days were actually cold ones. Everything below uses the Netatmo station.</p>
+<p><strong>Water temperature.</strong> Home Assistant did not record the heat pump&rsquo;s water temperatures last winter (those sensors only exist since June 2026). But October and early November 2026, before the fix, had exactly the same configuration: the water was at <strong>24-28 °C</strong> with 5 to 10 °C outside. Today it is at 30-34 °C in the same weather, and around 40 °C when it freezes. The water is therefore <strong>6 to 10 °C hotter</strong> than before: that is the price of radiators that finally heat.</p>
+<p><strong>Consumption.</strong> The heat pump&rsquo;s meter has been the same since October 2024. At the same outdoor temperature:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Outside</th>
+					<th>Winter 2025-26</th>
+					<th>Since 15 Nov 2026</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>−2 to 0 °C</td>
+					<td>69.2 kWh/day · house at 18.5 / 20.0 °C</td>
+					<td>62.0 kWh/day · 18.6 / 19.3 °C</td>
+			</tr>
+			<tr>
+					<td>0 to 2 °C</td>
+					<td>58.0 kWh/day · 19.1 / 19.7 °C</td>
+					<td>56.9 kWh/day · 18.7 / 19.4 °C</td>
+			</tr>
+			<tr>
+					<td>2 to 4 °C</td>
+					<td>43.8 kWh/day · 19.9 / 20.8 °C</td>
+					<td>39.3 kWh/day · 19.2 / 19.6 °C</td>
+			</tr>
+			<tr>
+					<td>6 to 8 °C</td>
+					<td>31.4 kWh/day · 20.5 / 21.5 °C</td>
+					<td>24.5 kWh/day · 19.2 / 19.7 °C</td>
+			</tr>
+			<tr>
+					<td>8 to 10 °C</td>
+					<td>21.8 kWh/day · 20.0 / 20.9 °C</td>
+					<td>16.4 kWh/day · 19.0 / 19.8 °C</td>
+			</tr>
+	</tbody>
+</table>
+<p><em>(temperatures: upstairs / ground floor, daily averages)</em></p>
+<p>We use 10 to 25% less in mild weather, and about the same when it freezes. But the house is not the same: last winter it was <strong>0.5 to 1.5 °C warmer</strong>, and the ground floor climbed to 21-21.5 °C as soon as it was mild, because the floor got its water with no regulation. To compare honestly, consumption has to be set against the gap between inside and outside:</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Heat pump electricity per day by the gap between indoor and outdoor: the days of winter 2025-26 form a trend, the October-November 2026 days before the fix sit slightly below it, those after 15 November sit on it"
+    src="https://blog.mornati.net/images/heat-pump-heating-curve/last-winter-en.webp"
+    ></figure>
+<p>At the same gap, the days since 15 November fall <strong>on last winter&rsquo;s trend</strong>: 501 kWh measured over 13 days, against 510 kWh predicted (−2%, well inside the day-to-day scatter). A little less in mild weather, a little more when it freezes.</p>
+<p>In other words: the water is 6 to 10 °C hotter, which costs efficiency, and yet the heat pump does not use more per degree of gap. That extra cost is offset by everything else: the pump that modulates, the heat pump that only heats upstairs when a room asks, nights at 18 °C, and the end of the ground floor overheating. And the house is now <strong>at its setpoint in every room</strong>, instead of 21 °C downstairs and an upstairs that depended on the floor&rsquo;s curve. And now that everything else is in place, every degree of water saved would be a net gain. The question was whether it&rsquo;s worth it.</p>
+<p><strong>And last winter&rsquo;s COP?</strong> CSNet keeps a monthly heat counter since October 2025. Divided by the electricity from the heat pump&rsquo;s meter, it would give a COP of <strong>3.2 to 3.6</strong> last winter, against 2.7 in November 2026. I don&rsquo;t trust it: with the pump at 100% and a supply/return gap of 1 to 2 °C, that counter clearly overstated the heat. It counted 9 to 14 kWh of heat a day in mid-summer, with no heating needed at all, and from 1 to 10 November 2026 it reported 64 to 113 kWh a day, where flow × temperature difference gave 30 to 72. Since the pump went to ΔT mode, the two agree within a few percent over a week. So the wrong pump setting did not only cost electricity: it <strong>also skewed the measurement</strong>. Today&rsquo;s COPs (around 2.2 at 0 °C, 3 at 10 °C) are the first reliable figures for this heat pump.</p>
+
+<h2 class="relative group">Should we go lower?
+    <div id="should-we-go-lower" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#should-we-go-lower" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The best indicator is still the first one: how long do the valves heat each day?</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Hours per day each room&rsquo;s valves spend heating, from 13 to 27 Nov: 2 to 5 hours for the bedrooms until the 21st, then 4 to 6 hours once it freezes; the library goes up to 9 hours"
+    src="https://blog.mornati.net/images/heat-pump-heating-curve/valve-hours-en.webp"
+    ></figure>
+<p>Even during the coldest week (around 0 °C on average, −3 °C at night), the bedroom valves only heat <strong>4 to 6 hours a day</strong>. The library goes up to 8-9 hours, but it&rsquo;s also the room that heats up the slowest, and its valve never closes completely (it keeps 10% open so the water always has somewhere to circulate). In other words, the radiators stay closed three quarters of the time while it&rsquo;s freezing outside. 40 °C water is still hotter than it needs to be.</p>
+<p>So there is headroom. For anyone who wants to use it, the method is simple, rather than one big jump:</p>
+<ol>
+<li><strong>Lower the cold point of the radiator curve by 2 to 3 °C at a time</strong> (50 → 47 °C at −10 °C, then maybe 45 °C), leaving the +20 °C point as it is.</li>
+<li><strong>Wait at least a week</strong>, to get both cold and mild days.</li>
+<li><strong>Watch three numbers</strong>: the valves&rsquo; heating hours (they&rsquo;ll go up, that&rsquo;s the idea), the slowest bedroom at wake-up (it has to reach 19 °C within the 90-minute preheat), and the COP at the same outdoor temperature.</li>
+<li><strong>Stop when the slowest room starts falling behind</strong> on frosty mornings, and go back up one step.</li>
+</ol>
+<p>Before doing it, I wanted to know what it would bring. Going from 50 to 47 °C means 1 °C less water at 10 °C outside, 2 °C at 0 °C and 2.5 °C at −5 °C. With the rule of 2 to 3% of COP per degree, that is <strong>4 to 6% less consumption</strong>, mostly when it&rsquo;s cold. Over a heating season of about 5,500 kWh for this heat pump, that&rsquo;s <strong>200 to 300 kWh a year, or 50 to 80 €</strong>. It&rsquo;s an estimate, not a measurement.</p>
+<p>On the other side, what we lose: radiators that heat 10 to 15% more slowly, a slightly longer morning preheat, and the risk of a cool room on very cold mornings. The rooms most at risk are precisely the slowest ones: one of the bedrooms (1.3 °C/h) and the library (0.9 °C/h), where the heat pump&rsquo;s thermostat is. Downstairs, nothing would change: the heat pump would still make water hotter than the floor asks for, and the three-way valve would simply open a little more.</p>
+<p><strong>I decided to stay at 50 °C.</strong> 80 € a year isn&rsquo;t nothing, but a house at the right temperature at the right time matters more to us, especially on winter mornings. Today every room holds its setpoint, even at −3 °C, and at the same temperature gap the heat pump uses as much as last winter, but for a house that is finally balanced. The big work was elsewhere: the circuits, the pump, the valves, driving the heat pump. What&rsquo;s left is fine-tuning at the margin, and I prefer to keep it in reserve.</p>
+<p>There&rsquo;s also a flaw the heating curve won&rsquo;t fix on its own: the compressor starts <strong>2 to 3 times an hour</strong> for cycles of 8 to 13 minutes. The heat pump (20 kW) is oversized for a house that needs 5 to 6 kW on average when it freezes. Cooler water stretches the cycles a little, but that&rsquo;s a topic for another day.</p>
+
+<h2 class="relative group">What I take away
+    <div id="what-i-take-away" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-i-take-away" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A heating curve isn&rsquo;t something you set once and for all from the installer&rsquo;s table. The one on my radiators (60 °C at −10 °C) had been there since installation and nobody had ever questioned it: with the circuits swapped, it was useless anyway.</p>
+<p>What changed is having <strong>signals that answer the question</strong>: valves that tell you how long they heat, sensors that measure how fast each room warms up, a meter that gives the daily COP. With that, tuning the heating curve is no longer a matter of feel (&ldquo;it&rsquo;s a bit chilly tonight&rdquo;), it&rsquo;s a loop: lower it, measure, keep it or roll back.</p>
+
+<h2 class="relative group">Do the same at home, with your AI assistant
+    <div id="do-the-same-at-home-with-your-ai-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#do-the-same-at-home-with-your-ai-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>My numbers are specific to my house: my radiators, my underfloor heating, an oversized heat pump and bedrooms we like at 19 °C. Copying my curve would not get you far, yours has no reason to land on 50 °C. What travels from one house to another is the recipe below: the signals to look for, the order of the changes, the safeguards, and my real cases as tests. Give it to your own assistant (Claude, ChatGPT, whichever you use), ideally connected to your Home Assistant, and let it start from your history instead of mine.</p>
+<aside class="ai-prompt not-prose" aria-label="A recipe for your AI assistant">
+  <p class="ai-prompt__title">A recipe for your AI assistant</p>
+  <p class="ai-prompt__intro">My code would not work in your home: different devices, different sensors. Give this recipe to your AI assistant instead. It describes the intent, the rules, the safeguards and test cases taken from my data, and asks the assistant to start from your own setup.</p>
+  <details>
+    <summary>Read the recipe</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECIPE: tuning a heat pump&#39;s heating curve from recorded data (Home Assistant)
+Source: https://blog.mornati.net/my-heat-pump-heating-curve-tuned-with-data/
+
+Help me find the lowest water temperature that keeps MY house comfortable. This is a tuning method, not an automation: you read my history and propose, I change the settings myself on the heat pump&#39;s controller.
+
+BEFORE PROPOSING ANYTHING
+1. Find in my Home Assistant, by role: outdoor temperature, the heat pump&#39;s water set point, supply and return temperatures, electricity meter, heat produced, each room&#39;s temperature and set point, and what says when each radiator heats (valve opening, demand).
+2. Read every heating day in the history and tell me what is missing.
+3. Ask me, then wait for my answers: each circuit&#39;s curve as the controller shows it, my night and morning set points, my preheat time.
+If you have no access to my Home Assistant, ask me instead of assuming.
+
+THE PROBLEM
+Every extra degree of water costs efficiency (often quoted: 2 to 3% of COP per degree). My curve has never been questioned since the installation. Only the data can show that it is too high.
+
+WHAT I WANT
+A. The analysis first. The signs that the water is too hot: valves open a small share of the time while rooms hold their set point, short bursts that overshoot, morning preheat finished early.
+B. Each room&#39;s median heating rate. The slowest room sets the lower limit.
+C. A daily COP, compared only between days at the same outdoor temperature.
+D. Then the order of changes: first what is not the curve (circulation pump flow, heat pump in demand while no room asks), then the curve.
+
+STARTING VALUES (the author&#39;s, to calibrate at my home)
+- Step: 2 to 3 °C less on the curve&#39;s cold point, mild point untouched.
+- At least a week between two changes.
+- Supply/return difference: about 5 °C. At 1 to 2 °C the flow is too high.
+- The slowest bedroom reaches its morning set point within the preheat (90 minutes for him).
+
+SAFEGUARDS
+- One change at a time.
+- You change nothing on the heat pump: I do it by hand, after photographing the previous values.
+- Check the outdoor sensor against a second one before comparing two periods.
+- Never conclude from a single day.
+- If the slowest room falls behind on frosty mornings, go back up one step and stop.
+
+TEST CASES (real facts from the post)
+1. Bedroom valves open 6 to 13% of the time, one room at 21 °C for a set point of 19 -&gt; water too hot: lower the cold point (his went from 60 to 50 °C).
+2. Two days at 2.2 °C outside, 53.0 then 46.0 kWh, but upstairs at 20.1 then 18.5 °C -&gt; part of the saving is the end of overheating, not the curve.
+3. Average water set point of 40.3, 39.7, 40.2 then 40.1 °C after a change -&gt; no measurable effect yet, wait several weeks.
+4. Outdoor sensor averaging 8.9 °C in January when two others agree on 3.4 to 4 °C -&gt; discard it and redo the comparison.
+5. Week around 0 °C, bedroom valves heating 4 to 6 hours a day, set points held -&gt; headroom: propose one step with its gain (4 to 6% for him) and its cost (radiators 10 to 15% slower).
+
+METHOD
+First a short plan and your questions. Then the analysis with its figures. Then ONE change, with the number that justifies it, the expected gain, what I lose, the three figures to watch (valve heating hours, slowest room at wake-up, COP at the same outdoor temperature) and the value to go back to. Then wait at least a week before proposing the next one.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copied">Copy the recipe</button>
+    <a href="https://blog.mornati.net/my-heat-pump-heating-curve-tuned-with-data/prompt.txt">Plain text file (to give to an agent)</a>
+  </p>
+</aside>
+
+<h2 class="relative group">How it was done
+    <div id="how-it-was-done" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-done" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Several Claude Code sessions with Opus 5.5, spread over two weeks, in the CSNet integration repository and in my Home Assistant configuration repository. Claude read Home Assistant&rsquo;s history (through OpenObserve, which receives all of HA&rsquo;s events and metrics, and through a read-only copy of the recorder database for long-term statistics), computed the valve opening times and the daily COPs, proposed each change with the numbers that justified it, and wrote the automations and sensors (heating rate, heat pump set point, heating curve in the integration). The settings on the heat pump itself I changed by hand on the controller, photographing every screen first. This post was written in a separate session, from that data and the notes from those sessions; the charts were generated from the same data.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/my-heat-pump-heating-curve-tuned-with-data/cover.jpg"/></item><item><title>Five Years of Swapped Circuits: an Afternoon with Claude to Put My Heat Pump the Right Way Round</title><link>https://blog.mornati.net/five-years-of-swapped-circuits-my-heat-pump-reviewed-with-claude/</link><pubDate>Wed, 11 Nov 2026 18:30:00 +0000</pubDate><guid>https://blog.mornati.net/five-years-of-swapped-circuits-my-heat-pump-reviewed-with-claude/</guid><description>A circulation pump set to a fixed 100% since day one, a mixing valve stuck at 100%, a sensor strapped onto plastic pipe, and above all two circuits swapped in the controller. How we proved it with two switches and Home Assistant&amp;rsquo;s history, what we changed (heating curves, the floor&amp;rsquo;s maximum water temperature, the radio thermostat IDs), what it gave, and the three fixes the Home Assistant integration got along the way.</description><content:encoded><![CDATA[<p>It started as a matter of style. I was redoing my Home Assistant dashboards, the heat pump view in particular, with Claude reading the real values to fill in the cards. Somewhere between the colours and the icons it stopped on one line: <strong>the circulation pump speed was at 100%, and it had never moved</strong>. Not once in the whole available history. It added that the flow was 3.9 m³/h, that the difference between the water going out and the water coming back never exceeded 1 or 2 °C, and that all of this looked very much like a pump running too fast, all the time.</p>
+<p>I had no idea that thread would take me back five years.</p>
+
+<h2 class="relative group">Some context: a heat pump discovered in my house
+    <div id="some-context-a-heat-pump-discovered-in-my-house" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#some-context-a-heat-pump-discovered-in-my-house" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>My heat pump is a Hitachi Yutaki. It feeds two circuits: <strong>underfloor heating on the ground floor</strong> and <strong>radiators upstairs</strong>. I won&rsquo;t name the company that installed it. I&rsquo;ll just say that during the installation the technicians admitted it was <strong>the first Hitachi heat pump they had ever fitted</strong>, that they hadn&rsquo;t been trained on it, and that they were discovering it in my house. It showed a little.</p>
+<p>Even then I had a doubt. The underfloor three-way valve didn&rsquo;t work in automatic mode: as soon as it was switched to auto it closed, and the floor just circulated its own water in a loop without ever heating. I reported it. The answer was, roughly, <strong>&ldquo;it&rsquo;s not a big deal, it&rsquo;s a bonus&rdquo;</strong>. No comment. So the valve stayed in manual, and I spent five years with a house that did heat, but where the right setting was strangely hard to find: never really too hot, never really too cold, never really right either.</p>
+<p>Since then I&rsquo;ve written, and still maintain, a <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">Home Assistant integration for Hitachi heat pumps that go through the CSNet cloud</a> (I wrote about it <a href="https://blog.mornati.net/seamlessly-automate-your-home-with-hitachi-devices-a-custom-home-assistant-integration/" >here</a> and <a href="https://blog.mornati.net/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/" >here</a>). That integration is what made this afternoon possible: Claude could read live what the heat pump thought it was doing, and compare it with what I was seeing in the boiler room.</p>
+
+<h2 class="relative group">First thread: the pump at 100%
+    <div id="first-thread-the-pump-at-100" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#first-thread-the-pump-at-100" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Before touching anything, we had to know whether the value was real. The integration passes that field through unchanged, so CSNet itself was saying 100%. That left checking at the source: on the heat pump controller, in the <em>Information</em> menu, I read <strong>flow 3.90 m³/h, pump speed 100%</strong>. Exactly.</p>
+<p>In the installer menu (on my controller you hold <strong>OK</strong> and <strong>back</strong> for three seconds, then enter the arrow code from the manual), the water pump configuration screen answered in one line: <strong>operating mode: Fixed, heating speed: 100%</strong>. The pump had never modulated since installation.</p>
+<p>Claude explained why installers often leave it like that: at 100%, the heat exchanger&rsquo;s minimum flow is guaranteed in every situation, defrosts included, and nobody calls back about a low-flow alarm. It&rsquo;s the choice of <strong>easy commissioning over consumption</strong>. Not a serious mistake, but not free either:</p>
+<ul>
+<li>a pump like this draws roughly 60 to 90 W flat out against 15 to 40 W when modulating, so <strong>0.5 to 1.5 kWh a day</strong>, a few dozen euros per heating season;</li>
+<li>with too much flow the supply/return difference collapses (1 to 2 °C instead of the 5 °C Hitachi designs for), which doesn&rsquo;t help efficiency;</li>
+<li>and above all, in my opinion, <strong>wear</strong>: a motor running flat out, continuously, for years ages faster. It doesn&rsquo;t show on a bill, but you pay for it the day it has to be replaced.</li>
+</ul>
+<p>The change was one line: <strong>Fixed → ΔT</strong>. A few minutes later Home Assistant showed 97%, then 82%, then 70%, with the flow starting to drop and the supply/return difference widening to 3 °C. Tonight the pump runs at around <strong>50%</strong> for <strong>2.4 m³/h</strong>.</p>
+<p>While looking at that data, though, Claude had also flagged two other suspicious values: the <strong>mixing valve position, stuck at 100%</strong> exactly like the pump, and a water pressure of 4.48 bar that never moved. It was the valve that made me think about my old doubt again.</p>
+
+<h2 class="relative group">Second thread: the valve and its sensor
+    <div id="second-thread-the-valve-and-its-sensor" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#second-thread-the-valve-and-its-sensor" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I took two photos of the underfloor group: the motorised three-way valve at the bottom, the Wilo pump above it, the floor supply with its red thermometer, the return with its blue one. And the circuit&rsquo;s temperature sensor, <strong>simply held by a cable tie on the white multilayer pipe</strong>.</p>
+<p>Claude spotted it straight away: multilayer pipe (PEX-alu-PEX) insulates, the sensor touches the pipe at a single point, and nothing shields it from the room air. It measures a mix of water and air, minutes late, which is enough to make any control loop oscillate. The fix, without switching to an immersion sensor: move it <strong>onto the brass body of the red-handled valve</strong>, which is in direct contact with the water, with a little thermal paste (I had some Arctic MX-6 in a drawer), aluminium tape, the clamp on top, and the kit&rsquo;s insulating shell closed over it.</p>
+<p>But looking at my photos of the <strong>heating curves</strong>, Claude raised something much more important than the sensor.</p>
+
+<h2 class="relative group">The real problem: the two circuits are swapped
+    <div id="the-real-problem-the-two-circuits-are-swapped" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-real-problem-the-two-circuits-are-swapped" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>On a Hitachi, the two circuits don&rsquo;t play the same role. <strong>Circuit 1 is a direct circuit</strong>: the heat pump produces its water for it. <strong>Circuit 2 is the only one that can have a mixing valve</strong>: the controller manual says it in black and white, the second water temperature control is &ldquo;<em>only for circuit 2</em>&rdquo;. The valve can only cool the heat pump&rsquo;s water by mixing it with the return. So, logically, the coldest circuit, the floor, should be on C2.</p>
+<p>At my place the controller said the opposite:</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Circuit</th>
+					<th>Heating curve</th>
+					<th>Target at 8 °C outside</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Floor (ground floor)</td>
+					<td><strong>C1</strong> (direct)</td>
+					<td>Curve: 44 °C at −20 °C, slope 0.6</td>
+					<td>≈ 27 °C</td>
+			</tr>
+			<tr>
+					<td>Radiators (upstairs)</td>
+					<td><strong>C2</strong> (mixed)</td>
+					<td>Points: 60 °C at −10 °C, 21 °C at 20 °C</td>
+					<td>≈ 37 °C</td>
+			</tr>
+	</tbody>
+</table>
+<p>Yet there is <strong>only one group with a mixing valve, and it&rsquo;s on the floor</strong>. The upstairs radiators have their own pump and no valve. Physically, the installation was wired the way Hitachi intends. It was the configuration that was the wrong way round.</p>
+
+<h3 class="relative group">Proving it with two switches
+    <div id="proving-it-with-two-switches" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#proving-it-with-two-switches" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>A hypothesis is nice, but I wanted to see it. Claude suggested a simple test: switch off one circuit at a time from the app, and watch what the heat pump does in Home Assistant.</p>
+<p><strong>I switch off upstairs.</strong> A minute later <code>mix_valve_position</code> goes from <strong>100% to 0%</strong>, for the first time in the whole history. So the valve mounted on the floor obeys the upstairs thermostat.</p>
+<p><strong>I switch off the ground floor and switch upstairs back on.</strong> The heat pump&rsquo;s water target goes from <strong>23-24 °C to 38 °C</strong>, the valve goes back to 100%, and the water leaving the heat pump climbs from 25 to 38 °C.</p>
+<table>
+	<thead>
+			<tr>
+					<th>What is on</th>
+					<th>Heat pump water target</th>
+					<th>Floor valve</th>
+					<th>Heat pump supply</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Ground floor (C1) only</td>
+					<td>23-24 °C</td>
+					<td>0%</td>
+					<td>23-25 °C</td>
+			</tr>
+			<tr>
+					<td>Upstairs (C2) only</td>
+					<td><strong>38 °C</strong></td>
+					<td>100%</td>
+					<td>25 → <strong>38 °C</strong></td>
+			</tr>
+			<tr>
+					<td>Both (the situation for five years)</td>
+					<td>23-28 °C</td>
+					<td>100%</td>
+					<td>23-28 °C</td>
+			</tr>
+	</tbody>
+</table>
+<p>Everything suddenly made sense:</p>
+<ul>
+<li><strong>The heat pump was producing water for C1&rsquo;s curve, the floor&rsquo;s.</strong> The upstairs radiators were getting water at 23-28 °C instead of the planned 35-40 °C. Upstairs heated poorly, and I compensated by raising the set points.</li>
+<li><strong>The floor valve was aiming for the radiators&rsquo; target, about 37 °C</strong>, which it could never reach with 28 °C water. So it stayed wide open as long as upstairs wanted heat, and closed completely as soon as upstairs was satisfied, <strong>even if the ground floor was cold</strong>.</li>
+<li>That is exactly the behaviour I reported five years ago: in auto, the valve closed and the floor stopped heating. It &ldquo;didn&rsquo;t work in automatic&rdquo; because <strong>it was being driven by the wrong circuit</strong>. The &ldquo;bonus&rdquo; was in fact the heart of the control loop.</li>
+</ul>
+<p>One last check finished convincing me later that evening: once the configuration was fixed, with C2 switched off, <strong>the floor&rsquo;s Wilo pump stopped</strong>. The floor&rsquo;s pump, valve and sensor are all wired to C2.</p>
+
+<h3 class="relative group">The fix: nothing to rewire
+    <div id="the-fix-nothing-to-rewire" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-fix-nothing-to-rewire" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Since the wiring was right, everything happened in the controller. Claude had me photograph every screen before changing anything (so I could roll back in five minutes), then:</p>
+<ol>
+<li><strong>C2 maximum water temperature: 60 °C → 45 °C</strong>, first. The heat pump was now going to produce hotter water for upstairs, and this limit is what protects the floor.</li>
+<li><strong>Heating curves swapped</strong>: C1 by points (radiators), C2 by curve (floor).</li>
+<li><strong>Thermostats</strong>: both room thermostats are radio. Rather than swapping them physically, I swapped the values 1 and 2 in the radio remote circuit ID setting. Test: I change the set point on the upstairs thermostat, and it&rsquo;s C1 that reacts.</li>
+<li>The valve&rsquo;s own settings (proportional band, run time) stayed as they were: they&rsquo;re the factory values.</li>
+</ol>
+<p>A few minutes later:</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Before</th>
+					<th>After</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Heat pump water target</td>
+					<td>23-28 °C</td>
+					<td><strong>41 °C</strong></td>
+			</tr>
+			<tr>
+					<td>Heat pump supply / return</td>
+					<td>~24 / 23 °C</td>
+					<td><strong>38 / 34 °C</strong></td>
+			</tr>
+			<tr>
+					<td>Floor valve</td>
+					<td>follows the upstairs thermostat</td>
+					<td>follows the ground floor thermostat</td>
+			</tr>
+			<tr>
+					<td>Floor supply</td>
+					<td>depends on my hand on the handle</td>
+					<td><strong>27 °C</strong>, measured by the sensor moved onto the brass</td>
+			</tr>
+	</tbody>
+</table>
+<p>Upstairs finally gets 40 °C water. The floor gets mixed water around 27 °C, which is what its curve asks for.</p>
+
+<h2 class="relative group">The integration got something out of it too
+    <div id="the-integration-got-something-out-of-it-too" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-integration-got-something-out-of-it-too" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The afternoon also moved the <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">CSNet integration</a> forward, with two new releases published on the spot:</p>
+<ul>
+<li><strong>Renaming a room no longer breaks entities.</strong> Once the circuits were the right way round, I renamed the zones in CSNet (&ldquo;Living room&rdquo; and &ldquo;Library&rdquo; no longer meant anything). The integration identified each zone by its name, so every entity went unavailable. They are now identified by CSNet&rsquo;s stable ID, with an automatic registry migration that keeps the <code>entity_id</code>s and their history.</li>
+<li><strong>Pressure was doubled.</strong> The 4.48 bar on display was physically impossible on a circuit protected by a 3 bar relief valve. My gauge read about 1.9 bar. Comparing CSNet&rsquo;s raw value (224) with an old issue from another user that had exactly the same factor of 2, the conclusion was clear: the value is in hundredths of a bar. The integration now shows 2.24 bar.</li>
+<li><strong>A new sensor: circuit 2 water temperature.</strong> CSNet already sent it (<code>waterOutlet2Temp</code>), the integration just didn&rsquo;t use it. It&rsquo;s the sensor I had just moved onto the brass, and it&rsquo;s what tells me the floor is at 27 °C.</li>
+</ul>
+<p>Version 2.11.0 was released, installed through HACS and checked on my own instance in the same session, and 2.11.1 followed for a deprecation warning spotted in the logs after the restart.</p>
+
+<h2 class="relative group">What I take away
+    <div id="what-i-take-away" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-i-take-away" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I&rsquo;m not a heating engineer. Five years ago I had a doubt, but no way to defend it against technicians telling me it wasn&rsquo;t a big deal. I didn&rsquo;t know that on a Hitachi the mixing valve necessarily belongs to circuit 2, I didn&rsquo;t know how to read a heating curve, and I would never have thought of switching off one circuit at a time while watching the water target to find out who controls what.</p>
+<p>This afternoon I had the data (thanks to an integration I&rsquo;ve maintained for years without imagining it would one day be used for this), a phone to take photos, and a model able to connect a Hitachi manual, a photo of pipes, a controller screen and a time series in Home Assistant. Models are improving fast, and it&rsquo;s in situations like this that it shows the most: <strong>with the right information, an AI doesn&rsquo;t just answer, it makes you able to do things you couldn&rsquo;t have done alone</strong>. Even on a subject you know nothing about.</p>
+<p>Five years after installation, my heat pump is finally configured the way it was wired. About time.</p>
+
+<h2 class="relative group">How it was done
+    <div id="how-it-was-done" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-done" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Two Claude Code sessions with Opus 5.5, in the CSNet integration repository, over one afternoon. The first started from the heat pump view in Home Assistant: Claude read the pump&rsquo;s history in OpenObserve (the Home Assistant MCP doesn&rsquo;t expose that sensor), confirmed it was read correctly, found the path to the installer menu and validated the switch to ΔT. The second picked up that context, analysed my photos (the floor group, the heating curves, the pumps, the controller screens, the actuator), looked up the circuits&rsquo; roles in Hitachi&rsquo;s manuals, proposed the circuit switch-off tests and read them live, then guided the configuration swap screen by screen. It also wrote the integration fixes with their tests, opened and merged the PRs once CI was green, published the releases, installed them through HACS in the built-in browser once I had signed in, and put the entity IDs back in order so no dashboard broke. My part: the photos, my hands in the boiler room, the controller buttons, and the questions. This post was written in a separate session, from those two transcripts.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/five-years-of-swapped-circuits-my-heat-pump-reviewed-with-claude/cover.jpg"/></item><item><title>Reverse-Engineering Hitachi's Cloud API with AI: From Browser DevTools to categories: - smart-home - ai-coding-agents a Full Home Assistant Integration</title><link>https://blog.mornati.net/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration-1/</link><pubDate>Wed, 25 Feb 2026 13:36:10 +0000</pubDate><guid>https://blog.mornati.net/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration-1/</guid><description/><content:encoded><![CDATA[<p>When Hitachi replaced its older Hi-Kumo system with the <a href="https://device.report/manual/12211094"  target="_blank" rel="noreferrer">ATW-IOT-01 module</a>, it broke every existing Home Assistant integration for their heat pumps. The new system routes everything through a cloud service called <a href="https://www.csnetmanager.com"  target="_blank" rel="noreferrer">CSNet Manager</a> — and there&rsquo;s no public API, no documentation, no SDK. Just a web app.</p>
+<p>I decided to reverse-engineer it and build a <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">complete Home Assistant integration</a> from scratch. Not by spending weeks manually reading JavaScript and mapping HTTP calls, but by using AI as my primary tool. Here&rsquo;s how I did it — and how you can apply the same approach to any undocumented web service.</p>
+<hr>
+
+<h2 class="relative group">Step 1: Inspecting the Web Application
+    <div id="step-1-inspecting-the-web-application" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-1-inspecting-the-web-application" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The first thing I did was open the CSNet Manager website and fire up the browser&rsquo;s DevTools. The <strong>Network tab</strong> is your best friend when reverse-engineering any web application.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration-1/00-1d05adea-d012-4ad8-9ad4-1e688aa6e160.png"
+    ></figure>
+<p>After logging in, the dashboard shows a clean interface with your heating zones — in my case, two zones (&ldquo;Bibliothèque&rdquo; and &ldquo;Salon&rdquo;) with their target and current temperatures:</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration-1/01-690c6965-0518-4192-baf3-fa9fdf017fa7.png"
+    ></figure>
+<p>But the real gold is in what happens behind the scenes. Filtering by XHR/Fetch requests in the Network tab, I quickly found that the web app calls several REST endpoints, all returning JSON:</p>
+<table style="min-width: 50px;"><colgroup><col style="min-width: 25px;"><col style="min-width: 25px;"></colgroup><tbody><tr><th colspan="1" rowspan="1"><p>Endpoint</p></th><th colspan="1" rowspan="1"><p>Purpose</p></th></tr><tr><td colspan="1" rowspan="1"><p><code>/login</code></p></td><td colspan="1" rowspan="1"><p>Authentication with XSRF token</p></td></tr><tr><td colspan="1" rowspan="1"><p><code>/data/elements</code></p></td><td colspan="1" rowspan="1"><p><strong>The main one</strong> — temperatures, modes, alarms, for all zones</p></td></tr><tr><td colspan="1" rowspan="1"><p><code>/data/installationdevices</code></p></td><td colspan="1" rowspan="1"><p>Device details, heating status, settings, temperature limits</p></td></tr><tr><td colspan="1" rowspan="1"><p><code>/data/installationalarms</code></p></td><td colspan="1" rowspan="1"><p>Active and historical alarm data</p></td></tr><tr><td colspan="1" rowspan="1"><p><code>/data/indoor/heat_setting</code></p></td><td colspan="1" rowspan="1"><p>POST endpoint to change settings (temperature, mode, etc.)</p></td></tr><tr><td colspan="1" rowspan="1"><p><code>/data/rooms</code></p></td><td colspan="1" rowspan="1"><p>Room configuration</p></td></tr><tr><td colspan="1" rowspan="1"><p><code>/data/installations</code></p></td><td colspan="1" rowspan="1"><p>Installation metadata</p></td></tr><tr><td colspan="1" rowspan="1"><p><code>/data/user</code></p></td><td colspan="1" rowspan="1"><p>User profile data</p></td></tr></tbody></table>
+<p>Navigating directly to <code>/data/elements</code>, I could see the raw JSON response:</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration-1/02-00e7811d-e595-44f5-bd5d-c72fa5cdd915.png"
+    ></figure>
+<blockquote><p><strong>💡 Tip:</strong> If you&rsquo;re reverse-engineering a web service, start with the Network tab. If the API returns JSON (and not some proprietary binary format), you&rsquo;re in luck — the backporting work will be much simpler.</p>
+</blockquote><p>This was the first &ldquo;good news&rdquo;: the API is straightforward HTTP calls with JSON responses. No WebSockets, no GraphQL, no obfuscated binary protocol. Just good old REST.</p>
+<hr>
+
+<h2 class="relative group">Step 2: Understanding the Data — The Hard Part
+    <div id="step-2-understanding-the-data--the-hard-part" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-2-understanding-the-data--the-hard-part" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s a sample of what the <code>/data/elements</code> response looks like (redacted):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;status&#34;</span><span class="p">:</span> <span class="s2">&#34;success&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;data&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;name&#34;</span><span class="p">:</span> <span class="s2">&#34;Maison de Marco&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;weatherTemperature&#34;</span><span class="p">:</span> <span class="mi">11</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;elements&#34;</span><span class="p">:</span> <span class="p">[</span>
+</span></span><span class="line"><span class="cl">      <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;deviceName&#34;</span><span class="p">:</span> <span class="s2">&#34;Hitachi PAC&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;parentName&#34;</span><span class="p">:</span> <span class="s2">&#34;Salon&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;elementType&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;mode&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;realMode&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;onOff&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;operationStatus&#34;</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;settingTemperature&#34;</span><span class="p">:</span> <span class="mf">18.5</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;currentTemperature&#34;</span><span class="p">:</span> <span class="mf">23.0</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;ecocomfort&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;alarmCode&#34;</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;c1Demand&#34;</span><span class="p">:</span> <span class="kc">false</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;c2Demand&#34;</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;silentMode&#34;</span><span class="p">:</span> <span class="mi">-1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;fanSpeed&#34;</span><span class="p">:</span> <span class="mi">-1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;doingBoost&#34;</span><span class="p">:</span> <span class="kc">false</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;yutaki&#34;</span><span class="p">:</span> <span class="kc">true</span>
+</span></span><span class="line"><span class="cl">      <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">]</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>The field names are somewhat descriptive, but what do the <strong>values</strong> mean? What is <code>elementType: 1</code> vs <code>elementType: 5</code>? What&rsquo;s <code>operationStatus: 5</code>? What does <code>ecocomfort: 1</code> map to?</p>
+<p>And here&rsquo;s the real challenge: <strong>I only have one device with one specific configuration</strong> — two water circuits, no water heater, no swimming pool, no fan coils. To make this integration useful for everyone, I needed to support configurations I don&rsquo;t have. How do you understand data you&rsquo;ve never seen?</p>
+<hr>
+
+<h2 class="relative group">Step 3: Reading the JavaScript Source — Bingo
+    <div id="step-3-reading-the-javascript-source--bingo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-3-reading-the-javascript-source--bingo" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The answer was staring at me from the browser&rsquo;s Sources tab. The JavaScript files powering the CSNet Manager web app contain <strong>all the logic</strong> to interpret the API data. And fortunately, they&rsquo;re not heavily obfuscated.</p>
+<p>In a file like <code>csnet.js</code>, I found exactly what I needed:</p>
+<p><strong>Operation status codes:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-javascript" data-lang="javascript"><span class="line"><span class="cl"><span class="c1">// From the CSNet Manager JavaScript source
+</span></span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_OFF</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_COOL_D_OFF</span> <span class="o">=</span> <span class="mi">1</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_COOL_T_OFF</span> <span class="o">=</span> <span class="mi">2</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_COOL_T_ON</span> <span class="o">=</span> <span class="mi">3</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_HEAT_D_OFF</span> <span class="o">=</span> <span class="mi">4</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_HEAT_T_OFF</span> <span class="o">=</span> <span class="mi">5</span><span class="p">;</span>  <span class="c1">// ← My &#34;Salon&#34; has this value!
+</span></span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_HEAT_T_ON</span> <span class="o">=</span> <span class="mi">6</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_DHW_OFF</span> <span class="o">=</span> <span class="mi">7</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_DHW_ON</span> <span class="o">=</span> <span class="mi">8</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_SWP_OFF</span> <span class="o">=</span> <span class="mi">9</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_SWP_ON</span> <span class="o">=</span> <span class="mi">10</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_ALARM</span> <span class="o">=</span> <span class="mi">11</span><span class="p">;</span></span></span></code></pre></div></div>
+<p><strong>Temperature limit validation:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-javascript" data-lang="javascript"><span class="line"><span class="cl"><span class="kd">function</span> <span class="nx">validateValue</span><span class="p">(</span><span class="nx">v</span><span class="p">,</span> <span class="nx">def</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="p">(</span><span class="nx">v</span> <span class="o">!=</span> <span class="kc">null</span> <span class="o">&amp;&amp;</span> <span class="nx">v</span> <span class="o">!=</span> <span class="kc">undefined</span> <span class="o">&amp;&amp;</span> <span class="nx">v</span> <span class="o">!=</span> <span class="mi">0</span> <span class="o">&amp;&amp;</span> <span class="nx">v</span> <span class="o">!=</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">        <span class="k">return</span> <span class="nx">v</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="k">return</span> <span class="nx">def</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p><strong>Element type mapping:</strong></p>
+<ul>
+<li>
+<p><code>elementType 1</code> = C1 Air circuit (standard heat pump, 8-35°C range)</p>
+</li>
+<li>
+<p><code>elementType 2</code> = C2 Air circuit</p>
+</li>
+<li>
+<p><code>elementType 3</code> = DHW (Domestic Hot Water)</p>
+</li>
+<li>
+<p><code>elementType 4</code> = SWP (Swimming Pool)</p>
+</li>
+<li>
+<p><code>elementType 5</code> = C1 Water circuit (Yutaki/Hydro, 20-80°C range)</p>
+</li>
+<li>
+<p><code>elementType 6</code> = C2 Water circuit</p>
+</li>
+</ul>
+<p><strong>Alarm origin maps</strong>, <strong>fan speed constants</strong>, <strong>OTC (Outdoor Temperature Compensation) types</strong> — everything was there, clearly written in JavaScript, waiting to be translated into Python.</p>
+<blockquote><p><strong>💡 Key insight:</strong> When a web service has no API documentation, the JavaScript source code <em>is</em> the documentation. The browser needs to understand the data to display it, so the code is effectively a reference implementation.</p>
+</blockquote><hr>
+
+<h2 class="relative group">Step 4: Bringing in the AI
+    <div id="step-4-bringing-in-the-ai" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-4-bringing-in-the-ai" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Now came the fun part. Instead of manually reading through thousands of lines of JavaScript and mapping every constant, every condition, every edge case into Python — I fed everything to an AI.</p>
+
+<h3 class="relative group">The Architect: Claude Opus
+    <div id="the-architect-claude-opus" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-architect-claude-opus" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>I used <strong>Claude Opus</strong> (available in tools like Antigravity and GitHub Copilot) as my <strong>architect</strong>. Here&rsquo;s what I asked it to do:</p>
+<ol>
+<li>
+<p><strong>Analyse the JavaScript source files</strong> — understand the data model, the constants, the business logic</p>
+</li>
+<li>
+<p><strong>Cross-reference with the JSON API responses</strong> — map every field to its meaning</p>
+</li>
+<li>
+<p><strong>Design the Home Assistant integration architecture</strong> — entities, sensors, coordinators, config flows</p>
+</li>
+<li>
+<p><strong>Create detailed GitHub issues</strong> — each one a user story with acceptance criteria, technical notes, and implementation details</p>
+</li>
+</ol>
+<p>The AI produced a structured breakdown organized into milestones:</p>
+<table style="min-width: 75px;"><colgroup><col style="min-width: 25px;"><col style="min-width: 25px;"><col style="min-width: 25px;"></colgroup><tbody><tr><th colspan="1" rowspan="1"><p>Milestone</p></th><th colspan="1" rowspan="1"><p>Focus</p></th><th colspan="1" rowspan="1"><p>Example Issues</p></th></tr><tr><td colspan="1" rowspan="1"><p><strong>Phase 1</strong></p></td><td colspan="1" rowspan="1"><p>Core HVAC Features</p></td><td colspan="1" rowspan="1"><p>Climate entities, temperature control, mode switching, dynamic temperature limits</p></td></tr><tr><td colspan="1" rowspan="1"><p><strong>Phase 2</strong></p></td><td colspan="1" rowspan="1"><p>Sensors &amp; Monitoring</p></td><td colspan="1" rowspan="1"><p>Temperature sensors, alarm monitoring, device status, operation status</p></td></tr><tr><td colspan="1" rowspan="1"><p><strong>Phase 3</strong></p></td><td colspan="1" rowspan="1"><p>Advanced Features</p></td><td colspan="1" rowspan="1"><p>Silent mode, fan speed control, OTC monitoring, water heater, swimming pool</p></td></tr></tbody></table>
+<p>Each issue looked something like:</p>
+<blockquote><p><strong>\[Enhancement\] Add Silent/Quiet Mode Support</strong> (#64)</p>
+<p><strong>What:</strong> Add silent mode control based on the <code>silentMode</code> field from the elements API</p>
+<p><strong>Technical notes:</strong> The JavaScript uses <code>silentMode: 0</code> for off and <code>silentMode: 1</code> for on. The value <code>-1</code> means the feature is not available for this device.</p>
+<p><strong>Acceptance criteria:</strong></p>
+<ul>
+<li>
+<p>Switch entity that toggles silent mode</p>
+</li>
+<li>
+<p>Entity is only created when silentMode ≠ -1</p>
+</li>
+<li>
+<p>Toggle sends POST to <code>/data/indoor/heat_setting</code> with <code>silentMode</code> parameter</p>
+</li>
+</ul>
+</blockquote><p>You can see all these issues on the <a href="https://github.com/mmornati/home-assistant-csnet-home/issues?q=is%3Aissue&#43;state%3Aclosed"  target="_blank" rel="noreferrer">GitHub issues page</a>.</p>
+<hr>
+
+<h2 class="relative group">Step 5: The AI-Driven Development Workflow
+    <div id="step-5-the-ai-driven-development-workflow" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-5-the-ai-driven-development-workflow" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>With the architecture defined and the issues created, I entered the <strong>implementation phase</strong>. Here&rsquo;s the workflow I used consistently throughout the project:</p>
+
+<h3 class="relative group">The Architect + Coder Model
+    <div id="the-architect--coder-model" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-architect--coder-model" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration-1/03-985d892c-afdb-423b-8011-cea4e56e9daa.png"
+    ></figure>
+<p><strong>Why two models?</strong> Using a highly capable model (Claude Opus) for architecture and a faster/cheaper model (Claude Sonnet, GitHub Copilot) for implementation keeps costs reasonable while maintaining quality. The architect model produces detailed enough specifications that a less powerful model can implement them accurately.</p>
+<p>For each issue:</p>
+<ol>
+<li>
+<p>The coding AI creates a feature branch</p>
+</li>
+<li>
+<p>It implements the code following the issue specifications</p>
+</li>
+<li>
+<p>It writes unit tests</p>
+</li>
+<li>
+<p>It creates a PR with a description of all changes</p>
+</li>
+<li>
+<p>I review the code, test on my real Hitachi heat pump, and merge</p>
+</li>
+</ol>
+<p>You can see the entire history of this process in the <a href="https://github.com/mmornati/home-assistant-csnet-home/pulls?q=is%3Apr&#43;is%3Aclosed"  target="_blank" rel="noreferrer">pull requests</a> — each PR is a single feature or bug fix, with a clear description of what was implemented and why.</p>
+<hr>
+
+<h2 class="relative group">Step 6: Community-Driven Refinement — The Secret Weapon
+    <div id="step-6-community-driven-refinement--the-secret-weapon" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-6-community-driven-refinement--the-secret-weapon" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s where the project truly came alive. Building the initial integration was one thing — making it work for <strong>everyone</strong> was another.</p>
+<p>Remember my earlier challenge? I only have one device configuration (two air circuits, no water heater, no pool). How do you support hardware you don&rsquo;t own?</p>
+<p><strong>The answer: the community.</strong></p>
+<p>Within weeks of releasing the first version on <a href="https://hacs.xyz/"  target="_blank" rel="noreferrer">HACS</a>, 4-5 users with different Hitachi configurations started regularly testing and reporting feedback. Each new tester was like finding a puzzle piece I couldn&rsquo;t buy:</p>
+<ul>
+<li>
+<p>🔥 <strong>One user had a DHW (Domestic Hot Water) heater</strong> → We discovered <code>elementType: 3</code> and the <code>settingTempDHW</code> field, then built the water heater entity</p>
+</li>
+<li>
+<p>🏊 <strong>Another had a swimming pool heater</strong> → We found <code>elementType: 4</code> with its 24-33°C temperature range</p>
+</li>
+<li>
+<p>🌡️ <strong>A user with a Yutaki S2 + Yutampo waterboiler</strong> → Confirmed the integration works with water circuits (<code>elementType: 5</code> and <code>6</code>)</p>
+</li>
+<li>
+<p>💨 <strong>Someone with fan coils</strong> reported a different speed mapping → We added legacy vs standard fan speed models</p>
+</li>
+<li>
+<p>📊 <strong>Users asked for more sensors</strong> — compressor stats, outdoor temperatures, pump speeds → We surfaced more data from the <code>installationdevices</code> endpoint</p>
+</li>
+</ul>
+<p>Each time someone reported &ldquo;I have this configuration and here&rsquo;s my <code>elements</code> JSON&rdquo;, I knew we could expand support. The JSON response from <code>/data/elements</code> became our <strong>common debugging language</strong> — any user could capture it from their browser and share it (redacting private data) to help identify unmapped fields.</p>
+<blockquote><p><strong>The real &ldquo;aha moment&rdquo;:</strong> Every time someone said &ldquo;I have this specific setup and I can test&rdquo;, it felt like unlocking a new level. We could never have tested swimming pool or fan coil support without those volunteers.</p>
+</blockquote><p>Community testers also helped catch subtle bugs: wrong temperature readings, incorrect operation status mapping, credential management issues.</p>
+<hr>
+
+<h2 class="relative group">The Result
+    <div id="the-result" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-result" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Today, the <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">Hitachi CSNet Home integration</a> is a complete Home Assistant custom component with:</p>
+<ul>
+<li>
+<p><strong>Climate entities</strong> per zone with HVAC modes (heat/cool/off), presets (comfort/eco), and target temperature control</p>
+</li>
+<li>
+<p><strong>Water heater entity</strong> with eco/performance modes</p>
+</li>
+<li>
+<p><strong>40+ sensors</strong> for temperatures, operation status, alarm monitoring, compressor stats, and more</p>
+</li>
+<li>
+<p><strong>Advanced features</strong>: silent mode, fan speed control, OTC (Outdoor Temperature Compensation) monitoring</p>
+</li>
+<li>
+<p><strong>Alarm system</strong> with persistent notifications and historical alarm tracking</p>
+</li>
+<li>
+<p><strong>Multi-zone support</strong> for C1/C2 air and water circuits</p>
+</li>
+</ul>
+<p>Numbers that tell the story:</p>
+<table style="min-width: 50px;"><colgroup><col style="min-width: 25px;"><col style="min-width: 25px;"></colgroup><tbody><tr><th colspan="1" rowspan="1"><p>Metric</p></th><th colspan="1" rowspan="1"><p>Value</p></th></tr><tr><td colspan="1" rowspan="1"><p>Closed issues</p></td><td colspan="1" rowspan="1"><p>166+</p></td></tr><tr><td colspan="1" rowspan="1"><p>Releases</p></td><td colspan="1" rowspan="1"><p>29</p></td></tr><tr><td colspan="1" rowspan="1"><p>Contributors</p></td><td colspan="1" rowspan="1"><p>11</p></td></tr><tr><td colspan="1" rowspan="1"><p>Python codebase</p></td><td colspan="1" rowspan="1"><p>~5,000 lines (integration + tests)</p></td></tr><tr><td colspan="1" rowspan="1"><p>CI/CD</p></td><td colspan="1" rowspan="1"><p>32+ test combinations across 7+ HA versions</p></td></tr><tr><td colspan="1" rowspan="1"><p>HACS</p></td><td colspan="1" rowspan="1"><p>✅ Available</p></td></tr></tbody></table>
+<hr>
+
+<h2 class="relative group">AI vs Manual: The Time Factor
+    <div id="ai-vs-manual-the-time-factor" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ai-vs-manual-the-time-factor" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Let me be honest about what AI did and didn&rsquo;t do in this project.</p>
+
+<h3 class="relative group">What AI excelled at:
+    <div id="what-ai-excelled-at" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-ai-excelled-at" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>
+<p><strong>Code translation (JS → Python):</strong> The AI could read JavaScript source code, understand the logic, and produce equivalent Python in minutes — work that would take hours manually</p>
+</li>
+<li>
+<p><strong>Pattern recognition:</strong> Mapping cryptic field names to meaningful constants across thousands of lines of JS</p>
+</li>
+<li>
+<p><strong>Boilerplate generation:</strong> Home Assistant integration structure, config flows, entity platforms — all the scaffolding that takes time to write but follows clear patterns</p>
+</li>
+<li>
+<p><strong>Issue decomposition:</strong> Breaking a complex project into well-structured, implementable user stories</p>
+</li>
+</ul>
+
+<h3 class="relative group">What AI couldn&rsquo;t do:
+    <div id="what-ai-couldnt-do" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-ai-couldnt-do" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>
+<p><strong>Test with real hardware.</strong> Only real devices connected to the CSNet cloud can validate the integration works</p>
+</li>
+<li>
+<p><strong>Understand edge cases from a single data point.</strong> AI could map <code>elementType: 1</code> to &ldquo;air circuit&rdquo;, but it couldn&rsquo;t know that <code>elementType: 5</code> encodes temperature differently (multiplied by 10) without seeing the JS logic</p>
+</li>
+<li>
+<p><strong>Replace community interaction.</strong> Understanding that some users have legacy fan coils with a different speed mapping required human conversation and debugging</p>
+</li>
+</ul>
+
+<h3 class="relative group">The time comparison:
+    <div id="the-time-comparison" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-time-comparison" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>
+<p><strong>With AI:</strong> Core integration in <strong>2-3 days</strong>. Full-featured with community refinement in <strong>a few weeks</strong></p>
+</li>
+<li>
+<p><strong>Without AI (estimated):</strong> Core integration would take <strong>2-3 weeks</strong> of reading JavaScript, understanding protocols, writing Python manually. Full-featured? <strong>Months.</strong></p>
+</li>
+</ul>
+<p>The AI didn&rsquo;t save 80% of the <em>thinking</em> — it saved 80% of the <em>typing and translating</em>. The human work remained essential: making architectural decisions, reviewing code, testing on real hardware, and working with the community.</p>
+<hr>
+
+<h2 class="relative group">Your Turn: A Recipe for Reverse-Engineering Any Web Service
+    <div id="your-turn-a-recipe-for-reverse-engineering-any-web-service" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#your-turn-a-recipe-for-reverse-engineering-any-web-service" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you want to apply this approach to another undocumented web service, here&rsquo;s the step-by-step:</p>
+
+<h3 class="relative group">1. 🔍 Inspect the Network Traffic
+    <div id="1--inspect-the-network-traffic" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1--inspect-the-network-traffic" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>
+<p>Open DevTools → Network tab</p>
+</li>
+<li>
+<p>Interact with the web app and identify the API calls</p>
+</li>
+<li>
+<p>Look for JSON responses — that&rsquo;s your best-case scenario</p>
+</li>
+</ul>
+
+<h3 class="relative group">2. 📖 Read the JavaScript Source
+    <div id="2--read-the-javascript-source" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2--read-the-javascript-source" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>
+<p>Check the Sources tab for unminified JS</p>
+</li>
+<li>
+<p>Use <code>prettier</code> or your IDE to format minified code</p>
+</li>
+<li>
+<p>Look for constants, enums, mapping functions</p>
+</li>
+</ul>
+
+<h3 class="relative group">3. 🤖 Feed Everything to an AI
+    <div id="3--feed-everything-to-an-ai" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3--feed-everything-to-an-ai" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>
+<p>Give the AI: JavaScript source + sample JSON responses + context about what the web app does</p>
+</li>
+<li>
+<p>Ask it to: map every field, identify the data model, create a technical specification</p>
+</li>
+<li>
+<p>Use a capable model (Claude Opus, GPT-5.x) for this architectural analysis</p>
+</li>
+</ul>
+
+<h3 class="relative group">4. 📋 Create Structured Issues
+    <div id="4--create-structured-issues" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4--create-structured-issues" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>
+<p>Ask the AI to produce detailed GitHub issues from the spec</p>
+</li>
+<li>
+<p>Each issue = one feature, with acceptance criteria and technical notes</p>
+</li>
+<li>
+<p>Organize into milestones (core features first, then enhancements)</p>
+</li>
+</ul>
+
+<h3 class="relative group">5. 💻 Implement with AI Assistance
+    <div id="5--implement-with-ai-assistance" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5--implement-with-ai-assistance" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>
+<p>Use a coding AI (Claude Sonnet, Copilot) to implement each issue</p>
+</li>
+<li>
+<p>Keep PRs focused and small</p>
+</li>
+<li>
+<p><strong>Always review the code yourself</strong> — AI makes subtle mistakes</p>
+</li>
+</ul>
+
+<h3 class="relative group">6. 👥 Release Early, Get Community Feedback
+    <div id="6--release-early-get-community-feedback" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6--release-early-get-community-feedback" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>
+<p>Don&rsquo;t wait for perfection</p>
+</li>
+<li>
+<p>Users with different configurations will find things you never could</p>
+</li>
+<li>
+<p>Make it easy for them to share data (JSON responses, debug logs)</p>
+</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Final Thoughts
+    <div id="final-thoughts" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#final-thoughts" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>What I built here with AI could absolutely be done manually. The process of inspecting network calls, reading JavaScript, understanding data formats — it&rsquo;s all standard reverse-engineering. Developers have been doing it for decades.</p>
+<p>But the timeframe is completely different. What took days with AI would have taken weeks without it. The AI handled the tedious translation work — reading thousands of lines of JavaScript, mapping constants, generating boilerplate — while I focused on what humans do best: architecture, testing, and community collaboration.</p>
+<p>The real magic wasn&rsquo;t just the AI. It was the combination of AI-accelerated development and a community of 4-5 dedicated users, each with a unique Hitachi configuration, who gave regular feedback, tested features they needed, and helped the integration grow from a proof of concept into something that genuinely works for everyone.</p>
+<hr>
+<p><strong>Links:</strong></p>
+<ul>
+<li>
+<p>📦 <strong>Repository:</strong> <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">github.com/mmornati/home-assistant-csnet-home</a></p>
+</li>
+<li>
+<p>📚 <strong>Documentation:</strong> <a href="https://mmornati.github.io/home-assistant-csnet-home"  target="_blank" rel="noreferrer">mmornati.github.io/home-assistant-csnet-home</a></p>
+</li>
+<li>
+<p>💬 <strong>Discussions:</strong> <a href="https://github.com/mmornati/home-assistant-csnet-home/discussions"  target="_blank" rel="noreferrer">GitHub Discussions</a></p>
+</li>
+<li>
+<p>🛒 <strong>HACS:</strong> Search for &ldquo;csnet home&rdquo; or &ldquo;Hitachi&rdquo;</p>
+</li>
+</ul>
+<p><em>Have you reverse-engineered a web service with AI? Found a cloud-only IoT device that needed a local integration? I&rsquo;d love to hear about your experience — leave a comment or open a discussion on the repo!</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration-1/cover.jpg"/></item><item><title>Reverse-Engineering Hitachi's Cloud API with AI: From Browser DevTools to categories: - smart-home - ai-coding-agents a Full Home Assistant Integration</title><link>https://blog.mornati.net/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/</link><pubDate>Wed, 25 Feb 2026 12:30:56 +0000</pubDate><guid>https://blog.mornati.net/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/</guid><description/><content:encoded><![CDATA[
+<h1 class="relative group">Reverse-Engineering Hitachi&rsquo;s Cloud API with AI: From Browser DevTools to a Full Home Assistant Integration
+    <div id="reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration" aria-label="Anchor">#</a>
+    </span>
+    
+</h1>
+<p>When Hitachi replaced its older Hi-Kumo system with the <a href="https://device.report/manual/12211094"  target="_blank" rel="noreferrer">ATW-IOT-01 module</a>, it broke every existing Home Assistant integration for their heat pumps. The new system routes everything through a cloud service called <a href="https://www.csnetmanager.com"  target="_blank" rel="noreferrer">CSNet Manager</a> — and there&rsquo;s no public API, no documentation, no SDK. Just a web app.</p>
+<p>I decided to reverse-engineer it and build a <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">complete Home Assistant integration</a> from scratch. Not by spending weeks manually reading JavaScript and mapping HTTP calls, but by using AI as my primary tool. Here&rsquo;s how I did it — and how you can apply the same approach to any undocumented web service.</p>
+<hr>
+
+<h2 class="relative group">Step 1: Inspecting the Web Application
+    <div id="step-1-inspecting-the-web-application" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-1-inspecting-the-web-application" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The first thing I did was open the CSNet Manager website and fire up the browser&rsquo;s DevTools. The <strong>Network tab</strong> is your best friend when reverse-engineering any web application.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="CSNet Manager Login Page"
+    src="csnet_login_page.png"
+    ></figure>
+<p>After logging in, the dashboard shows a clean interface with your heating zones — in my case, two zones (&ldquo;Bibliothèque&rdquo; and &ldquo;Salon&rdquo;) with their target and current temperatures:</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="CSNet Manager Dashboard"
+    src="csnet_dashboard.png"
+    ></figure>
+<p>But the real gold is in what happens behind the scenes. Filtering by XHR/Fetch requests in the Network tab, I quickly found that the web app calls several REST endpoints, all returning JSON:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Endpoint</th>
+					<th>Purpose</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>/login</code></td>
+					<td>Authentication with XSRF token</td>
+			</tr>
+			<tr>
+					<td><code>/data/elements</code></td>
+					<td><strong>The main one</strong> — temperatures, modes, alarms, for all zones</td>
+			</tr>
+			<tr>
+					<td><code>/data/installationdevices</code></td>
+					<td>Device details, heating status, settings, temperature limits</td>
+			</tr>
+			<tr>
+					<td><code>/data/installationalarms</code></td>
+					<td>Active and historical alarm data</td>
+			</tr>
+			<tr>
+					<td><code>/data/indoor/heat_setting</code></td>
+					<td>POST endpoint to change settings (temperature, mode, etc.)</td>
+			</tr>
+			<tr>
+					<td><code>/data/rooms</code></td>
+					<td>Room configuration</td>
+			</tr>
+			<tr>
+					<td><code>/data/installations</code></td>
+					<td>Installation metadata</td>
+			</tr>
+			<tr>
+					<td><code>/data/user</code></td>
+					<td>User profile data</td>
+			</tr>
+	</tbody>
+</table>
+<p>Navigating directly to <code>/data/elements</code>, I could see the raw JSON response:</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Raw JSON API Response"
+    src="csnet_api_json_response.png"
+    ></figure>
+<blockquote><p><strong>💡 Tip:</strong> If you&rsquo;re reverse-engineering a web service, start with the Network tab. If the API returns JSON (and not some proprietary binary format), you&rsquo;re in luck — the backporting work will be much simpler.</p>
+</blockquote><p>This was the first &ldquo;good news&rdquo;: the API is straightforward HTTP calls with JSON responses. No WebSockets, no GraphQL, no obfuscated binary protocol. Just good old REST.</p>
+<hr>
+
+<h2 class="relative group">Step 2: Understanding the Data — The Hard Part
+    <div id="step-2-understanding-the-data--the-hard-part" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-2-understanding-the-data--the-hard-part" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s a sample of what the <code>/data/elements</code> response looks like (redacted):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;status&#34;</span><span class="p">:</span> <span class="s2">&#34;success&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;data&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;name&#34;</span><span class="p">:</span> <span class="s2">&#34;Maison de Marco&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;weatherTemperature&#34;</span><span class="p">:</span> <span class="mi">11</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;elements&#34;</span><span class="p">:</span> <span class="p">[</span>
+</span></span><span class="line"><span class="cl">      <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;deviceName&#34;</span><span class="p">:</span> <span class="s2">&#34;Hitachi PAC&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;parentName&#34;</span><span class="p">:</span> <span class="s2">&#34;Salon&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;elementType&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;mode&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;realMode&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;onOff&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;operationStatus&#34;</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;settingTemperature&#34;</span><span class="p">:</span> <span class="mf">18.5</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;currentTemperature&#34;</span><span class="p">:</span> <span class="mf">23.0</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;ecocomfort&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;alarmCode&#34;</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;c1Demand&#34;</span><span class="p">:</span> <span class="kc">false</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;c2Demand&#34;</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;silentMode&#34;</span><span class="p">:</span> <span class="mi">-1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;fanSpeed&#34;</span><span class="p">:</span> <span class="mi">-1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;doingBoost&#34;</span><span class="p">:</span> <span class="kc">false</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;yutaki&#34;</span><span class="p">:</span> <span class="kc">true</span>
+</span></span><span class="line"><span class="cl">      <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">]</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>The field names are somewhat descriptive, but what do the <strong>values</strong> mean? What is <code>elementType: 1</code> vs <code>elementType: 5</code>? What&rsquo;s <code>operationStatus: 5</code>? What does <code>ecocomfort: 1</code> map to?</p>
+<p>And here&rsquo;s the real challenge: <strong>I only have one device with one specific configuration</strong> — two air circuits, no water heater, no swimming pool, no fan coils. To make this integration useful for everyone, I needed to support configurations I don&rsquo;t have. How do you understand data you&rsquo;ve never seen?</p>
+<hr>
+
+<h2 class="relative group">Step 3: Reading the JavaScript Source — Bingo
+    <div id="step-3-reading-the-javascript-source--bingo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-3-reading-the-javascript-source--bingo" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The answer was staring at me from the browser&rsquo;s Sources tab. The JavaScript files powering the CSNet Manager web app contain <strong>all the logic</strong> to interpret the API data. And fortunately, they&rsquo;re not heavily obfuscated.</p>
+<p>In a file like <code>csnet.js</code>, I found exactly what I needed:</p>
+<p><strong>Operation status codes:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-javascript" data-lang="javascript"><span class="line"><span class="cl"><span class="c1">// From the CSNet Manager JavaScript source
+</span></span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_OFF</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_COOL_D_OFF</span> <span class="o">=</span> <span class="mi">1</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_COOL_T_OFF</span> <span class="o">=</span> <span class="mi">2</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_COOL_T_ON</span> <span class="o">=</span> <span class="mi">3</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_HEAT_D_OFF</span> <span class="o">=</span> <span class="mi">4</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_HEAT_T_OFF</span> <span class="o">=</span> <span class="mi">5</span><span class="p">;</span>  <span class="c1">// ← My &#34;Salon&#34; has this value!
+</span></span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_HEAT_T_ON</span> <span class="o">=</span> <span class="mi">6</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_DHW_OFF</span> <span class="o">=</span> <span class="mi">7</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_DHW_ON</span> <span class="o">=</span> <span class="mi">8</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_SWP_OFF</span> <span class="o">=</span> <span class="mi">9</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_SWP_ON</span> <span class="o">=</span> <span class="mi">10</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_ALARM</span> <span class="o">=</span> <span class="mi">11</span><span class="p">;</span></span></span></code></pre></div></div>
+<p><strong>Temperature limit validation:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-javascript" data-lang="javascript"><span class="line"><span class="cl"><span class="kd">function</span> <span class="nx">validateValue</span><span class="p">(</span><span class="nx">v</span><span class="p">,</span> <span class="nx">def</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="p">(</span><span class="nx">v</span> <span class="o">!=</span> <span class="kc">null</span> <span class="o">&amp;&amp;</span> <span class="nx">v</span> <span class="o">!=</span> <span class="kc">undefined</span> <span class="o">&amp;&amp;</span> <span class="nx">v</span> <span class="o">!=</span> <span class="mi">0</span> <span class="o">&amp;&amp;</span> <span class="nx">v</span> <span class="o">!=</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">        <span class="k">return</span> <span class="nx">v</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="k">return</span> <span class="nx">def</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p><strong>Element type mapping:</strong></p>
+<ul>
+<li><code>elementType 1</code> = C1 Air circuit (standard heat pump, 8-35°C range)</li>
+<li><code>elementType 2</code> = C2 Air circuit</li>
+<li><code>elementType 3</code> = DHW (Domestic Hot Water)</li>
+<li><code>elementType 4</code> = SWP (Swimming Pool)</li>
+<li><code>elementType 5</code> = C1 Water circuit (Yutaki/Hydro, 20-80°C range)</li>
+<li><code>elementType 6</code> = C2 Water circuit</li>
+</ul>
+<p><strong>Alarm origin maps</strong>, <strong>fan speed constants</strong>, <strong>OTC (Outdoor Temperature Compensation) types</strong> — everything was there, clearly written in JavaScript, waiting to be translated into Python.</p>
+<blockquote><p><strong>💡 Key insight:</strong> When a web service has no API documentation, the JavaScript source code <em>is</em> the documentation. The browser needs to understand the data to display it, so the code is effectively a reference implementation.</p>
+</blockquote><hr>
+
+<h2 class="relative group">Step 4: Bringing in the AI
+    <div id="step-4-bringing-in-the-ai" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-4-bringing-in-the-ai" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Now came the fun part. Instead of manually reading through thousands of lines of JavaScript and mapping every constant, every condition, every edge case into Python — I fed everything to an AI.</p>
+
+<h3 class="relative group">The Architect: Claude Opus
+    <div id="the-architect-claude-opus" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-architect-claude-opus" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>I used <strong>Claude Opus</strong> (available in tools like Antigravity and GitHub Copilot) as my <strong>architect</strong>. Here&rsquo;s what I asked it to do:</p>
+<ol>
+<li><strong>Analyse the JavaScript source files</strong> — understand the data model, the constants, the business logic</li>
+<li><strong>Cross-reference with the JSON API responses</strong> — map every field to its meaning</li>
+<li><strong>Design the Home Assistant integration architecture</strong> — entities, sensors, coordinators, config flows</li>
+<li><strong>Create detailed GitHub issues</strong> — each one a user story with acceptance criteria, technical notes, and implementation details</li>
+</ol>
+<p>The AI produced a structured breakdown organized into milestones:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Milestone</th>
+					<th>Focus</th>
+					<th>Example Issues</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Phase 1</strong></td>
+					<td>Core HVAC Features</td>
+					<td>Climate entities, temperature control, mode switching, dynamic temperature limits</td>
+			</tr>
+			<tr>
+					<td><strong>Phase 2</strong></td>
+					<td>Sensors &amp; Monitoring</td>
+					<td>Temperature sensors, alarm monitoring, device status, operation status</td>
+			</tr>
+			<tr>
+					<td><strong>Phase 3</strong></td>
+					<td>Advanced Features</td>
+					<td>Silent mode, fan speed control, OTC monitoring, water heater, swimming pool</td>
+			</tr>
+	</tbody>
+</table>
+<p>Each issue looked something like:</p>
+<blockquote><p><strong>[Enhancement] Add Silent/Quiet Mode Support</strong> (#64)</p>
+<p><strong>What:</strong> Add silent mode control based on the <code>silentMode</code> field from the elements API</p>
+<p><strong>Technical notes:</strong> The JavaScript uses <code>silentMode: 0</code> for off and <code>silentMode: 1</code> for on. The value <code>-1</code> means the feature is not available for this device.</p>
+<p><strong>Acceptance criteria:</strong></p>
+<ul>
+<li>Switch entity that toggles silent mode</li>
+<li>Entity is only created when silentMode ≠ -1</li>
+<li>Toggle sends POST to <code>/data/indoor/heat_setting</code> with <code>silentMode</code> parameter</li>
+</ul>
+</blockquote><p>You can see all these issues on the <a href="https://github.com/mmornati/home-assistant-csnet-home/issues?q=is%3Aissue&#43;state%3Aclosed"  target="_blank" rel="noreferrer">GitHub issues page</a>.</p>
+<hr>
+
+<h2 class="relative group">Step 5: The AI-Driven Development Workflow
+    <div id="step-5-the-ai-driven-development-workflow" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-5-the-ai-driven-development-workflow" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>With the architecture defined and the issues created, I entered the <strong>implementation phase</strong>. Here&rsquo;s the workflow I used consistently throughout the project:</p>
+
+<h3 class="relative group">The Architect + Coder Model
+    <div id="the-architect--coder-model" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-architect--coder-model" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">┌──────────────────────────────────────────────────────────┐
+</span></span><span class="line"><span class="cl">│  Claude Opus (Architect)                                 │
+</span></span><span class="line"><span class="cl">│  • Analyses JS source + JSON responses                   │
+</span></span><span class="line"><span class="cl">│  • Designs architecture                                  │
+</span></span><span class="line"><span class="cl">│  • Creates detailed GitHub issues with acceptance criteria│
+</span></span><span class="line"><span class="cl">└──────────────────────┬───────────────────────────────────┘
+</span></span><span class="line"><span class="cl">                       │ Detailed Issues
+</span></span><span class="line"><span class="cl">                       ▼
+</span></span><span class="line"><span class="cl">┌──────────────────────────────────────────────────────────┐
+</span></span><span class="line"><span class="cl">│  Claude Sonnet / Copilot (Developer)                     │
+</span></span><span class="line"><span class="cl">│  • Implements each issue as a PR                         │
+</span></span><span class="line"><span class="cl">│  • Writes unit tests                                     │
+</span></span><span class="line"><span class="cl">│  • Follows the architecture decisions from above         │
+</span></span><span class="line"><span class="cl">└──────────────────────┬───────────────────────────────────┘
+</span></span><span class="line"><span class="cl">                       │ Pull Request
+</span></span><span class="line"><span class="cl">                       ▼
+</span></span><span class="line"><span class="cl">┌──────────────────────────────────────────────────────────┐
+</span></span><span class="line"><span class="cl">│  Me (Code Review + Testing)                              │
+</span></span><span class="line"><span class="cl">│  • Reviews every PR                                      │
+</span></span><span class="line"><span class="cl">│  • Tests on real hardware                                │
+</span></span><span class="line"><span class="cl">│  • Validates against CSNet Manager web app               │
+</span></span><span class="line"><span class="cl">│  • Merges or requests changes                            │
+</span></span><span class="line"><span class="cl">└──────────────────────────────────────────────────────────┘</span></span></code></pre></div></div>
+<p><strong>Why two models?</strong> Using a highly capable model (Claude Opus) for architecture and a faster/cheaper model (Claude Sonnet, GitHub Copilot) for implementation keeps costs reasonable while maintaining quality. The architect model produces detailed enough specifications that a less powerful model can implement them accurately.</p>
+<p>For each issue:</p>
+<ol>
+<li>The coding AI creates a feature branch</li>
+<li>It implements the code following the issue specifications</li>
+<li>It writes unit tests</li>
+<li>It creates a PR with a description of all changes</li>
+<li>I review the code, test on my real Hitachi heat pump, and merge</li>
+</ol>
+<p>You can see the entire history of this process in the <a href="https://github.com/mmornati/home-assistant-csnet-home/pulls?q=is%3Apr&#43;is%3Aclosed"  target="_blank" rel="noreferrer">pull requests</a> — each PR is a single feature or bug fix, with a clear description of what was implemented and why.</p>
+<hr>
+
+<h2 class="relative group">Step 6: Community-Driven Refinement — The Secret Weapon
+    <div id="step-6-community-driven-refinement--the-secret-weapon" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#step-6-community-driven-refinement--the-secret-weapon" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s where the project truly came alive. Building the initial integration was one thing — making it work for <strong>everyone</strong> was another.</p>
+<p>Remember my earlier challenge? I only have one device configuration (two air circuits, no water heater, no pool). How do you support hardware you don&rsquo;t own?</p>
+<p><strong>The answer: the community.</strong></p>
+<p>Within weeks of releasing the first version on <a href="https://hacs.xyz/"  target="_blank" rel="noreferrer">HACS</a>, 4-5 users with different Hitachi configurations started regularly testing and reporting feedback. Each new tester was like finding a puzzle piece I couldn&rsquo;t buy:</p>
+<ul>
+<li>🔥 <strong>One user had a DHW (Domestic Hot Water) heater</strong> → We discovered <code>elementType: 3</code> and the <code>settingTempDHW</code> field, then built the water heater entity</li>
+<li>🏊 <strong>Another had a swimming pool heater</strong> → We found <code>elementType: 4</code> with its 24-33°C temperature range</li>
+<li>🌡️ <strong>A user with a Yutaki S2 + Yutampo waterboiler</strong> (<a href="https://github.com/mmornati/home-assistant-csnet-home/issues/52"  target="_blank" rel="noreferrer">#52</a>) → Confirmed the integration works with water circuits (<code>elementType: 5</code> and <code>6</code>)</li>
+<li>💨 <strong>Someone with fan coils</strong> reported a different speed mapping (<a href="https://github.com/mmornati/home-assistant-csnet-home/issues/127"  target="_blank" rel="noreferrer">#127</a>) → We added legacy vs standard fan speed models</li>
+<li>📊 <strong>Users asked for more sensors</strong> — compressor stats, outdoor temperatures, pump speeds → We surfaced more data from the <code>installationdevices</code> endpoint</li>
+</ul>
+<p>Each time someone reported &ldquo;I have this configuration and here&rsquo;s my <code>elements</code> JSON&rdquo;, I knew we could expand support. The JSON response from <code>/data/elements</code> became our <strong>common debugging language</strong> — any user could capture it from their browser and share it (redacting private data) to help identify unmapped fields.</p>
+<blockquote><p><strong>The real &ldquo;aha moment&rdquo;:</strong> Every time someone said &ldquo;I have this specific setup and I can test&rdquo;, it felt like unlocking a new level. We could never have tested swimming pool or fan coil support without those volunteers.</p>
+</blockquote><p>Community testers also helped catch subtle bugs: wrong temperature readings (<a href="https://github.com/mmornati/home-assistant-csnet-home/issues/137"  target="_blank" rel="noreferrer">#137</a>), incorrect operation status mapping (<a href="https://github.com/mmornati/home-assistant-csnet-home/issues/122"  target="_blank" rel="noreferrer">#122</a>), credential management issues (<a href="https://github.com/mmornati/home-assistant-csnet-home/issues/153"  target="_blank" rel="noreferrer">#153</a>).</p>
+<hr>
+
+<h2 class="relative group">The Result
+    <div id="the-result" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-result" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Today, the <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">Hitachi CSNet Home integration</a> is a complete Home Assistant custom component with:</p>
+<ul>
+<li><strong>Climate entities</strong> per zone with HVAC modes (heat/cool/off), presets (comfort/eco), and target temperature control</li>
+<li><strong>Water heater entity</strong> with eco/performance modes</li>
+<li><strong>40+ sensors</strong> for temperatures, operation status, alarm monitoring, compressor stats, and more</li>
+<li><strong>Advanced features</strong>: silent mode, fan speed control, OTC (Outdoor Temperature Compensation) monitoring</li>
+<li><strong>Alarm system</strong> with persistent notifications and historical alarm tracking</li>
+<li><strong>Multi-zone support</strong> for C1/C2 air and water circuits</li>
+</ul>
+<p>Numbers that tell the story:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Metric</th>
+					<th>Value</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Closed issues</td>
+					<td>166+</td>
+			</tr>
+			<tr>
+					<td>Releases</td>
+					<td>29</td>
+			</tr>
+			<tr>
+					<td>Contributors</td>
+					<td>11</td>
+			</tr>
+			<tr>
+					<td>Python codebase</td>
+					<td>~5,000 lines (integration + tests)</td>
+			</tr>
+			<tr>
+					<td>CI/CD</td>
+					<td>32+ test combinations across 7+ HA versions</td>
+			</tr>
+			<tr>
+					<td>HACS</td>
+					<td>✅ Available</td>
+			</tr>
+	</tbody>
+</table>
+<hr>
+
+<h2 class="relative group">AI vs Manual: The Time Factor
+    <div id="ai-vs-manual-the-time-factor" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ai-vs-manual-the-time-factor" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Let me be honest about what AI did and didn&rsquo;t do in this project.</p>
+
+<h3 class="relative group">What AI excelled at:
+    <div id="what-ai-excelled-at" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-ai-excelled-at" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>Code translation (JS → Python):</strong> The AI could read JavaScript source code, understand the logic, and produce equivalent Python in minutes — work that would take hours manually</li>
+<li><strong>Pattern recognition:</strong> Mapping cryptic field names to meaningful constants across thousands of lines of JS</li>
+<li><strong>Boilerplate generation:</strong> Home Assistant integration structure, config flows, entity platforms — all the scaffolding that takes time to write but follows clear patterns</li>
+<li><strong>Issue decomposition:</strong> Breaking a complex project into well-structured, implementable user stories</li>
+</ul>
+
+<h3 class="relative group">What AI couldn&rsquo;t do:
+    <div id="what-ai-couldnt-do" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-ai-couldnt-do" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>Test with real hardware.</strong> Only real devices connected to the CSNet cloud can validate the integration works</li>
+<li><strong>Understand edge cases from a single data point.</strong> AI could map <code>elementType: 1</code> to &ldquo;air circuit&rdquo;, but it couldn&rsquo;t know that <code>elementType: 5</code> encodes temperature differently (multiplied by 10) without seeing the JS logic</li>
+<li><strong>Replace community interaction.</strong> Understanding that some users have legacy fan coils with a different speed mapping required human conversation and debugging</li>
+</ul>
+
+<h3 class="relative group">The time comparison:
+    <div id="the-time-comparison" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-time-comparison" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>With AI:</strong> Core integration in <strong>2-3 days</strong>. Full-featured with community refinement in <strong>a few weeks</strong></li>
+<li><strong>Without AI (estimated):</strong> Core integration would take <strong>2-3 weeks</strong> of reading JavaScript, understanding protocols, writing Python manually. Full-featured? <strong>Months.</strong></li>
+</ul>
+<p>The AI didn&rsquo;t save 80% of the <em>thinking</em> — it saved 80% of the <em>typing and translating</em>. The human work remained essential: making architectural decisions, reviewing code, testing on real hardware, and working with the community.</p>
+<hr>
+
+<h2 class="relative group">Your Turn: A Recipe for Reverse-Engineering Any Web Service
+    <div id="your-turn-a-recipe-for-reverse-engineering-any-web-service" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#your-turn-a-recipe-for-reverse-engineering-any-web-service" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you want to apply this approach to another undocumented web service, here&rsquo;s the step-by-step:</p>
+
+<h3 class="relative group">1. 🔍 Inspect the Network Traffic
+    <div id="1--inspect-the-network-traffic" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1--inspect-the-network-traffic" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Open DevTools → Network tab</li>
+<li>Interact with the web app and identify the API calls</li>
+<li>Look for JSON responses — that&rsquo;s your best-case scenario</li>
+</ul>
+
+<h3 class="relative group">2. 📖 Read the JavaScript Source
+    <div id="2--read-the-javascript-source" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2--read-the-javascript-source" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Check the Sources tab for unminified JS</li>
+<li>Use <code>prettier</code> or your IDE to format minified code</li>
+<li>Look for constants, enums, mapping functions</li>
+</ul>
+
+<h3 class="relative group">3. 🤖 Feed Everything to an AI
+    <div id="3--feed-everything-to-an-ai" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3--feed-everything-to-an-ai" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Give the AI: JavaScript source + sample JSON responses + context about what the web app does</li>
+<li>Ask it to: map every field, identify the data model, create a technical specification</li>
+<li>Use a capable model (Claude Opus, GPT-4) for this architectural analysis</li>
+</ul>
+
+<h3 class="relative group">4. 📋 Create Structured Issues
+    <div id="4--create-structured-issues" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4--create-structured-issues" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Ask the AI to produce detailed GitHub issues from the spec</li>
+<li>Each issue = one feature, with acceptance criteria and technical notes</li>
+<li>Organize into milestones (core features first, then enhancements)</li>
+</ul>
+
+<h3 class="relative group">5. 💻 Implement with AI Assistance
+    <div id="5--implement-with-ai-assistance" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5--implement-with-ai-assistance" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Use a coding AI (Claude Sonnet, Copilot) to implement each issue</li>
+<li>Keep PRs focused and small</li>
+<li><strong>Always review the code yourself</strong> — AI makes subtle mistakes</li>
+</ul>
+
+<h3 class="relative group">6. 👥 Release Early, Get Community Feedback
+    <div id="6--release-early-get-community-feedback" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6--release-early-get-community-feedback" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Don&rsquo;t wait for perfection</li>
+<li>Users with different configurations will find things you never could</li>
+<li>Make it easy for them to share data (JSON responses, debug logs)</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Final Thoughts
+    <div id="final-thoughts" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#final-thoughts" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>What I built here with AI could absolutely be done manually. The process of inspecting network calls, reading JavaScript, understanding data formats — it&rsquo;s all standard reverse-engineering. Developers have been doing it for decades.</p>
+<p>But the timeframe is completely different. What took days with AI would have taken weeks without it. The AI handled the tedious translation work — reading thousands of lines of JavaScript, mapping constants, generating boilerplate — while I focused on what humans do best: architecture, testing, and community collaboration.</p>
+<p>The real magic wasn&rsquo;t just the AI. It was the combination of AI-accelerated development and a community of 4-5 dedicated users, each with a unique Hitachi configuration, who gave regular feedback, tested features they needed, and helped the integration grow from a proof of concept into something that genuinely works for everyone.</p>
+<hr>
+<p><strong>Links:</strong></p>
+<ul>
+<li>📦 <strong>Repository:</strong> <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">github.com/mmornati/home-assistant-csnet-home</a></li>
+<li>📚 <strong>Documentation:</strong> <a href="https://mmornati.github.io/home-assistant-csnet-home"  target="_blank" rel="noreferrer">mmornati.github.io/home-assistant-csnet-home</a></li>
+<li>💬 <strong>Discussions:</strong> <a href="https://github.com/mmornati/home-assistant-csnet-home/discussions"  target="_blank" rel="noreferrer">GitHub Discussions</a></li>
+<li>🛒 <strong>HACS:</strong> Search for &ldquo;csnet home&rdquo; or &ldquo;Hitachi&rdquo;</li>
+</ul>
+<p><em>Have you reverse-engineered a web service with AI? Found a cloud-only IoT device that needed a local integration? I&rsquo;d love to hear about your experience — leave a comment or open a discussion on the repo!</em></p>
+]]></content:encoded></item></channel></rss>

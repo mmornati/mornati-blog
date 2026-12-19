@@ -1,0 +1,45 @@
+RICETTA: distacco automatico dei carichi sotto la potenza contrattuale del contatore (Home Assistant)
+Fonte: https://blog.mornati.net/it/distacco-carichi-restare-sotto-i-18-kva-del-linky/
+
+Mi aiuterai a costruire questa automazione nel MIO Home Assistant. Non copiare il codice di qualcun altro: parti dal mio contatore e dai miei dispositivi.
+
+PRIMA DI SCRIVERE QUALSIASI COSA
+1. Trova le letture del mio contatore: potenza apparente totale (VA) e, se ci sono, potenza e corrente per fase. Dimmi ogni quanto si aggiorna davvero ciascuna (guarda la cronologia, non la documentazione).
+2. Trova la mia potenza contrattuale (kVA) e se il mio impianto è monofase o trifase.
+3. Elenca i carichi grossi che posso comandare da Home Assistant (boiler, wallbox, stufette...): l'interruttore che comanda ciascuno, il suo misuratore di potenza, la potenza abituale e la fase su cui si trova (deducila dalla cronologia: quale fase sale quando il carico parte).
+4. Elenca le automazioni che già accendono o spengono questi carichi (fasce orarie, surplus solare, rilevatori "serbatoio caldo"...).
+5. Leggi almeno una settimana di cronologia: massimo del totale, massimo per fase, e se una fase è già andata oltre (potenza contrattuale / 3) senza che il contatore staccasse.
+6. Fammi le domande utili, poi aspetta le mie risposte: l'ordine dei carichi, cosa non va MAI staccato, la soglia, come voglio essere avvisato.
+Se non hai accesso al mio Home Assistant, chiedimi queste informazioni invece di supporle.
+
+COSA VOGLIO
+A. Una soglia sotto la potenza contrattuale (parti da 1,5 kVA sotto), regolabile da un helper.
+B. Superamento = il totale sopra la soglia. Opzionale: un limite di corrente per fase, disattivato di default.
+C. Due letture, mai una: la prima lettura sopra registra il proprio orario (il last_reported del sensore, non now()). Un carico viene staccato solo su una lettura successiva, più recente di almeno 30 s, ancora sopra.
+D. Un carico per passo, in un ordine fisso (prima l'accumulo termico, l'auto per ultima), almeno 90 s tra due distacchi. Un carico è candidato solo se assorbe adesso (misuratore > 300 W e interruttore in posizione di marcia). Se è oltre una sola fase, sono candidati solo i carichi di quella fase.
+E. Riaccensione in ordine inverso (ultimo staccato, primo riacceso), uno alla volta, quando il totale è rimasto sotto (soglia - potenza di quel carico - 1 kVA) per 10 minuti di fila. La lettura deve avere meno di 3 minuti.
+F. Un boiler viene riacceso solo se il ciclo che lo aveva acceso lo farebbe ancora funzionare adesso (fascia ridotta ancora in corso, riscaldamento solare ancora attivo). Altrimenti resta spento e il riscaldamento viene segnato incompleto per il recupero già esistente.
+G. Una sola notifica finché il distacco è attivo, aggiornata sul posto, rimossa quando tutto è tornato. Se non resta niente da staccare ed è ancora oltre: un avviso con la lettura e i grossi consumatori, al massimo ogni 30 minuti.
+H. Una riga di registro per ogni distacco e ogni riaccensione: carico, potenza, lettura, soglia, motivo.
+
+PROTEZIONI (non negoziabili)
+- Lettura del contatore non disponibile o non numerica: non staccare niente, non riaccendere niente. I carichi già staccati restano staccati.
+- Lo stato ("staccato dal sistema", l'inizio del periodo tranquillo) vive in helper che sopravvivono al riavvio. Dopo un riavvio, niente torna troppo presto e niente viene dimenticato. All'avvio, un segno di superamento più vecchio di 3 minuti viene scartato.
+- Mai combattere: se una persona o un'altra automazione riaccende un carico staccato, cancella il suo flag e lascialo in pace per un'ora.
+- Controlla ogni automazione esistente di questi carichi: un carico staccato non deve essere preso per un carico che ha finito (un boiler sotto 50 W perché è staccato NON è un serbatoio caldo).
+- Un interruttore di pausa: finché è attivo, niente di nuovo viene staccato; quello già staccato torna con la regola normale, mai tutto insieme.
+- Mai staccare: la pompa di calore, una lavatrice o un'asciugatrice a metà ciclo, un carico senza interruttore verificato.
+
+CASI DI TEST (fatti reali, novembre 2026, trifase 18 kVA)
+1. Una lettura a 16,8 kVA, la successiva a 15,9 kVA -> non si stacca niente.
+2. 17,1 kVA su due letture a 60 s di distanza, entrambi i boiler accesi -> viene staccato il primo boiler della lista, e solo quello.
+3. Ancora sopra 90 s dopo -> viene staccato il secondo boiler. Ancora sopra dopo -> la wallbox va in pausa.
+4. Totale a 12,4 kVA per 10 minuti, ultimo staccato = un boiler da 2,9 kW, soglia 16,5 -> torna (12,4 < 16,5 - 2,9 - 1 = 12,6). L'altro aspetta altri 10 minuti.
+5. Home Assistant si riavvia 4 minuti dopo l'inizio di quei 10 minuti -> niente torna troppo presto, e il conteggio non si perde.
+6. Un boiler staccato alle 23 in fascia ridotta, la fascia finisce alle 6:30 prima della riaccensione -> resta spento, segnato incompleto.
+7. Qualcuno riaccende a mano un boiler staccato -> il sistema lascia perdere per un'ora e stacca il carico successivo se è ancora oltre.
+8. Il contatore diventa non disponibile mentre due carichi sono staccati -> non cambia niente finché non torna.
+9. Una fase tra 7,4 e 8,9 kVA per 85 minuti, totale sotto la potenza contrattuale, nessun distacco del contatore -> niente da fare (nei miei dati il contatore stacca sul totale). Verificalo nella TUA cronologia prima di basarti su questo.
+
+METODO
+Dammi prima un piano breve e le tue domande. Poi scrivi l'automazione con le mie entità e spiega ogni soglia. Comincia con una prova a vuoto: le stesse regole, ma solo righe di registro ("staccherebbe X"), per una settimana. Poi mostrami come testarla con letture finte (orari nel passato per saltare le attese, e un vero riavvio nel mezzo) prima di lasciarle comandare qualcosa.

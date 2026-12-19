@@ -1,0 +1,820 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Zigbee on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/zigbee/</link><description>Recent content in Zigbee on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Wed, 09 Dec 2026 07:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/zigbee/rss.xml" rel="self" type="application/rss+xml"/><item><title>Un compteur d'eau Zigbee qui survit aux coupures, et des alertes de fuite qui demandent avant de crier</title><link>https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/</link><pubDate>Wed, 09 Dec 2026 07:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/</guid><description>Le projet water-flow-meter-zigbee : un Seeed XIAO ESP32-C6, un débitmètre à effet Hall G3/4 et une batterie 18650 de secours, qui compte les impulsions en matériel et garde le total en mémoire flash. Puis les règles de fuite : débit continu, eau consommée la nuit, très fort débit, journée lourde, eau pendant les vacances, et compteur hors ligne. Trois d&amp;rsquo;entre elles demandent à un modèle de décision si le débit est normal avant d&amp;rsquo;alerter. Dix jours de données et une recette pour votre assistant.</description><content:encoded><![CDATA[<p>Un robinet qui goutte, c&rsquo;est environ 5 litres par jour. Une chasse d&rsquo;eau qui coule en continu, ça peut être 200 litres par jour, en silence, pendant des semaines, jusqu&rsquo;à la facture. Et un tuyau qui lâche dans la cave pendant que tout le monde est parti, c&rsquo;est une autre histoire.</p>
+<p>Il y a deux ans, j&rsquo;ai écrit sur <a href="https://blog.mornati.net/fr/integrating-the-everblue-smart-water-meter-with-home-assistant/" >la lecture de mon compteur d&rsquo;eau Everblue dans Home Assistant</a>. Ça me donnait le total du compteur. Pour attraper une fuite, il me fallait autre chose : <strong>le débit, en litres par minute, au moment où ça se passe</strong>.</p>
+
+<h2 class="relative group">Le capteur : un débitmètre à effet Hall sur l&rsquo;arrivée d&rsquo;eau
+    <div id="le-capteur--un-débitmètre-à-effet-hall-sur-larrivée-deau" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-capteur--un-d%c3%a9bitm%c3%a8tre-%c3%a0-effet-hall-sur-larriv%c3%a9e-deau" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;idée est ancienne et pas chère. Un débitmètre à effet Hall G3/4 se pose sur le tuyau après le compteur principal. Une petite turbine tourne avec l&rsquo;eau, un aimant passe devant un capteur à effet Hall, et chaque tour envoie une impulsion : environ 490 impulsions par litre pour le mien. On compte les impulsions, et on connaît le débit et le total.</p>
+<p>Ma première version le faisait avec ESPHome en WiFi. Ça marchait, avec les soucis habituels du WiFi : des identifiants, une IP, un appareil qui disparaît quand le point d&rsquo;accès redémarre. La nouvelle, publiée sous le nom <a href="https://github.com/mmornati/water-flow-meter-zigbee"  target="_blank" rel="noreferrer">water-flow-meter-zigbee</a>, fait la même chose en Zigbee :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Carte</td>
+					<td>Seeed XIAO ESP32-C6, en mode <strong>routeur</strong> Zigbee</td>
+			</tr>
+			<tr>
+					<td>Capteur</td>
+					<td>Débitmètre à effet Hall G3/4, 1 à 30 L/min</td>
+			</tr>
+			<tr>
+					<td>Alimentation</td>
+					<td>USB, avec une batterie 18650 de secours (un à deux jours)</td>
+			</tr>
+			<tr>
+					<td>Comptage</td>
+					<td>Le compteur d&rsquo;impulsions matériel de l&rsquo;ESP32-C6, avec un filtre anti-parasites</td>
+			</tr>
+			<tr>
+					<td>Total</td>
+					<td>Gardé en mémoire flash, survit aux redémarrages et aux coupures</td>
+			</tr>
+			<tr>
+					<td>Home Assistant</td>
+					<td>Via Zigbee2MQTT (convertisseur fourni), plus un package avec les alertes</td>
+			</tr>
+	</tbody>
+</table>
+<p>Trois choix comptent plus que les autres.</p>
+<p><strong>Compter en matériel.</strong> L&rsquo;ESP32-C6 a un compteur d&rsquo;impulsions (PCNT) qui compte les fronts tout seul, avec un filtre de 10 µs contre le bruit. Pas d&rsquo;interruption à chaque impulsion, donc rien n&rsquo;est perdu pendant que la radio parle.</p>
+<p><strong>Le total vit sur l&rsquo;appareil.</strong> Il est sauvegardé quand l&rsquo;eau s&rsquo;arrête, et toutes les 10 minutes pendant un long écoulement. Si Home Assistant, le réseau ou le courant tombe, le compteur continue de compter, et Home Assistant rattrape au retour. Pour détecter une fuite, ça compte : la nuit où le courant saute n&rsquo;est pas celle où on veut arrêter de compter.</p>
+<p><strong>C&rsquo;est un routeur.</strong> Il est toujours alimenté, donc il relaie le trafic Zigbee des capteurs autour de la buanderie, là où le maillage est souvent le plus faible.</p>
+<p>Un piège à connaître avant de souder quoi que ce soit : <strong>les broches de l&rsquo;ESP32-C6 ne tolèrent pas le 5 V</strong>, et beaucoup de capteurs à effet Hall tirent leur signal à leur propre tension d&rsquo;alimentation. Une diode Schottky et une résistance de 10 kΩ rendent le signal sûr, quoi que fasse le capteur. Le guide de montage explique comment vérifier le vôtre au multimètre.</p>
+<p>Tout est dans le dépôt : câblage, guide de montage, firmware, convertisseur Zigbee2MQTT, package Home Assistant, et une page pour <a href="https://mmornati.github.io/water-flow-meter-zigbee/#flash"  target="_blank" rel="noreferrer">le flasher depuis le navigateur</a>. La CI lance les tests unitaires du firmware, deux compilations, le convertisseur contre la propre bibliothèque de Zigbee2MQTT, et le vérificateur de configuration de Home Assistant.</p>
+
+<h2 class="relative group">L&rsquo;étalonnage au seau
+    <div id="létalonnage-au-seau" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#l%c3%a9talonnage-au-seau" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Les capteurs à effet Hall sont vendus avec une formule (« F = 5,5 × Q »), et elle n&rsquo;est jamais tout à fait juste. Le nombre d&rsquo;impulsions par litre est donc stocké sur l&rsquo;appareil et réglé depuis Home Assistant : lancer le script « début », remplir un seau de volume connu, fermer le robinet, saisir le volume réel, lancer « fin ». Le script calcule la nouvelle valeur et l&rsquo;écrit dans le compteur. L&rsquo;historique ne bouge pas : la nouvelle valeur ne s&rsquo;applique qu&rsquo;à l&rsquo;eau comptée à partir de là.</p>
+
+<h2 class="relative group">Cinq façons pour l&rsquo;eau d&rsquo;être anormale
+    <div id="cinq-façons-pour-leau-dêtre-anormale" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cinq-fa%c3%a7ons-pour-leau-d%c3%aatre-anormale" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Avec un débit toutes les quelques secondes et un total fiable, les règles sont simples. Le plus dur est ailleurs, on y vient.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Règle</th>
+					<th>Se déclenche quand</th>
+					<th>Attrape</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Débit continu</td>
+					<td>L&rsquo;eau coule sans interruption pendant 60 minutes (réglable)</td>
+					<td>Un robinet resté ouvert, un tuyau d&rsquo;arrosage, une canalisation qui a cédé</td>
+			</tr>
+			<tr>
+					<td>Consommation de nuit</td>
+					<td>Plus de 2 L entre 1 h et 6 h</td>
+					<td>Un robinet qui goutte, une chasse d&rsquo;eau qui fuit</td>
+			</tr>
+			<tr>
+					<td>Très fort débit</td>
+					<td>Plus de 10 L/min pendant 2 minutes</td>
+					<td>Un tuyau qui a lâché</td>
+			</tr>
+			<tr>
+					<td>Journée lourde</td>
+					<td>Plus de 800 L dans la journée</td>
+					<td>Tout ce que les autres ont raté</td>
+			</tr>
+			<tr>
+					<td>Vacances</td>
+					<td>L&rsquo;eau coule depuis 5 minutes alors que la maison est en mode vacances</td>
+					<td>Tout, puisque personne n&rsquo;est là</td>
+			</tr>
+	</tbody>
+</table>
+<p>Deux alertes techniques les complètent : le compteur hors ligne depuis 15 minutes, et le compteur sur batterie (ce qui veut dire que l&rsquo;alimentation USB a disparu).</p>
+<p>La règle de nuit est ma préférée, parce qu&rsquo;elle n&rsquo;a besoin de rien d&rsquo;intelligent. À 1 h, Home Assistant note le total. À 6 h, il compare. Une maison où tout le monde dort ne consomme pas d&rsquo;eau. Sur les dix dernières nuits, la mienne a consommé <strong>exactement 0,0 L</strong> entre 1 h et 6 h, chaque nuit. Le jour où je vois 3 litres là, quelque chose goutte.</p>
+
+<h2 class="relative group">Le vrai problème : une douche n&rsquo;est pas une fuite
+    <div id="le-vrai-problème--une-douche-nest-pas-une-fuite" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-vrai-probl%c3%a8me--une-douche-nest-pas-une-fuite" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Tout détecteur de fuite se heurte au même mur : <strong>l&rsquo;eau qui coule est presque toujours normale</strong>. Une douche, c&rsquo;est 8 à 12 L/min pendant dix minutes. Le lave-linge se remplit par à-coups. Le jardin peut être arrosé deux heures en été. L&rsquo;adoucisseur se régénère la nuit. Une alerte qui se déclenche pour tout ça est une alerte qu&rsquo;on ne lit plus, et alors on rate aussi la vraie.</p>
+<p>Trois des règles (très fort débit, deux heures d&rsquo;écoulement régulier, journée lourde) et celles des vacances n&rsquo;alertent donc plus directement. Elles posent d&rsquo;abord une question à <a href="https://blog.mornati.net/fr/jev-home-assistant-un-modele-de-decision-pour-mes-automatisations/" >Jev, le petit modèle de décision</a> qui juge certaines de mes automatisations : <em>cette consommation d&rsquo;eau s&rsquo;explique-t-elle par l&rsquo;activité normale de la maison plutôt que par une fuite ou un robinet resté ouvert ?</em></p>
+<p>Jev reçoit ce qu&rsquo;une personne regarderait : le débit maintenant et sur les trois dernières heures, les litres heure par heure sur la dernière journée, la consommation habituelle, l&rsquo;humidité des deux salles de bain et de la cuisine (une douche la fait monter de plusieurs points, une fuite non), si le lave-linge tourne, si la maison dort, est absente ou en vacances. Et une courte description de la maison : quatre personnes, à quoi ressemble une douche, à quoi ressemble une fuite.</p>
+<p>Si la réponse est « normal » avec assez de confiance, rien n&rsquo;est envoyé. Sinon, l&rsquo;alerte part avec le raisonnement de Jev, la cause probable (une chasse d&rsquo;eau qui coule, un robinet ouvert, une fuite sur les canalisations&hellip;) et une urgence. Et la réponse est vérifiée après coup : un débit qui s&rsquo;arrête tout seul en moins de 45 minutes était normal, ce qui me dit si le modèle avait raison.</p>
+<figure class="dav not-prose">
+  <a class="dav__frame" href="https://blog.mornati.net/dav/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/water-leak-flow.html" target="_blank" rel="noopener">
+    <img src="https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/water-leak-flow.svg" alt="D&#39;une impulsion sur le tuyau à une alerte, ou au silence. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape." loading="lazy">
+  </a>
+  <figcaption><span>D&#39;une impulsion sur le tuyau à une alerte, ou au silence. L&#39;animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape.</span>
+    <span class="dav__links"><a href="https://blog.mornati.net/dav/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/water-leak-flow.html" target="_blank" rel="noopener">Le jouer pas à pas</a><a href="https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/water-leak-flow.dav">Source du schéma (.dav)</a></span>
+  </figcaption>
+</figure>
+<p>Deux règles restent sans modèle, exprès : la consommation de nuit et le débit continu de 60 minutes. Elles sont rares, elles sont claires, et elles doivent marcher même quand le modèle ne répond pas.</p>
+
+<h2 class="relative group">Dix jours de chiffres
+    <div id="dix-jours-de-chiffres" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#dix-jours-de-chiffres" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Chez moi, l&rsquo;enregistreur garde dix jours d&rsquo;historique détaillé, alors voici dix jours (du 28 novembre au 7 décembre) :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Journée moyenne</td>
+					<td>environ 200 L, de 57 L (un vendredi calme) à 320 L (un dimanche de lessive)</td>
+			</tr>
+			<tr>
+					<td>Consommation de nuit, 1 h à 6 h</td>
+					<td><strong>0,0 L, dix nuits sur dix</strong></td>
+			</tr>
+			<tr>
+					<td>Très fort débit, deux heures d&rsquo;écoulement, journée lourde</td>
+					<td>0 alerte</td>
+			</tr>
+			<tr>
+					<td>Compteur hors ligne</td>
+					<td>0</td>
+			</tr>
+	</tbody>
+</table>
+<p>Pas de fuite, pas de fausse alerte. C&rsquo;est une fenêtre courte et calme, alors prenez-la pour ce qu&rsquo;elle est : le capteur compte, la règle de nuit se tait quand elle doit, et les douches n&rsquo;ont réveillé personne. Le jour où ça comptera vraiment est encore à venir, et j&rsquo;espère qu&rsquo;il ne viendra pas.</p>
+
+<h2 class="relative group">La recette pour votre assistant
+    <div id="la-recette-pour-votre-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-recette-pour-votre-assistant" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le compteur lui-même est un projet que vous pouvez construire tel quel : le dépôt contient tout. Les alertes, c&rsquo;est autre chose. Vos tuyaux, votre famille, vos habitudes et vos capteurs ne sont pas les miens, alors voici la recette plutôt que mon YAML. Donnez-la à votre assistant (Claude, ChatGPT, celui que vous utilisez), idéalement connecté à votre Home Assistant.</p>
+<aside class="ai-prompt not-prose" aria-label="Recette pour votre assistant IA">
+  <p class="ai-prompt__title">Recette pour votre assistant IA</p>
+  <p class="ai-prompt__intro">Mon code ne marcherait pas chez vous : pas les mêmes appareils, pas les mêmes capteurs. Donnez plutôt cette recette à votre assistant IA. Elle décrit l&#39;intention, les règles, les garde-fous et des cas de test tirés de mes données, et lui demande de partir de votre installation.</p>
+  <details>
+    <summary>Lire la recette</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECETTE : alertes de fuite d&#39;eau à partir d&#39;un débitmètre, sans crier au loup (Home Assistant)
+Source : https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/
+Compteur utilisé dans l&#39;article (open source) : https://github.com/mmornati/water-flow-meter-zigbee
+
+Tu vas m&#39;aider à construire ces alertes dans MON Home Assistant. Ne copie pas le code de quelqu&#39;un d&#39;autre : pars de mon compteur et de ma maison.
+
+AVANT D&#39;ÉCRIRE QUOI QUE CE SOIT
+1. Trouve mes capteurs d&#39;eau : un débit en L/min (ou de quoi en calculer un), un total en litres ou en m³ (total_increasing), un éventuel détecteur de fuite (eau au sol), et à quel rythme chacun se met vraiment à jour (regarde l&#39;historique).
+2. Si je n&#39;ai qu&#39;un total, dis-moi ce que ça change : sans débit, le « débit continu » doit être calculé à partir du total, et il sera plus lent.
+3. Lis au moins une semaine d&#39;historique : litres par jour, litres par heure, le débit le plus élevé, et l&#39;eau consommée entre 1 h et 6 h chaque nuit.
+4. Trouve ce qui peut expliquer une consommation normale : capteurs d&#39;humidité des salles de bain et de la cuisine, état du lave-linge et du lave-vaisselle, arrosage du jardin, adoucisseur, présence, modes sommeil et vacances.
+5. Pose-moi les questions utiles, puis attends mes réponses : combien de personnes vivent ici, la durée habituelle d&#39;une douche, si le jardin est arrosé automatiquement, quand l&#39;adoucisseur se régénère, comment je veux être prévenu et qui doit être réveillé.
+Si tu n&#39;as pas accès à mon Home Assistant, demande-moi ces informations au lieu de les supposer.
+
+CE QUE JE VEUX
+A. Consommation de nuit : noter le total à 1 h, comparer à 6 h, alerter au-dessus de 2 L. Adapte la fenêtre si quelqu&#39;un chez moi est debout la nuit (demande-moi).
+B. Débit continu : de l&#39;eau qui coule sans un seul arrêt pendant 60 minutes (réglable depuis un helper) -&gt; alerte.
+C. Très fort débit : au-dessus de 10 L/min pendant 2 minutes. Calibre d&#39;abord le seuil sur mes vraies douches et mes vrais robinets.
+D. Journée lourde : environ 3 à 4 fois ma consommation journalière habituelle (pars de mon historique, pas d&#39;un chiffre fixe).
+E. Vacances : de l&#39;eau qui coule depuis 5 minutes alors que la maison est en mode vacances -&gt; alerte, et un rappel toutes les 2 heures tant que ça dure.
+F. Technique : le compteur indisponible depuis 15 minutes ; le compteur sur batterie s&#39;il en indique une.
+G. Chaque alerte donne le débit actuel, les litres du jour, la journée habituelle, et quoi vérifier.
+
+EN OPTION : DEMANDER AVANT D&#39;ALERTER
+Pour C, D, E et un long écoulement (2 heures au-dessus de 0,5 L/min), l&#39;alerte peut d&#39;abord demander à un modèle (un LLM via l&#39;AI task ou la conversation de Home Assistant, ou un petit modèle de décision local) si la consommation semble normale. Donne-lui : le débit maintenant et sur les 3 dernières heures, les litres par heure sur les dernières 24 heures, la journée habituelle, l&#39;humidité des salles de bain et de la cuisine sur les mêmes 3 heures, l&#39;état des appareils, les modes présence/sommeil/vacances, et une courte description de la maison (une douche = 8-12 L/min pendant 5-15 min avec l&#39;humidité qui monte ; une fuite = un petit débit régulier pendant des heures sans changement d&#39;humidité). N&#39;alerte que si la réponse est « suspect », ou si le modèle ne répond pas. Garde chaque réponse et vérifie-la plus tard : un débit qui s&#39;arrête tout seul en moins de 45 minutes était normal.
+
+GARDE-FOUS (non négociables)
+- A et B ne dépendent jamais d&#39;un modèle ni du réseau au-delà de Home Assistant. Elles doivent marcher seules.
+- Un capteur indisponible ou pas un nombre n&#39;est jamais lu comme 0 L/min ou comme « pas d&#39;eau consommée ».
+- Si le modèle ne répond pas, ou répond avec peu de confiance : alerte. Le silence n&#39;est permis que pour un « normal » sûr de lui.
+- Une alerte par événement, remplacée sur place tant qu&#39;il dure, pas une par minute.
+- Ne jamais fermer une vanne d&#39;eau automatiquement sauf si je le demande explicitement, et alors seulement pour le cas des vacances.
+
+CAS DE TEST (faits réels, novembre-décembre 2026, famille de quatre)
+1. Dix nuits de suite avec 0,0 L entre 1 h et 6 h -&gt; pas d&#39;alerte de nuit.
+2. 3 L entre 1 h et 6 h -&gt; alerte de nuit.
+3. Une douche : 9 L/min pendant 10 minutes, l&#39;humidité de la salle de bain qui monte de plusieurs points -&gt; pas d&#39;alerte, ou le modèle dit normal.
+4. 0,8 L/min pendant 2 heures, sans changement d&#39;humidité, tout le monde dort -&gt; alerte (chasse d&#39;eau qui coule ou fuite).
+5. Une journée à 320 L avec deux lessives, journée habituelle autour de 200 L -&gt; pas d&#39;alerte de journée lourde.
+6. De l&#39;eau à 1,5 L/min pendant 5 minutes pendant les vacances -&gt; alerte, puis un rappel 2 heures plus tard si ça coule toujours.
+7. Le compteur devient indisponible à 2 h et revient à 7 h -&gt; pas d&#39;alerte de nuit fondée sur une valeur manquante ; une alerte hors ligne après 15 minutes.
+
+MÉTHODE
+Donne-moi d&#39;abord un plan court et tes questions. Ensuite écris les alertes avec mes entités et explique chaque seuil. Rejoue-les sur mes deux dernières semaines d&#39;historique et dis-moi combien d&#39;alertes chaque règle aurait envoyées, avant d&#39;activer quoi que ce soit. N&#39;ajoute la partie « demander avant d&#39;alerter » que si les règles simples s&#39;avèrent trop bavardes.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copié">Copier la recette</button>
+    <a href="https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/prompt.txt">Fichier texte (à donner à un agent)</a>
+  </p>
+</aside>
+<p>Deux conseils. Commencez par la règle de nuit : elle n&rsquo;a besoin d&rsquo;aucun réglage et c&rsquo;est elle qui attrape ce qu&rsquo;on n&rsquo;entend pas. Et avant d&rsquo;ajouter une logique « est-ce normal ? », laissez tourner les règles simples deux semaines et comptez les fausses alertes : c&rsquo;est ce chiffre qui vous dira si vous en avez besoin.</p>
+
+<h2 class="relative group">Comment c&rsquo;est fait
+    <div id="comment-cest-fait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-cest-fait" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La version Zigbee garde le capteur, les formules et les noms d&rsquo;entités Home Assistant de ma version ESPHome, donc l&rsquo;historique et toutes les automatisations existantes ont continué sans changement quand j&rsquo;ai échangé les appareils. Les règles et la question à Jev vivent dans ma configuration Home Assistant, à côté du <a href="https://blog.mornati.net/fr/delestage-garder-la-maison-sous-les-18-kva-du-linky/" >délestage</a> de l&rsquo;article d&rsquo;hier. Cet article a été écrit dans une session Claude Code qui a relu le dépôt, la configuration et dix jours d&rsquo;historique Home Assistant pour sortir les chiffres ci-dessus. Ma part : la soudure, la plomberie, le seau, et décider quelles alertes méritent de réveiller quelqu&rsquo;un.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/un-compteur-d-eau-zigbee-et-des-alertes-de-fuite-qui-demandent-avant-de-crier/cover.jpg"/></item><item><title>Une vanne par pièce, et une pompe à chaleur qui n'écoute que la demande</title><link>https://blog.mornati.net/fr/une-vanne-par-piece-et-une-pac-qui-necoute-que-la-demande/</link><pubDate>Wed, 02 Dec 2026 18:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/une-vanne-par-piece-et-une-pac-qui-necoute-que-la-demande/</guid><description>Des vannes Sonoff TRVZB qui régulent sur le capteur de la pièce, une consigne par pièce selon l&amp;rsquo;heure et la présence, une PAC dont la consigne suit la demande des pièces, des réveils et des vitesses de chauffe appris. Puis les chiffres : environ 7 ouvertures de vanne par jour, une pile qui perd 0,5 % par jour sur les vannes les plus actives, et des chambres entre 18,5 et 19,5 °C. Deuxième épisode de la série « Ma PAC remise à l&amp;rsquo;endroit ».</description><content:encoded><![CDATA[<p>Dans <a href="https://blog.mornati.net/fr/la-loi-deau-de-ma-pompe-a-chaleur-reglee-avec-les-donnees/" >le premier article de cette série</a>, j&rsquo;ai expliqué comment on a réglé la loi d&rsquo;eau de ma pompe à chaleur à partir des données. Plusieurs de ces données venaient des <strong>vannes des radiateurs de l&rsquo;étage</strong> : combien de temps elles chauffent, à quelle vitesse chaque pièce monte en température. Ces vannes ne donnaient rien de tout ça il y a trois semaines. Cet article raconte comment elles sont devenues le cœur du chauffage de l&rsquo;étage.</p>
+<p>Pour rappel, la maison a deux circuits sur une seule PAC Hitachi : un plancher chauffant au rez-de-chaussée (C2), et des radiateurs à l&rsquo;étage (C1), <a href="https://blog.mornati.net/fr/cinq-ans-de-circuits-inverses-ma-pompe-a-chaleur-relue-par-claude/" >remis à l&rsquo;endroit le 11 novembre</a>. L&rsquo;étage compte quatre pièces chauffées : deux chambres d&rsquo;enfants (deux radiateurs chacune), une chambre d&rsquo;amis et une bibliothèque, où se trouve le thermostat mural de la PAC pour ce circuit.</p>
+
+<h2 class="relative group">Le point de départ : des vannes qui ne régulaient rien
+    <div id="le-point-de-départ--des-vannes-qui-ne-régulaient-rien" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-point-de-d%c3%a9part--des-vannes-qui-ne-r%c3%a9gulaient-rien" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Les six radiateurs de l&rsquo;étage ont chacun une vanne thermostatique Zigbee <strong>Sonoff TRVZB</strong>, reliée à Home Assistant par Zigbee2MQTT. Sur le papier, chaque pièce pouvait donc avoir sa température. Dans les faits, le 11 novembre, les données racontaient autre chose :</p>
+<ul>
+<li>les vannes mesuraient la température avec <strong>leur propre capteur, collé au radiateur</strong>. Il lisait 22 à 25 °C dans des chambres à 19 °C. Pour que les pièces chauffent quand même, leurs consignes avaient été poussées à 22-27 °C : elles étaient simplement <strong>grandes ouvertes, en permanence</strong> ;</li>
+<li>le thermostat mural de la bibliothèque, réglé à 19,5 °C, lisait 18-18,5 °C la nuit et <strong>demandait de la chaleur presque tout le temps</strong>. La température de l&rsquo;étage ne dépendait que de la loi d&rsquo;eau ;</li>
+<li>toutes les chambres étaient à 18,5-19,5 °C jour et nuit, occupées ou pas.</li>
+</ul>
+<p>L&rsquo;idée a été de faire travailler les deux niveaux ensemble : <strong>chaque pièce règle sa propre température</strong>, et <strong>la PAC ne chauffe l&rsquo;étage que si une pièce en a besoin</strong>.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">capteurs des pièces ──► consigne par pièce ──► vannes TRVZB (capteur de la pièce)
+</span></span><span class="line"><span class="cl">                                 │
+</span></span><span class="line"><span class="cl">                                 └──► demande de l&#39;étage ──► consigne CSNet ──► PAC</span></span></code></pre></div></div>
+
+<h2 class="relative group">Premier niveau : chaque vanne régule sur sa pièce
+    <div id="premier-niveau--chaque-vanne-régule-sur-sa-pièce" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#premier-niveau--chaque-vanne-r%c3%a9gule-sur-sa-pi%c3%a8ce" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Le capteur de la pièce, pas celui du radiateur
+    <div id="le-capteur-de-la-pièce-pas-celui-du-radiateur" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-capteur-de-la-pi%c3%a8ce-pas-celui-du-radiateur" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>La TRVZB sait utiliser une température externe : on passe son sélecteur de capteur en <code>remote_temperature</code> et on écrit la température de la pièce dans son entrée <code>external_temperature_input</code>. Une automatisation le fait pour chaque vanne, à partir du capteur Zigbee de sa pièce (les deux vannes d&rsquo;une chambre reçoivent la même valeur) :</p>
+<ul>
+<li>à chaque variation de 0,1 °C ou plus du capteur ;</li>
+<li><strong>toutes les 30 minutes</strong>, même sans variation : sans ce battement de cœur, la vanne considère la valeur comme périmée et repasse toute seule sur son capteur interne (<code>remote_source_offline</code>) ;</li>
+<li>au démarrage de Home Assistant, et dès qu&rsquo;une vanne revient sur son capteur interne (ça arrive quelques minutes après un redémarrage de Zigbee2MQTT).</li>
+</ul>
+<p>Si le capteur de la pièce tombe en panne (indisponible, muet, ou valeur absurde), la vanne repasse sur son capteur interne avec une consigne de secours à 24 °C, puisque ce capteur lit 3 à 6 °C trop haut, et Home Assistant m&rsquo;envoie une alerte.</p>
+
+<h3 class="relative group">L&rsquo;écart de réouverture
+    <div id="lécart-de-réouverture" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#l%c3%a9cart-de-r%c3%a9ouverture" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>La TRVZB est tout ou rien : ouverte ou fermée. Par défaut, elle se rouvre quand la température passe <strong>1 °C sous la consigne</strong>. Une chambre réglée à 18 °C la nuit descendait donc à 17 °C avant de chauffer. L&rsquo;automatisation maintient ce paramètre (<code>temperature_accuracy</code>) à <strong>−0,4 °C</strong> sur les vannes des chambres. La température oscille ainsi entre la consigne moins 0,4 °C et un peu au-dessus de la consigne, puisque le radiateur continue à chauffer après la fermeture.</p>
+
+<h3 class="relative group">Une consigne par pièce, selon l&rsquo;heure et la présence
+    <div id="une-consigne-par-pièce-selon-lheure-et-la-présence" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#une-consigne-par-pi%c3%a8ce-selon-lheure-et-la-pr%c3%a9sence" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Pour chaque pièce, un capteur template calcule la consigne, avec un mode et la raison du choix, en prenant la première règle qui s&rsquo;applique :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Ordre</th>
+					<th>Situation</th>
+					<th>Mode</th>
+					<th>Consigne par défaut</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>Mode vacances de la maison</td>
+					<td>eco</td>
+					<td>16 °C</td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>Chambre d&rsquo;amis non occupée</td>
+					<td>eco</td>
+					<td>16 °C</td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>Fenêtre ouverte (chute brutale de température)</td>
+					<td>hors-gel</td>
+					<td>12 °C</td>
+			</tr>
+			<tr>
+					<td>4</td>
+					<td>De 22:00 au réveil moins la préchauffe</td>
+					<td>nuit</td>
+					<td>18 °C</td>
+			</tr>
+			<tr>
+					<td>5</td>
+					<td>Une heure avant la nuit (chambres)</td>
+					<td>coucher</td>
+					<td>19,5 °C</td>
+			</tr>
+			<tr>
+					<td>6</td>
+					<td>Sinon</td>
+					<td>confort</td>
+					<td>19 °C</td>
+			</tr>
+	</tbody>
+</table>
+<p>Le réveil est à 06:30 les jours d&rsquo;école (un capteur suit le calendrier scolaire de la zone B) et à 08:30 sinon. La <strong>préchauffe</strong> démarre 90 minutes avant : au début, elle était de 45 minutes, et les chambres n&rsquo;atteignaient 19 °C qu&rsquo;une heure à une heure et demie après le réveil. La chambre d&rsquo;amis reste à 16 °C tant qu&rsquo;un interrupteur « chambre d&rsquo;amis occupée » n&rsquo;est pas allumé ; elle suit alors le profil d&rsquo;une chambre d&rsquo;enfant un jour sans école.</p>
+<p>Une précision qui a compté : l&rsquo;interrupteur « vacances » d&rsquo;un enfant veut dire « il est à la maison et ne part pas tôt à l&rsquo;école », pas « sa chambre est vide ». Sa chambre suit alors le réveil de 08:30 au lieu de passer à 16 °C. Seul le mode vacances de toute la maison la vide.</p>
+<p>Tous les réglages (températures, heures, préchauffe, écart) sont des helpers modifiables depuis le tableau de bord, et les automatisations n&rsquo;ont aucun chiffre en dur. Pour ménager les piles, la consigne n&rsquo;est envoyée à une vanne que si elle change d&rsquo;au moins 0,25 °C.</p>
+
+<h3 class="relative group">La bibliothèque, la pièce à part
+    <div id="la-bibliothèque-la-pièce-à-part" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-biblioth%c3%a8que-la-pi%c3%a8ce-%c3%a0-part" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Il n&rsquo;y a <strong>pas de bypass hydraulique</strong> à l&rsquo;étage. Si toutes les vannes se ferment alors que la PAC fait circuler de l&rsquo;eau dans le circuit, l&rsquo;eau n&rsquo;a nulle part où aller. Et le thermostat mural de la PAC est dans la bibliothèque : il doit sentir la chaleur. La vanne de la bibliothèque régule donc sur son capteur comme les autres, mais <strong>ne se ferme jamais complètement</strong>. L&rsquo;ouverture minimale est passée de 30 % à 20 %, puis à <strong>10 %</strong> : à 30 %, la pièce restait à 20,5-21,4 °C pour une consigne de 19 °C, vanne « fermée ».</p>
+<p>Voici à quoi ressemble une journée dans une chambre, le 27 novembre, par −1 °C de moyenne dehors :</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Une journée dans une chambre : la consigne passe de 18 °C la nuit à 19 °C à 05:00 (préchauffe pour un réveil à 06:30), à 19,5 °C à 21:00 puis 18 °C à 22:00 ; la température de la pièce oscille autour de la consigne, avec des ouvertures de vanne courtes, d&rsquo;une quinzaine de minutes"
+    src="https://blog.mornati.net/images/heat-pump-room-valves/bedroom-day-fr.webp"
+    ></figure>
+<p>On voit tout le système : la préchauffe à 05:00 qui amène la chambre de 17,4 à 19,4 °C en une demi-heure, les dents de scie de la journée (la vanne s&rsquo;ouvre un quart d&rsquo;heure, la pièce prend presque un degré, puis redescend lentement), la consigne « coucher » à 21:00 et la nuit à 18 °C. On voit aussi que l&rsquo;eau est encore un peu chaude : des ouvertures si courtes et un tel dépassement, c&rsquo;est la marge dont parle le <a href="https://blog.mornati.net/fr/la-loi-deau-de-ma-pompe-a-chaleur-reglee-avec-les-donnees/" >premier article</a>, et que j&rsquo;ai choisi de garder pour le confort.</p>
+
+<h2 class="relative group">Deuxième niveau : la PAC ne chauffe l&rsquo;étage que si une pièce le demande
+    <div id="deuxième-niveau--la-pac-ne-chauffe-létage-que-si-une-pièce-le-demande" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#deuxi%c3%a8me-niveau--la-pac-ne-chauffe-l%c3%a9tage-que-si-une-pi%c3%a8ce-le-demande" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Avec des vannes qui régulent vraiment, il restait un problème : le thermostat mural de la bibliothèque continuait à décider seul quand la PAC chauffait l&rsquo;étage. Entre le 13 et le 16 novembre, il a <strong>demandé de la chaleur toute la nuit</strong>, alors que toutes les vannes des chambres étaient fermées. L&rsquo;eau de la PAC restait alors 6 °C plus chaude que ce dont le plancher avait besoin, pour rien.</p>
+<p>Depuis le 16 novembre, Home Assistant pilote la consigne de ce thermostat :</p>
+<ul>
+<li>un capteur binaire <code>chauffage_etage_demande</code> est allumé quand <strong>une vanne d&rsquo;une pièce active chauffe</strong> (avec, en secours, une pièce à plus de 0,7 °C sous sa consigne). Il ne s&rsquo;éteint qu&rsquo;après <strong>15 minutes sans demande</strong>, pour que les radiateurs finissent leur chauffe et que le circuit ne fasse pas de cycles courts ;</li>
+<li>quand il y a une demande, la consigne CSNet devient <strong>la température lue par le thermostat + 0,5 °C</strong> (1 °C jusqu&rsquo;au 25 novembre) ;</li>
+<li>sans demande, elle devient <strong>la lecture − 1 °C</strong> ;</li>
+<li>elle n&rsquo;est réécrite que si elle bouge d&rsquo;au moins 0,5 °C.</li>
+</ul>
+<p>Pourquoi « lecture ± quelque chose » plutôt qu&rsquo;une consigne fixe ? Parce que le thermostat mural ne sert plus à mesurer le confort : la bibliothèque a sa propre vanne et sa propre consigne. Il sert <strong>d&rsquo;interrupteur</strong>, et la façon la plus fiable de l&rsquo;allumer ou de l&rsquo;éteindre est de placer sa consigne juste au-dessus ou juste au-dessous de ce qu&rsquo;il lit.</p>
+<p>Le lendemain, les données ont apporté une surprise : baisser la consigne <strong>n&rsquo;arrête pas le circuit C1</strong>. La demande du circuit et son circulateur sont restés allumés toute la nuit. En revanche, la consigne déplace la température d&rsquo;eau, d&rsquo;environ 2 °C par degré : 37 °C d&rsquo;eau pour une consigne de 20 °C, 32-33 °C pour 17-18 °C. Le pilotage fait donc moins « marche/arrêt » que prévu, mais il fait baisser l&rsquo;eau quand personne n&rsquo;a froid, et c&rsquo;est ce qui compte pour le rendement. La première version comptait aussi une pièce « en demande » dès qu&rsquo;elle passait 0,4 °C sous sa consigne, ce qui la gardait allumée trop souvent : depuis le 17 novembre, c&rsquo;est la vanne qui décide.</p>
+<p>L&rsquo;automatisation a trois modes : <code>actif</code> (elle écrit dans CSNet), <code>observation</code> (elle calcule sans écrire) et <code>manuel</code> (elle ne touche à rien). En quittant le mode actif, elle remet une consigne de secours de 19 °C. Elle ne change jamais le mode de la PAC, et n&rsquo;écrit rien si le thermostat n&rsquo;est pas en chauffe. En pratique, elle envoie <strong>22 à 31 consignes par jour</strong> au cloud CSNet, un peu plus d&rsquo;une par heure, et chaque écriture est notée dans le journal de Home Assistant avec la raison.</p>
+
+<h2 class="relative group">Ce que la maison apprend en passant
+    <div id="ce-que-la-maison-apprend-en-passant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-la-maison-apprend-en-passant" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Deux capteurs enregistrent ce qui se passe, sans rien piloter pour l&rsquo;instant :</p>
+<ul>
+<li><strong>les réveils</strong> : pour chaque chambre, la première lumière allumée le matin (hors salle de bain : le chien déclenche les détecteurs de mouvement toutes les nuits, ils sont exclus), rangée par jour de la semaine et par type de jour (école ou pas). Le capteur donne la médiane des six derniers matins de chaque type. Les données de novembre ont montré qu&rsquo;un enfant se lève vers 06:00-06:15 les jours d&rsquo;école, pas à 06:30 comme prévu, et vers 07:35 le week-end, pas à 08:30 ;</li>
+<li><strong>la vitesse de chauffe</strong> de chaque pièce : chaque épisode de chauffe est enregistré (début, durée, température au début et à la fin, température extérieure, minutes pour gagner 0,5 °C), et le capteur garde la médiane des douze derniers. Aujourd&rsquo;hui : <strong>2,4 °C/h</strong> pour une chambre, <strong>1,3 °C/h</strong> pour l&rsquo;autre, <strong>0,9 °C/h</strong> pour la bibliothèque. Le plancher du rez-de-chaussée, lui, est trop lent pour gagner 0,5 °C pendant un épisode : son inertie se compte en heures.</li>
+</ul>
+<p>La prochaine étape est de s&rsquo;en servir : une préchauffe calculée pour chaque chambre à partir de son réveil appris et de sa vitesse de chauffe, au lieu de 90 minutes pour tout le monde. Une chambre qui monte à 2,4 °C/h n&rsquo;a pas besoin d&rsquo;une heure et demie pour gagner un degré.</p>
+
+<h2 class="relative group">Et quand on ouvre les fenêtres ?
+    <div id="et-quand-on-ouvre-les-fenêtres-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#et-quand-on-ouvre-les-fen%c3%aatres-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Une question que je me posais : quand on aère, pendant le ménage par exemple, l&rsquo;automatisation coupe le chauffage de la pièce. Très bien, on ne chauffe pas la rue. Mais si la pièce met ensuite des heures à retrouver sa température, c&rsquo;est dommage, et peut-être même pas si économique au total.</p>
+<p><strong>Comment c&rsquo;est fait.</strong> Il n&rsquo;y a pas de capteur d&rsquo;ouverture sur les fenêtres de l&rsquo;étage. Dans les deux chambres d&rsquo;enfants, un capteur de tendance de Home Assistant surveille la température de la pièce : s&rsquo;il la voit baisser de plus de <strong>3,6 °C en 30 minutes</strong>, il considère qu&rsquo;une fenêtre est ouverte, et la consigne de la pièce passe en hors-gel (12 °C). Dès que la température arrête de chuter (fenêtre refermée), le capteur retombe et la consigne normale revient immédiatement. La coupure dure donc aussi longtemps que l&rsquo;aération, pas plus.</p>
+<p><strong>Ce que disent les données.</strong> J&rsquo;ai cherché toutes les chutes rapides de température dans les quatre pièces de l&rsquo;étage depuis le 12 novembre. Résultat : <strong>aucune vraie aération</strong> détectée en 16 jours, et seulement deux déclenchements, tous les deux faux :</p>
+<ul>
+<li>le 14 novembre à 07:58, dans une chambre, le capteur de la pièce a disparu une minute du réseau Zigbee puis est revenu avec une valeur plus basse. Le capteur de tendance y a vu une chute, et comme la température n&rsquo;a presque plus bougé ensuite, il est <strong>resté allumé deux heures</strong>. La pièce est passée de 18,1 à 17,9 °C pendant ce temps, puis est remontée à 19 °C <strong>en 53 minutes</strong> une fois la consigne revenue ;</li>
+<li>le 22 novembre au soir, au salon, une variation de 0,1 °C a suffi à le déclencher. Au rez-de-chaussée, ce capteur ne pilote pas le chauffage.</li>
+</ul>
+<p>Le seuil de 3,6 °C en 30 minutes est donc assez strict : une fenêtre grande ouverte en hiver le franchit, une fenêtre entrouverte probablement pas. Et le vrai défaut n&rsquo;est pas la durée de la remontée, mais un capteur qui reste bloqué quand les mesures se font rares. Une limite de durée (30 à 45 minutes de hors-gel au maximum) réglerait ça.</p>
+<p><strong>Combien de temps pour revenir ?</strong> Faute de vraie aération mesurée, les vitesses de chauffe donnent un ordre de grandeur. Pour <strong>2 °C perdus</strong>, il faut environ <strong>50 minutes</strong> à la chambre la plus rapide (2,4 °C/h), <strong>1 h 30</strong> à l&rsquo;autre (1,3 °C/h) et un peu plus de <strong>2 heures</strong> à la bibliothèque (0,9 °C/h). En pratique, après une aération courte, c&rsquo;est souvent plus rapide : l&rsquo;air se refroidit vite, mais les murs et les meubles gardent leur chaleur et la rendent à la pièce. On est loin des 10 heures qui me faisaient peur, du moins à l&rsquo;étage. Au rez-de-chaussée, c&rsquo;est une autre histoire : le plancher chauffant met des heures à réagir, et il n&rsquo;y a pas de coupure automatique. Je n&rsquo;ai pas encore de mesure propre d&rsquo;une aération en bas.</p>
+<p><strong>Et l&rsquo;économie ?</strong> Couper pendant l&rsquo;aération reste le bon choix. L&rsquo;air d&rsquo;une chambre contient très peu de chaleur : le réchauffer de 3 °C demande quelques centièmes de kWh. Ce qui coûte, c&rsquo;est de chauffer pendant que la fenêtre est ouverte, puisque la chaleur part directement dehors, et les murs qui se refroidissent quand l&rsquo;aération dure. Et une pièce qui a refroidi perd moins de chaleur tant qu&rsquo;elle est fraîche : la remonter ne coûte jamais plus que ce qu&rsquo;on a économisé en la laissant refroidir. Le seul vrai prix, c&rsquo;est le confort pendant la remontée. La bonne pratique ne change pas : <strong>aérer grand et court</strong> plutôt que laisser une fenêtre entrouverte longtemps.</p>
+<p>Prochaine étape : noter quelques vraies aérations, ménage compris, pour mesurer la remontée réelle, en bas comme en haut, et ajouter cette limite de durée au mode hors-gel.</p>
+
+<h2 class="relative group">Combien de fois les vannes bougent, et ce que ça coûte en piles
+    <div id="combien-de-fois-les-vannes-bougent-et-ce-que-ça-coûte-en-piles" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#combien-de-fois-les-vannes-bougent-et-ce-que-%c3%a7a-co%c3%bbte-en-piles" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>C&rsquo;était la question qui m&rsquo;inquiétait le plus : une vanne qui régule vraiment bouge beaucoup plus qu&rsquo;une vanne bloquée grande ouverte, et chaque mouvement de moteur se paie en piles.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Ouvertures de vanne par jour, en moyenne du 12 au 27 novembre : 8,3 et 8,2 pour les deux vannes de la chambre A, 5,9 et 6,1 pour celles de la chambre B, 5,6 pour la bibliothèque, 0,3 pour la chambre d&rsquo;amis"
+    src="https://blog.mornati.net/images/heat-pump-room-valves/valve-openings-fr.webp"
+    ></figure>
+<p>En moyenne sur les 16 premiers jours, chaque vanne de chambre s&rsquo;ouvre <strong>6 à 8 fois par jour</strong> (et se ferme autant). La chambre A, qui chauffe le plus vite, fait les cycles les plus nombreux et les plus courts. La chambre d&rsquo;amis, à 16 °C et inoccupée, ne s&rsquo;ouvre presque jamais. Les consignes, elles, ne changent que <strong>2 à 3 fois par jour</strong> (nuit, préchauffe, coucher). Le reste du trafic radio, c&rsquo;est la température de la pièce, envoyée à chaque variation de 0,1 °C et toutes les 30 minutes.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Niveau de pile de quatre vannes, du 7 au 27 novembre : avant le 11 novembre, presque stable ; ensuite, les deux vannes de la chambre A passent de 62 % à 51 % et 55 %, celles qui bougent peu perdent 2 à 3 points"
+    src="https://blog.mornati.net/images/heat-pump-room-valves/valve-batteries-fr.webp"
+    ></figure>
+<p>Le résultat est assez clair, même si le pourcentage de pile de ces vannes est grossier et avance par paliers :</p>
+<ul>
+<li>les deux vannes de la chambre A, les plus actives, perdent <strong>environ 0,5 % par jour</strong> depuis que l&rsquo;automatisation tourne (de 62-63 % à 51 % et 55 % en deux semaines). Au même rythme, la plus basse sera vide dans trois mois environ, donc vers la fin de l&rsquo;hiver ;</li>
+<li>les vannes qui bougent moins perdent 0,1 à 0,2 % par jour ;</li>
+<li>avant le 11 novembre, quand les vannes restaient ouvertes, les niveaux bougeaient à peine.</li>
+</ul>
+<p>C&rsquo;est le prix d&rsquo;une régulation fine, et je le trouve raisonnable : un jeu de piles par hiver pour les vannes les plus sollicitées. Deux leviers existent si ça devient gênant : élargir l&rsquo;écart de réouverture (−0,4 °C → −0,6 °C : moins de cycles, un peu plus d&rsquo;oscillation), et espacer le battement de cœur de la température externe. Une loi d&rsquo;eau plus basse aiderait aussi : des chauffes plus longues, c&rsquo;est moins d&rsquo;ouvertures.</p>
+
+<h2 class="relative group">Et le confort ?
+    <div id="et-le-confort-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#et-le-confort-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>C&rsquo;est la partie la plus simple à résumer. Depuis la mi-novembre, les chambres restent entre <strong>18,5 et 19,5 °C</strong> la journée et autour de <strong>18 °C la nuit</strong>, à la consigne près, y compris pendant la semaine de gel de fin novembre (−3 °C au petit matin). Au rez-de-chaussée, le salon est entre 19 et 20 °C <strong>87 % du temps</strong>, contre 69 % les 9 et 10 novembre. La bibliothèque, qui était à 21 °C toute la journée, est revenue à sa consigne.</p>
+
+<h2 class="relative group">Ce que je retiens
+    <div id="ce-que-je-retiens" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-je-retiens" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Des vannes thermostatiques connectées ne régulent rien toutes seules si elles mesurent la température au mauvais endroit. Je pensais avoir un chauffage « pièce par pièce » : en réalité, j&rsquo;avais six vannes ouvertes et un thermostat mural qui décidait de tout. Il a fallu trois choses pour que ça marche : <strong>le capteur de la pièce</strong> dans chaque vanne, <strong>une consigne qui dépend de la vie de la maison</strong>, et <strong>une PAC qui écoute les pièces</strong> plutôt qu&rsquo;un seul thermostat.</p>
+<p>Et, comme souvent, le plus utile n&rsquo;était pas prévu au départ : ces vannes sont devenues le meilleur capteur de la maison pour savoir si l&rsquo;eau est trop chaude.</p>
+<p>Le troisième et dernier article fera le bilan de l&rsquo;hiver : confort et consommation sur toute la saison, comparés à l&rsquo;hiver dernier (le <a href="https://blog.mornati.net/fr/la-loi-deau-de-ma-pompe-a-chaleur-reglee-avec-les-donnees/" >premier article</a> en donne déjà une première comparaison).</p>
+
+<h2 class="relative group">Faire la même chose chez vous, avec votre assistant IA
+    <div id="faire-la-même-chose-chez-vous-avec-votre-assistant-ia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#faire-la-m%c3%aame-chose-chez-vous-avec-votre-assistant-ia" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Ma configuration est propre à ma maison : mes vannes, mon thermostat mural, les horaires de mes enfants, un étage sans bypass. La copier ne vous avancerait pas beaucoup, il faudrait presque tout réécrire. Ce qui se transporte d&rsquo;une maison à l&rsquo;autre, c&rsquo;est la recette ci-dessous : l&rsquo;intention, les règles, les garde-fous, et mes cas réels en guise de tests. Donnez-la à votre assistant (Claude, ChatGPT, celui que vous utilisez), idéalement connecté à votre Home Assistant, et laissez-le partir de vos appareils plutôt que des miens.</p>
+<aside class="ai-prompt not-prose" aria-label="Recette pour votre assistant IA">
+  <p class="ai-prompt__title">Recette pour votre assistant IA</p>
+  <p class="ai-prompt__intro">Mon code ne marcherait pas chez vous : pas les mêmes appareils, pas les mêmes capteurs. Donnez plutôt cette recette à votre assistant IA. Elle décrit l&#39;intention, les règles, les garde-fous et des cas de test tirés de mes données, et lui demande de partir de votre installation.</p>
+  <details>
+    <summary>Lire la recette</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECETTE : une vanne par pièce, et une pompe à chaleur qui ne chauffe que sur demande (Home Assistant)
+Source : https://blog.mornati.net/fr/une-vanne-par-piece-et-une-pac-qui-necoute-que-la-demande/
+
+Tu vas m&#39;aider à créer ce chauffage à deux niveaux dans MON Home Assistant. Ne recopie pas le code d&#39;un autre : pars de mes appareils.
+
+AVANT D&#39;ÉCRIRE QUOI QUE CE SOIT
+1. Trouve mes vannes de radiateur et ce qu&#39;elles exposent : entrée de température externe, écart de réouverture, ouverture minimale, état de chauffe, pile.
+2. Trouve le capteur de température de chaque pièce, et le thermostat qui commande ma pompe à chaleur sur ce circuit : peux-tu écrire sa consigne ?
+3. Lis l&#39;historique des températures des pièces, des ouvertures de vannes et des piles.
+4. Pose-moi tes questions, puis attends mes réponses : heures de réveil et de coucher, pièces souvent vides, présence d&#39;un bypass hydraulique, qui prévenir.
+Si tu n&#39;as pas accès à mon Home Assistant, demande-moi au lieu de supposer.
+
+LE PROBLÈME
+Mes vannes mesurent la température collées au radiateur et lisent trop haut : elles restent donc grandes ouvertes. Et le thermostat de la pompe à chaleur demande de la chaleur même quand aucune pièce n&#39;en a besoin.
+
+CE QUE JE VEUX
+A. Chaque vanne régule sur le capteur de sa pièce, renvoyé à chaque variation et à intervalle régulier pour qu&#39;elle ne retombe pas sur son capteur interne.
+B. Une consigne par pièce, avec sa raison, première règle qui s&#39;applique : vacances, pièce inoccupée, fenêtre ouverte, nuit, coucher, confort.
+C. Une préchauffe avant le réveil, jour d&#39;école ou non.
+D. Un signal « demande » : allumé quand une vanne d&#39;une pièce active chauffe, éteint après un délai sans demande.
+E. La consigne du thermostat juste au-dessus de sa lecture s&#39;il y a une demande, juste en dessous sinon.
+F. Fenêtre ouverte déduite d&#39;une chute rapide de température : hors-gel le temps de l&#39;aération.
+
+SEUILS DE DÉPART (à calibrer chez moi)
+- Température de la pièce envoyée à chaque variation de 0,1 °C et toutes les 30 minutes.
+- Écart de réouverture −0,4 °C ; consigne envoyée seulement si elle change de 0,25 °C ou plus.
+- Confort 19 °C, coucher 19,5 °C une heure avant la nuit, nuit 18 °C dès 22:00, éco 16 °C, hors-gel 12 °C, préchauffe 90 minutes.
+- Demande éteinte après 15 minutes sans demande.
+- Thermostat : lecture &#43; 0,5 °C avec demande, lecture − 1 °C sans, réécrit seulement s&#39;il bouge de 0,5 °C ou plus.
+- Fenêtre : plus de 3,6 °C perdus en 30 minutes.
+
+GARDE-FOUS (non négociables)
+- Capteur de pièce indisponible ou absurde : retour au capteur interne avec une consigne de secours, et une alerte.
+- Sans bypass hydraulique, une vanne ne se ferme jamais complètement (10 % dans l&#39;article).
+- Ne jamais changer le mode de la pompe à chaleur ; ne rien écrire si le thermostat n&#39;est pas en chauffe.
+- Un mode observation qui calcule sans écrire ; une consigne de secours (19 °C) quand le pilotage est coupé.
+- Une durée maximale pour « fenêtre ouverte » (30 à 45 minutes).
+
+CAS DE TEST (faits réels tirés de l&#39;article)
+1. Chambre à 18 °C la nuit -&gt; réouverture 0,4 °C sous la consigne, pas à 17 °C.
+2. Jour d&#39;école, réveil à 06:30 -&gt; 19 °C à 05:00, 19,5 °C à 21:00, 18 °C à 22:00.
+3. Chambre d&#39;amis non occupée -&gt; 16 °C. Enfant en vacances mais à la maison -&gt; réveil de 08:30, pas 16 °C.
+4. Toutes les vannes des chambres fermées la nuit -&gt; demande éteinte après 15 minutes, thermostat à lecture − 1 °C.
+5. Capteur de pièce disparu une minute, revenu plus bas (14 novembre, 07:58) -&gt; pas deux heures de hors-gel : la durée maximale y met fin.
+6. Variation de 0,1 °C (22 novembre) -&gt; aucune fenêtre ouverte.
+
+MÉTHODE
+D&#39;abord un plan court et tes questions. Écris ensuite les automatisations avec mes entités, explique chaque seuil, et teste-les sur mon historique avant de les activer. Commence par les vannes ; laisse la partie thermostat en observation et vérifie ce que fait vraiment une baisse de consigne (dans l&#39;article, elle n&#39;arrête pas le circuit, elle baisse l&#39;eau d&#39;environ 2 °C par degré). Surveille les piles : dans l&#39;article, les vannes les plus actives perdent environ 0,5 % par jour.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copié">Copier la recette</button>
+    <a href="https://blog.mornati.net/fr/une-vanne-par-piece-et-une-pac-qui-necoute-que-la-demande/prompt.txt">Fichier texte (à donner à un agent)</a>
+  </p>
+</aside>
+
+<h2 class="relative group">Comment ça a été fait
+    <div id="comment-ça-a-été-fait" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-%c3%a7a-a-%c3%a9t%c3%a9-fait" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Plusieurs sessions Claude Code avec Opus 5.5, entre le 11 et le 25 novembre, dans le dépôt de ma configuration Home Assistant. Claude a analysé l&rsquo;historique (vannes, capteurs de pièces, thermostat CSNet, lumières pour les réveils), proposé le plan en deux niveaux, écrit le package <code>chauffage_etage</code> et les macros Jinja, avec des tests qui rejouent les données réelles dans l&rsquo;image Home Assistant de production avant chaque pull request. Chaque correction (écart de réouverture, ouverture minimale de la bibliothèque, préchauffe, demande basée sur les vannes, marge de la PAC) est partie d&rsquo;une relecture des données des jours précédents. Les réponses aux questions de vie de la maison (l&rsquo;heure à laquelle les enfants se lèvent, le chien, les vacances) venaient de moi. Les chiffres et les graphiques de cet article ont été tirés de l&rsquo;historique de Home Assistant dans une autre session.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/une-vanne-par-piece-et-une-pac-qui-necoute-que-la-demande/cover.jpg"/></item><item><title>Surveiller le Niveau de Sel de Votre Adoucisseur avec Home Assistant</title><link>https://blog.mornati.net/fr/monitoring-water-softener-salt-level-with-home-assistant/</link><pubDate>Sun, 16 Aug 2026 10:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/monitoring-water-softener-salt-level-with-home-assistant/</guid><description/><content:encoded><![CDATA[<p>Si vous avez un adoucisseur d&rsquo;eau à la maison, vous savez combien il est important de maintenir le réservoir de sel rempli. Manquer de sel signifie que de l&rsquo;eau dure circule dans votre maison, ce qui peut endommager les appareils, laisser des dépôts de tartre et assécher votre peau. Mais comment savoir quand il est temps de remplir avant qu&rsquo;il ne soit trop tard ?</p>
+
+<h2 class="relative group">La Solution Intelligente
+    <div id="la-solution-intelligente" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-solution-intelligente" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Au lieu de vérifier manuellement le niveau de sel (ou d&rsquo;oublier de vérifier jusqu&rsquo;à ce qu&rsquo;il soit trop tard), vous pouvez mettre en place un système de surveillance intelligent utilisant un <strong>capteur de fuite d&rsquo;eau</strong> placé directement dans le réservoir de sel. Le concept est ingénieusement simple :</p>
+<blockquote><p><strong>Quand le niveau de sel descend suffisamment bas pour que l&rsquo;eau atteigne le capteur, il est temps de remplir.</strong></p>
+</blockquote><p>Cette approche fonctionne car dans un adoucisseur d&rsquo;eau, la saumure se trouve au fond du réservoir. Pendant que le sel se dissout, le niveau d&rsquo;eau reste stable, mais quand le sel est presque épuisé, le capteur (placé à un point stratégique bas) se mouille - déclenchant une alerte.</p>
+
+<h2 class="relative group">L&rsquo;Appareil Recommandé : Capteur de Fuite d&rsquo;Eau Aqara
+    <div id="lappareil-recommandé--capteur-de-fuite-deau-aqara" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lappareil-recommand%c3%a9--capteur-de-fuite-deau-aqara" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>J&rsquo;utilise le <strong>Capteur de Fuite d&rsquo;Eau Aqara (modèle SJCGQ11LM)</strong> pour cet usage, et je le recommande pour plusieurs raisons :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Caractéristique</th>
+					<th>Détails</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Étanchéité</strong></td>
+					<td><strong>IP67</strong> - Entièrement antipoussière et waterproof</td>
+			</tr>
+			<tr>
+					<td><strong>Connectivité</strong></td>
+					<td>Zigbee (nécessite un hub compatible ou Zigbee2MQTT)</td>
+			</tr>
+			<tr>
+					<td><strong>Autonomie</strong></td>
+					<td>Plus de 2 ans sur une pile CR2032</td>
+			</tr>
+			<tr>
+					<td><strong>Taille</strong></td>
+					<td>Compact : 50mm de diamètre, s&rsquo;intègre facilement dans les réservoirs</td>
+			</tr>
+			<tr>
+					<td><strong>Compatibilité</strong></td>
+					<td>Fonctionne avec Home Assistant via Zigbee2MQTT, ZHA, ou Aqara Hub</td>
+			</tr>
+	</tbody>
+</table>
+<p>La <strong>certification IP67</strong> est cruciale ici - le capteur sera immergé dans l&rsquo;eau (ou la saumure) régulièrement, et cette certification garantit qu&rsquo;il peut supporter d&rsquo;être dans l&rsquo;eau sans dommage. Le capteur détecte l&rsquo;eau à seulement 0,5mm de profondeur, ce qui le rend parfait pour une détection précoce.</p>
+<p><strong>Où l&rsquo;acheter :</strong></p>
+<ul>
+<li><a href="https://www.aqara.com/en/product/water-sensor.html"  target="_blank" rel="noreferrer">Boutique Officielle Aqara</a></li>
+<li><a href="https://www.amazon.com/dp/B07D39MSZS"  target="_blank" rel="noreferrer">Amazon</a></li>
+<li><a href="https://www.aliexpress.com/item/4000071259351.html"  target="_blank" rel="noreferrer">AliExpress</a></li>
+<li><a href="https://www.domadoo.fr/en/peripheriques/4519-aqara-capteur-d-eau-zigbee-6970504210257.html"  target="_blank" rel="noreferrer">Domadoo (UE)</a></li>
+</ul>
+
+<h2 class="relative group">Implémentation
+    <div id="implémentation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#impl%c3%a9mentation" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">1. Configuration Zigbee2MQTT
+    <div id="1-configuration-zigbee2mqtt" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-configuration-zigbee2mqtt" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>D&rsquo;abord, assure-toi que ton capteur est appairé avec ton réseau Zigbee. Dans ton <code>zigbee2mqtt/configuration.yaml</code>, ajoute un nom convivial :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">&#39;0x00158d00044f1bd4&#39;</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">friendly_name</span><span class="p">:</span><span class="w"> </span><span class="l">water_sensor_softner</span></span></span></code></pre></div></div>
+
+<h3 class="relative group">2. L&rsquo;Automatisation
+    <div id="2-lautomatisation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-lautomatisation" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Cette automatisation se déclenche quand le capteur détecte de l&rsquo;eau (ce qui signifie que le sel est bas) :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">- <span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;1761499181494&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">alias</span><span class="p">:</span><span class="w"> </span><span class="nt">&#39;Water</span><span class="p">:</span><span class="w"> </span><span class="l">Low Salt in Softener&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">description</span><span class="p">:</span><span class="w"> </span><span class="l">Alert when water softener salt is low (sensor sits in salt tank; water reaching it means low salt).</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">entity_id</span><span class="p">:</span><span class="w"> </span><span class="l">binary_sensor.water_sensor_softner_water_leak</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">from</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;off&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">to</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;on&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">trigger</span><span class="p">:</span><span class="w"> </span><span class="l">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">conditions</span><span class="p">:</span><span class="w"> </span><span class="p">[]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">notify.notify</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">data</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">message</span><span class="p">:</span><span class="w"> </span><span class="nt">&#39;⚠️ Manque de sel dans l&#39;&#39;adoucisseur ! Action requise </span><span class="p">:</span><span class="w"> </span><span class="l">remplir le réservoir de sel.&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">mode</span><span class="p">:</span><span class="w"> </span><span class="l">single</span></span></span></code></pre></div></div>
+
+<h3 class="relative group">Comment Ça Marche
+    <div id="comment-ça-marche" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-%c3%a7a-marche" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ol>
+<li>Le capteur repose au fond du réservoir de sel, suspendu au-dessus de la saumure</li>
+<li>Tant qu&rsquo;il y a assez de sel, le capteur reste sec</li>
+<li>Quand les niveaux de sel descendent kritiquement bas, l&rsquo;eau touche les sondes du capteur</li>
+<li>Le capteur envoie un signal <code>water_leak: true</code> via Zigbee</li>
+<li>Home Assistant détecte le changement d&rsquo;état et déclenche l&rsquo;automatisation</li>
+<li>Tu reçois une notification pour remplir le sel</li>
+</ol>
+
+<h2 class="relative group">Options de Personnalisation
+    <div id="options-de-personnalisation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#options-de-personnalisation" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Tu peux améliorer cette installation avec :</p>
+<ul>
+<li><strong>Notifications multiples</strong> : Ajoute des actions pour email, Telegram ou annonces vocales</li>
+<li><strong>Intégration dashboard</strong> : Ajoute le capteur à ton dashboard Home Assistant</li>
+<li><strong>Suivi historique</strong> : Surveille la fréquence des déclenchements pour optimiser ton calendrier de remplissage</li>
+<li><strong>Vannes intelligentes</strong> : Coupe automatiquement l&rsquo;eau si combiné avec une électrovanne (avancé)</li>
+</ul>
+
+<h2 class="relative group">Faites la même chose chez vous, avec votre assistant IA
+    <div id="faites-la-même-chose-chez-vous-avec-votre-assistant-ia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#faites-la-m%c3%aame-chose-chez-vous-avec-votre-assistant-ia" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le YAML ci-dessus est propre à ma maison : mon capteur, mes noms d&rsquo;entités, mon service de notification. Le recopier ne vous avancerait pas beaucoup. Ce qui se transporte d&rsquo;une maison à l&rsquo;autre, c&rsquo;est l&rsquo;intention, les règles et les garde-fous. Voici donc la recette à donner à votre assistant IA (Claude, ChatGPT, celui que vous utilisez), idéalement connecté à votre Home Assistant. Elle lui demande de partir de vos appareils, pas des miens.</p>
+<aside class="ai-prompt not-prose" aria-label="Recette pour votre assistant IA">
+  <p class="ai-prompt__title">Recette pour votre assistant IA</p>
+  <p class="ai-prompt__intro">Mon code ne marcherait pas chez vous : pas les mêmes appareils, pas les mêmes capteurs. Donnez plutôt cette recette à votre assistant IA. Elle décrit l&#39;intention, les règles, les garde-fous et des cas de test tirés de mes données, et lui demande de partir de votre installation.</p>
+  <details>
+    <summary>Lire la recette</summary>
+    <pre class="ai-prompt__text" tabindex="0">RECETTE : alerte de niveau de sel de l&#39;adoucisseur (Home Assistant)
+Source : https://blog.mornati.net/fr/monitoring-water-softener-salt-level-with-home-assistant/
+
+Tu vas m&#39;aider à créer cette automatisation dans MON Home Assistant. Ne recopie pas le code d&#39;un autre : pars de mes appareils.
+
+AVANT D&#39;ÉCRIRE QUOI QUE CE SOIT
+1. Trouve mes capteurs de fuite d&#39;eau et ce que chacun expose : état sec/mouillé, pile, disponibilité.
+2. Demande-moi lequel est dans le bac à sel de l&#39;adoucisseur. Ne le devine pas d&#39;après son nom.
+3. Liste les services de notification que j&#39;utilise déjà.
+4. Pose-moi tes questions, puis attends mes réponses : le capteur est-il prévu pour l&#39;immersion (celui de l&#39;article est IP67), à quelle hauteur est-il posé dans le bac, qui prévenir et comment.
+Si tu n&#39;as pas accès à mon Home Assistant, demande-moi au lieu de supposer.
+
+LE PROBLÈME
+Un adoucisseur sans sel envoie de l&#39;eau dure dans toute la maison : tartre, appareils abîmés. Je veux être prévenu avant de manquer de sel, sans avoir à ouvrir le bac pour regarder.
+
+CE QUE JE VEUX
+A. Un capteur de fuite est placé bas dans le bac à sel. Avec assez de sel, il reste sec. Quand le sel est presque épuisé, l&#39;eau l&#39;atteint : c&#39;est le signal.
+B. Quand le capteur passe de sec à mouillé, m&#39;envoyer une notification : il manque du sel, il faut remplir le bac.
+C. Une alerte par événement, aucune répétition tant que le capteur reste mouillé.
+D. En option, demande-moi d&#39;abord : d&#39;autres canaux (e-mail, Telegram, voix), une carte sur le tableau de bord, un historique des déclenchements.
+
+SEUILS DE DÉPART (à calibrer chez moi)
+- Déclenchement : le passage sec -&gt; mouillé, sans délai.
+- Le capteur de l&#39;article réagit dès 0,5 mm d&#39;eau : c&#39;est sa hauteur dans le bac qui décide de l&#39;avance que j&#39;aurai. Aide-moi à la choisir.
+
+GARDE-FOUS (non négociables)
+- Capteur indisponible ou inconnu : ne rien faire. Ce n&#39;est pas une alerte de manque de sel.
+- Un capteur qui revient d&#39;un état indisponible ne doit pas alerter : seul un vrai passage de sec à mouillé compte.
+- Cette automatisation ne fait que prévenir. Elle ne touche jamais à une vanne ni à l&#39;arrivée d&#39;eau, sauf demande explicite de ma part.
+
+CAS DE TEST
+1. Assez de sel, capteur sec -&gt; il ne se passe rien.
+2. Le capteur passe de sec à mouillé -&gt; une notification : manque de sel, remplir le bac.
+3. Le capteur reste mouillé pendant des jours -&gt; pas de deuxième notification.
+4. Capteur indisponible, puis de retour, mouillé ou sec -&gt; aucune alerte.
+5. Bac rempli, capteur de nouveau sec, puis mouillé plus tard -&gt; une nouvelle notification.
+
+MÉTHODE
+Propose-moi d&#39;abord un plan court et tes questions. Ensuite écris l&#39;automatisation avec mes entités, explique chaque choix, et montre-moi comment la tester avant de l&#39;activer, par exemple en trempant le capteur dans un verre d&#39;eau. N&#39;ajoute les options qu&#39;une fois l&#39;alerte de base en place.</pre>
+  </details>
+  <p class="ai-prompt__actions">
+    <button type="button" class="ai-prompt__copy" data-copied="Copié">Copier la recette</button>
+    <a href="https://blog.mornati.net/fr/monitoring-water-softener-salt-level-with-home-assistant/prompt.txt">Fichier texte (à donner à un agent)</a>
+  </p>
+</aside>
+
+<h2 class="relative group">Conclusion
+    <div id="conclusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#conclusion" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Cette solution DIY simple mais efficace transforme ton adoucisseur en appareil intelligent. Plus de devinettes ou de jours d&rsquo;eau dure inattendus. Le coût total est inférieur à 30€ pour le capteur, et la tranquillité d&rsquo;esprit n&rsquo;a pas de prix.</p>
+<hr>
+<p><strong>Articles connexes :</strong></p>
+<ul>
+<li><a href="https://blog.mornati.net/integrating-the-everblue-smart-water-meter-with-home-assistant/" >Intégrer le Compteur d&rsquo;Eau Intelligent Everblue avec Home Assistant</a></li>
+<li><a href="https://blog.mornati.net/home-assistant-use-zigbee-buttons-to-control-other-protocol-devices/" >Home Assistant : Utiliser des Boutons ZigBee pour Contrôler des Appareils sur Différents Protocoles</a></li>
+<li><a href="https://blog.mornati.net/homeassistant-close-cover-to-control-the-home-temperature-v2/" >Home Assistant : Contrôle des Volets selon la Température</a></li>
+</ul>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/monitoring-water-softener-salt-level-with-home-assistant/cover.png"/></item></channel></rss>

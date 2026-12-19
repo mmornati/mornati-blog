@@ -1,0 +1,743 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>gphoto2proton &amp; proton-faces on Mornati Blog</title><link>https://blog.mornati.net/projects/proton-photos/</link><description>Recent content in gphoto2proton &amp; proton-faces on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 30 Aug 2026 09:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/projects/proton-photos/rss.xml" rel="self" type="application/rss+xml"/><item><title>Searching Proton Photos like it's Google Photos: how I built proton-faces</title><link>https://blog.mornati.net/proton-faces-search-proton-photos/</link><pubDate>Sun, 30 Aug 2026 09:00:00 +0000</pubDate><guid>https://blog.mornati.net/proton-faces-search-proton-photos/</guid><description>E2E encryption means Proton can never index your photos. So I built a two-container search engine that does it locally, on my own hardware, without ever writing back to Proton.</description><content:encoded><![CDATA[<p>A few weeks ago I wrote about <a href="https://blog.mornati.net/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/" >migrating 354GB of Google Photos to Proton</a>. The migration worked, my library is safe, albums are intact. But as I settled into Proton Photos, one quiet absence kept nagging me: <strong>search</strong>.</p>
+<p>Not the &ldquo;sort by date&rdquo; kind. The Google kind. Type &ldquo;dog&rdquo; and get every photo with a dog. Type &ldquo;beach&rdquo; and relive every beach you&rsquo;ve ever been to. Tap a face and watch all the photos of that person line up. That magic isn&rsquo;t a Proton feature, and it never will be — for a very good reason.</p>
+<p>So I built it myself. Meet <a href="https://github.com/mmornati/proton-faces"  target="_blank" rel="noreferrer">proton-faces</a>: a private, self-hosted search engine for Proton Photos. People, objects and places, running entirely on my own hardware, read-only against Proton, with zero telemetry.</p>
+
+<h2 class="relative group">The Pain Point
+    <div id="the-pain-point" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-pain-point" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Proton Photos is end-to-end encrypted. Every photo you upload is encrypted client-side with a key that Proton does not hold. That is the entire point of the service — but it has a consequence most people don&rsquo;t think about:</p>
+<blockquote><p><strong>Proton literally cannot search your photos, because Proton cannot see your photos.</strong></p>
+</blockquote><p>Google Photos&rsquo; search bar works because your &ldquo;free&rdquo; service is built on scanning every pixel of every photo on Google&rsquo;s servers. The instant you migrate to an E2E-encrypted provider, that feature has to move somewhere else. The only place it can live is your own hardware.</p>
+<p>So the requirement was clear: a self-hosted reverse photo search over my Proton library. With hard constraints:</p>
+<ul>
+<li><strong>Read-only against Proton.</strong> Nothing ever uploaded, modified or deleted. My encrypted library stays untouched.</li>
+<li><strong>No full-library download.</strong> I&rsquo;m not going to pull 354GB locally just to index it.</li>
+<li><strong>Private.</strong> No cloud APIs, no telemetry. The only network calls should go to Proton&rsquo;s servers.</li>
+<li><strong>A real search UI.</strong> Not a script that prints filenames.</li>
+</ul>
+
+<h2 class="relative group">The Architecture: two containers, one rule
+    <div id="the-architecture-two-containers-one-rule" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-architecture-two-containers-one-rule" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The design was forced by Proton&rsquo;s encryption and by its SDK. The rule that shapes everything:</p>
+<blockquote><p><strong>Only one component ever talks to Proton.</strong></p>
+</blockquote><p>I split the system in two containers. <code>proton-bridge</code> is the only thing that knows your Proton credentials and talks to Proton&rsquo;s API. <code>app</code> does all the machine learning, indexing, search and web UI — and it only ever talks to the bridge, over HTTP on a private Docker network called <code>internal</code>.</p>
+<pre class="not-prose mermaid">flowchart LR
+    subgraph proton["Proton (cloud)"]
+        API[("photos-api.proton.me<br/>(E2E encrypted)")]
+    end
+
+    subgraph host["Your server — Docker"]
+        direction TB
+        subgraph bridge["proton-bridge (Bun)"]
+            BSDK["Proton Drive SDK<br/>init() · auth · crypto · cache"]
+        end
+        subgraph app["app (Python · FastAPI)"]
+            ASQL[("SQLite<br/>photos · people · faces · clips")]
+            ACLIP["CLIP ViT-B-32<br/>(ONNX, CPU)"]
+            AINS["InsightFace buffalo_l<br/>(RetinaFace + ArcFace)"]
+            AUI["Web UI (vanilla JS)"]
+        end
+        DATA[("DATA_DIR/<br/>thumbs · index.sqlite3")]
+    end
+
+    USER(["You · browser"]) -->|HTTP :8080| AUI
+    AUI -. "search / faces" .-> ACLIP
+    AUI -. "people" .-> AINS
+    ACLIP --> ASQL
+    AINS --> ASQL
+    ASQL --> DATA
+    BSDK <-->|"thumb / full-res<br/>(chunks, no Content-Length)"| API
+    bridge -. "HTTP :8090<br/>(NDJSON)" .-> app
+    app -->|"POST /thumbnails<br/>write DATA_DIR/work"| bridge
+    app -->|"GET /photo/uid/full"| bridge</pre><table>
+	<thead>
+			<tr>
+					<th>Container</th>
+					<th>Runtime</th>
+					<th>Role</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>proton-bridge</code></td>
+					<td>Bun + Proton Drive SDK (in-repo)</td>
+					<td>The <strong>only</strong> component that talks to Proton (auth, thumbnails)</td>
+			</tr>
+			<tr>
+					<td><code>app</code></td>
+					<td>Python 3.11 + FastAPI</td>
+					<td>All ML, indexing, search API, web UI</td>
+			</tr>
+	</tbody>
+</table>
+<p>The bridge is deliberately dumb. It authenticates with your existing Proton session, diffs your photo timeline, downloads 512px thumbnails, and streams full-resolution photos on demand. Nothing else. All the intelligence lives in the Python side, which never sees a Proton credential.</p>
+
+<h2 class="relative group">Approach: why the bridge is compiled inside Proton&rsquo;s own repo
+    <div id="approach-why-the-bridge-is-compiled-inside-protons-own-repo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#approach-why-the-bridge-is-compiled-inside-protons-own-repo" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s the first rabbit hole. The published npm package <code>@protontech/drive-sdk</code> wraps Proton&rsquo;s encrypted API — but it <strong>cannot run standalone</strong>, because its authentication module isn&rsquo;t published to npm. You get the crypto, not the login.</p>
+<p>The Proton Drive CLI (from the <a href="https://github.com/ProtonDriveApps/sdk"  target="_blank" rel="noreferrer">ProtonDriveApps/sdk</a> monorepo) has that machinery. So the bridge does something slightly unusual: instead of depending on the npm package, it is <strong>built inside the SDK monorepo at image build time</strong>, pinned to the <code>cli/v0.8.0</code> git tag, and compiled to a standalone binary with <code>bun build --compile</code>. The only file I author is <code>bridge/src/bridge.ts</code> — 278 lines of HTTP endpoints that reuse the CLI&rsquo;s own <code>init()</code>, auth and crypto code. The comment at the top of the file spells out the intent:</p>
+<blockquote><p><em>&ldquo;Compiled as the entry point of the Proton Drive CLI repository, so it reuses the CLI&rsquo;s own <code>init()</code> machinery (auth, crypto, cache, feature flags).&rdquo;</em></p>
+</blockquote><p>Concretely, the bridge calls <code>init({ clientUidPrefix: 'sdk-js-cli', appVersion: 'cli-drive@0.8.0', sdkVersion: 'js@0.21.0', enablePersistedEvents: false, enableMetrics: false, flags: { DriveCryptoEncryptBlocksWithPgpAead: true, DriveSmallFileUpload: true } })</code>. Notice <code>enableMetrics: false</code>: even Proton&rsquo;s own SDK telemetry is disabled. Your session is loaded from <code>data/auth-session.json</code> via the env <code>PROTON_DRIVE_CREDENTIALS_STORE=unsafe_file</code> (the CLI normally keeps it in your OS keyring / <code>pass</code> store; we mount the file in instead). At startup the bridge calls <code>ctx.auth.isLoggedIn()</code> and exposes it as the <code>/health</code> body.</p>
+<p>The result: a single static binary that authenticates, decrypts and streams — built from Proton&rsquo;s own code, so I&rsquo;m not reimplementing their encryption, and stable against API drift. It exposes a tiny, deliberate HTTP API:</p>
+<ul>
+<li><code>GET /health</code> — <code>{ ok, loggedIn }</code></li>
+<li><code>GET /timeline</code> — NDJSON stream of <strong>full photo nodes</strong> (uid, name, captureTime, sha1, mediaType, albums)</li>
+<li><code>GET /timeline/ids</code> — NDJSON stream of <strong>uid + captureTime only</strong> (the cheap diff the indexer uses)</li>
+<li><code>POST /nodes</code> — NDJSON stream of full metadata for a batch of uids</li>
+<li><code>POST /thumbnails</code> — body <code>{&quot;uids&quot;: [...]}</code> → batch-downloads 512px <code>Type1</code> WebP thumbnails into <code>DATA_DIR/work/&lt;uid&gt;.webp</code></li>
+<li><code>GET /photo/{uid}/full</code> — streams the <strong>full-resolution, decrypted</strong> photo on demand</li>
+</ul>
+
+<h3 class="relative group">The NDJSON trick
+    <div id="the-ndjson-trick" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-ndjson-trick" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The timeline of a 100k-photo library can take a long time to paginate — and a long time to decrypt node keys. Bun&rsquo;s HTTP server kills idle connections at 255 seconds; if I buffered the whole library before responding, clients would see &ldquo;server disconnected&rdquo; long before the first byte. So the bridge streams the timeline as <strong>NDJSON (newline-delimited JSON)</strong>, one photo per line. To keep the connection alive while the next page is being fetched, it emits <code>#</code> comment lines every 15 seconds with a progress counter — the client treats <code>#</code> lines as progress, not data. Long paginations stream indefinitely, and the Python side starts diffing before the bridge has even finished listing.</p>
+
+<h3 class="relative group">The full-resolution streaming quirk
+    <div id="the-full-resolution-streaming-quirk" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-full-resolution-streaming-quirk" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Streaming the full photo is harder than it looks. The SDK&rsquo;s <code>getSeekableStream()</code> returns a <code>BufferedSeekableStream</code> whose constructor immediately locks itself (it grabs the reader in the constructor), so it cannot be handed to <code>Response</code>/<code>Bun.serve()</code>. I mirror the CLI&rsquo;s <code>downloadToPath</code> pattern instead: <code>downloader.downloadToStream(writable)</code> into a <code>WritableStream</code> adapter that pushes chunks into a fresh <code>ReadableStream</code>, then <code>await dlController.completion()</code> and close the controller.</p>
+<p>A second subtle decision: <strong>the response deliberately omits <code>Content-Length</code></strong>. The SDK exposes <code>getClaimedSizeInBytes()</code> — but that value can differ from the actually-decrypted byte count (because of the crypto envelope), and a mismatched <code>Content-Length</code> makes clients think the stream was truncated. Chunked transfer encoding sidesteps the whole question. The response headers are simply <code>Content-Type: application/octet-stream</code>, <code>Cache-Control: no-store</code> and <code>X-Photo-Uid: &lt;uid&gt;</code>.</p>
+
+<h3 class="relative group">Resumability on the bridge too
+    <div id="resumability-on-the-bridge-too" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#resumability-on-the-bridge-too" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The thumbnails endpoint skips any uid whose <code>DATA_DIR/work/&lt;uid&gt;.webp</code> already exists (a <code>Bun.file(dest).exists()</code> check). So if the indexer restarts mid-batch, the bridge doesn&rsquo;t re-download what the previous run already wrote.</p>
+
+<h2 class="relative group">The pipeline: five loops and a state machine
+    <div id="the-pipeline-five-loops-and-a-state-machine" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-pipeline-five-loops-and-a-state-machine" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Everything runs as background loops inside the FastAPI process, each on its own timer. The state machine lives in SQLite (WAL mode, <code>foreign_keys=ON</code>), one row per photo, with persisted statuses <code>new</code>, <code>downloading</code>, <code>done</code>, <code>error</code>, <code>deleted</code>. The recognition step itself is <em>transient</em> — a Python <code>threading.Lock</code> guards the <code>downloading → done</code> transition; nothing in the DB ever says <code>processing</code>. Because progress is persisted in SQLite, the whole thing is <strong>fully resumable</strong> — restart the container and it picks up exactly where it stopped, including any photo whose <code>downloading</code> row has no work file (the worker will simply re-download it).</p>
+<pre class="not-prose mermaid">sequenceDiagram
+    autonumber
+    participant Sync as sync loop (300s)
+    participant DL as downloader
+    participant W as worker (×WORKERS)
+    participant Cl as cluster loop (1800s)
+    participant GPS as gps loop (21600s)
+    participant Br as proton-bridge
+    participant DB as SQLite
+
+    Sync->>Br: GET /timeline/ids (NDJSON, ids only)
+    Br-->>Sync: {uid, captureTime} × N
+    Sync->>DB: diff remote vs stored
+    Sync->>Br: POST /nodes {uids: new}
+    Br-->>Sync: NDJSON nodes (uid, name, sha1, albums, ...)
+    Sync->>DB: UPSERT photos (status='new') · mark_deleted(gone)
+    Note over Sync,DB: also reset status='error' → 'new' (retry transient failures)
+
+    DL->>DB: claim_photo_for_download(uid) [new → downloading]
+    DL->>Br: POST /thumbnails {uids: 30}
+    Br-->>DL: {results: [...]}
+    DL->>DL: write DATA_DIR/work/<uid>.webp (or 'no image preview' → mark done for videos)
+    DL->>W: enqueue uid (in-process queue)
+
+    W->>DB: claim_photo_for_processing(uid) [downloading → done]
+    W->>W: PIL open 512px WebP → BGR
+    W->>W: InsightFace.detect_faces (ArcFace 512-d)
+    W->>W: CLIP.embed_pil (ViT-B/32 512-d)
+    W->>DB: INSERT faces / INSERT clip
+    W->>DL: work.replace(DATA_DIR/thumbs/<uid>.webp) (atomic move)
+    W->>DB: set_photo_done(uid, gps?, place?)
+
+    Cl->>DB: HDBSCAN over unassigned face embeddings
+    Cl->>DB: INSERT people (incremental clusters)
+
+    GPS->>GPS: sha1 local Takeout → cache (gps_sha1_cache.json)
+    GPS->>DB: UPDATE photos SET gps_lat, gps_lng WHERE sha1=...
+    GPS->>GPS: reverse_geocode_many (offline GeoNames)
+    GPS->>DB: UPDATE photos SET place=... WHERE gps IS NOT NULL AND place IS NULL</pre><p>The five loops:</p>
+<ol>
+<li><strong>Sync loop</strong> (every 300s): hits <code>/timeline/ids</code> (the cheap uid listing), diffs against <code>SELECT uid FROM photos</code>, marks gone photos <code>deleted</code>, then fetches full metadata only for the new uids via <code>POST /nodes</code>. As a self-heal for transient errors, it also resets every <code>status='error'</code> row back to <code>status='new'</code> each cycle.</li>
+<li><strong>Downloader loop</strong>: claims photos in <code>new</code> (atomic <code>UPDATE … WHERE status='new'</code>), asks the bridge for thumbnails in <strong>batches of 30</strong> — that&rsquo;s the Proton API page-size limit — and writes them as WebP into <code>DATA_DIR/work/</code>. If the bridge returns <code>&quot;no image preview&quot;</code> (videos have no preview), the photo is marked <code>done</code> with an empty thumbnail; we did our best, and there&rsquo;s nothing to index on a video.</li>
+<li><strong>Recognition workers</strong> (<code>WORKERS=2</code> by default): each pulls a uid from an in-process <code>queue.Queue</code>. On startup, or when the queue is empty, a worker also picks up any leftover <code>'downloading'</code> photo from a previous run — that&rsquo;s how resume works without a queue persistence layer. For each photo: open the work file with PIL, convert to RGB (InsightFace wants BGR, hence <code>arr[:, :, ::-1]</code>), run <code>embed_pil(rgb)</code> for CLIP and <code>detect_faces(bgr)</code> for InsightFace, insert the faces and the CLIP vector, then <strong><code>work.replace(final)</code></strong> — an atomic rename into the permanent <code>DATA_DIR/thumbs/</code> cache — and <code>set_photo_done</code>. The original photo is never kept.</li>
+<li><strong>Cluster loop</strong> (every 1800s): HDBSCAN (<code>sklearn.cluster</code>, cosine metric, <code>min_cluster_size=2</code>) over unassigned face embeddings, creating <code>people</code> rows incrementally.</li>
+<li><strong>GPS loop</strong> (every 21600s): <code>backfill_gps()</code> builds a <code>sha1 → (lat,lng)</code> map from your local Google Takeout sidecars (cached in <code>DATA_DIR/gps_sha1_cache.json</code> — expensive to build once, cheap after) and applies it to indexed photos; then <code>enrich_places()</code> reverse-geocodes any photo with GPS but no place yet.</li>
+</ol>
+<p>A second, inline geocode also happens inside the worker: if the photo already has <code>gps_lat/gps_lng</code> (because a prior gps loop populated them), the worker calls <code>reverse_geocode(lat, lng)</code> and stores the place alongside the face/clip results, so the Places tab fills in as photos are processed — not only on the 6-hour loop.</p>
+<p>The crucial design point: <strong>every photo is processed once</strong>. Thumbnail downloaded → recognized → cached → work file deleted. After that, browsing your results never touches Proton again.</p>
+
+<h2 class="relative group">The SQLite schema
+    <div id="the-sqlite-schema" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-sqlite-schema" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The whole index is a single <code>index.sqlite3</code> (with WAL and SHM sidecars). Four tables, no ORM:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-sql" data-lang="sql"><span class="line"><span class="cl"><span class="n">photos</span><span class="w"> </span><span class="p">(</span><span class="n">uid</span><span class="w"> </span><span class="n">PK</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">media_type</span><span class="p">,</span><span class="w"> </span><span class="n">capture_time</span><span class="p">,</span><span class="w"> </span><span class="n">sha1</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">albums</span><span class="w"> </span><span class="n">JSON</span><span class="p">,</span><span class="w"> </span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="n">thumb_path</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">gps_lat</span><span class="p">,</span><span class="w"> </span><span class="n">gps_lng</span><span class="p">,</span><span class="w"> </span><span class="n">place</span><span class="p">,</span><span class="w"> </span><span class="n">processed_at</span><span class="p">,</span><span class="w"> </span><span class="n">error</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="n">people</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="w"> </span><span class="n">PK</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">cover_uid</span><span class="p">,</span><span class="w"> </span><span class="n">cover_face_id</span><span class="p">,</span><span class="w"> </span><span class="n">created</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="n">faces</span><span class="w">  </span><span class="p">(</span><span class="n">id</span><span class="w"> </span><span class="n">PK</span><span class="p">,</span><span class="w"> </span><span class="n">photo_uid</span><span class="w"> </span><span class="n">FK</span><span class="err">→</span><span class="n">photos</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">CASCADE</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">person_id</span><span class="w"> </span><span class="n">FK</span><span class="err">→</span><span class="n">people</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">confidence</span><span class="p">,</span><span class="w"> </span><span class="n">bbox</span><span class="w"> </span><span class="n">JSON</span><span class="w"> </span><span class="p">[</span><span class="n">x</span><span class="p">,</span><span class="n">y</span><span class="p">,</span><span class="n">w</span><span class="p">,</span><span class="n">h</span><span class="p">]</span><span class="w"> </span><span class="n">normalized</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">embedding</span><span class="w"> </span><span class="nb">BLOB</span><span class="w"> </span><span class="n">float32</span><span class="p">[</span><span class="mi">512</span><span class="p">])</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="n">clips</span><span class="w">  </span><span class="p">(</span><span class="n">photo_uid</span><span class="w"> </span><span class="n">PK</span><span class="w"> </span><span class="n">FK</span><span class="err">→</span><span class="n">photos</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">CASCADE</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">embedding</span><span class="w"> </span><span class="nb">BLOB</span><span class="w"> </span><span class="n">float32</span><span class="p">[</span><span class="mi">512</span><span class="p">])</span></span></span></code></pre></div></div>
+<p>Face and CLIP embeddings are stored as raw <code>float32[512]</code> BLOBs (~2 KB each). <code>bbox</code> is <code>[x, y, w, h]</code> normalized to <code>[0..1]</code> of the 512px thumbnail — the API uses it both to draw overlays on the detail view and to crop face-only covers (with a <code>pad = 0.25</code> padding factor for context, JPEG quality 90). Indexes on <code>photos(status)</code>, <code>photos(place)</code>, <code>photos(capture_time)</code>, <code>faces(person_id)</code>, <code>faces(photo_uid)</code> keep the loops cheap.</p>
+
+<h2 class="relative group">The models: CLIP and InsightFace, on CPU, in Docker
+    <div id="the-models-clip-and-insightface-on-cpu-in-docker" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-models-clip-and-insightface-on-cpu-in-docker" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>For object and scene search I use <strong>CLIP ViT-B-32</strong> (OpenAI weights, <code>openai/clip-vit-base-patch32</code>). CLIP embeds images and text into the same vector space, so a plain English query like &ldquo;dog&rdquo; can be turned into a vector and matched against image vectors — zero-shot, no training needed.</p>
+<p>The interesting decision was how to run it. I started with PyTorch, then <strong>dropped PyTorch entirely for ONNX</strong> running on <code>onnxruntime</code>&rsquo;s CPU execution provider. The model weights are identical (a Xenova ONNX export of the OpenAI checkpoint), but the ONNX runtime is dramatically lighter: no <code>torch</code> dependency tree, smaller image, faster startup, and honestly faster on CPU. The vision and text encoders (<code>vision_model.onnx</code>, <code>text_model.onnx</code>) and the tokenizer (<code>tokenizer.json</code>) are all <strong>baked into the container image at build time</strong>, so the container has <strong>no runtime download step</strong> — it comes up fully offline.</p>
+<p>For faces I use <strong>InsightFace</strong> <code>buffalo_l</code>: RetinaFace for detection, ArcFace for recognition, producing a 512-dimension L2-normalized embedding per face. InsightFace 0.7.3 has a fun constraint that pinned my whole stack: it relies on <code>np.bool</code> / <code>np.float</code> aliases that were removed in numpy 1.24+, so the app runs on <strong>Python 3.11 with <code>numpy&lt;1.24</code></strong> — not the newest versions, but a perfectly stable combination.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="RetinaFace boxes drawn over a photo in the lightbox; click a box to name the person"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/02-face-detection.png"
+    ></figure>
+<p>Search is plain <strong>brute-force cosine similarity over numpy arrays</strong>: stack every CLIP embedding into a matrix <code>X</code>, compute <code>X @ query_vec</code> (a single matmul — embeddings are L2-normalized so dot product equals cosine), <code>np.argsort(-sims)[:limit]</code>. No vector database. For tens of thousands of photos, that&rsquo;s a few hundred milliseconds — a vector DB would be pure ceremony at this scale, and one less service to run.</p>
+<p>For people, <strong>HDBSCAN</strong> (cosine metric, <code>min_cluster_size=2</code>) clusters the unassigned face embeddings incrementally into people. Once a person is named, a similarity-propagation pass scans all unassigned faces whose cosine similarity to any face of that person is <code>&gt;= FACE_SIM_THRESHOLD</code> (default <code>0.45</code>) and auto-tags them — capped at 500 look-alikes per manual assignment so a click can&rsquo;t quietly re-assign your entire library.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="The Unassigned tab: every detected face still waiting for a name"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/03-unassigned-faces.jpg"
+    ></figure>
+
+<h2 class="relative group">Search capabilities
+    <div id="search-capabilities" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#search-capabilities" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>What you type / do</th>
+					<th>Backed by</th>
+					<th>Notes</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>&ldquo;Lille&rdquo;, &ldquo;Paris&rdquo;</td>
+					<td>GPS reverse-geocoding</td>
+					<td>Only for photos carrying GPS metadata</td>
+			</tr>
+			<tr>
+					<td>&ldquo;dog&rdquo;, &ldquo;car&rdquo;, &ldquo;beach&rdquo;</td>
+					<td>CLIP text–image similarity</td>
+					<td>Zero-shot, no training needed</td>
+			</tr>
+			<tr>
+					<td>A face photo (upload)</td>
+					<td>ArcFace face embeddings</td>
+					<td>Returns photos of the same person</td>
+			</tr>
+			<tr>
+					<td>Person name (People tab)</td>
+					<td>HDBSCAN clusters + your labels</td>
+					<td>Clusters built incrementally</td>
+			</tr>
+	</tbody>
+</table>
+<p>The web UI is a vanilla-JS dark-themed single page: a search bar, tabs for <strong>Photos / People / Places / Unassigned</strong>, an upload box for face search, a lightbox for viewing, and face-box overlays on the detail view. Click any result and the full-resolution photo is streamed from Proton <strong>at that moment only</strong> — it is never stored locally.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="The proton-faces home: search bar, tabs and the streamed thumbnail grid"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/01-home.jpg"
+    ></figure>
+
+<h2 class="relative group">The GPS problem: Proton doesn&rsquo;t expose location
+    <div id="the-gps-problem-proton-doesnt-expose-location" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-gps-problem-proton-doesnt-expose-location" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s a hard limitation of the Proton API: <strong>it does not expose GPS or location data at all.</strong> So how does place search work?</p>
+<p>From your Google Takeout export. Every photo in a Takeout export has a <code>*.supplemental-metadata.json</code> sidecar containing the original GPS coordinates. If you still have that export on disk (you do — it&rsquo;s your only copy of the metadata), point <code>PHOTOS_MOUNT</code> at it. The app then:</p>
+<ol>
+<li><strong>sha1-hashes your local Takeout photo files</strong> and matches them against the Proton timeline <strong>by content hash</strong> — so no full-resolution download is ever needed to find them.</li>
+<li><strong>Reverse-geocodes</strong> every photo that has GPS but no place name yet, using the <code>reverse_geocoder</code> package — which bundles the GeoNames <code>cities1000</code> database, so geocoding is <strong>fully offline</strong>, no network calls.</li>
+</ol>
+<p>The first hashing pass over ~136k files is expensive (a single-process Python SHA-1 reads at disk speed), so the hash → GPS map lives in <code>DATA_DIR/gps_sha1_cache.json</code>; later runs are cheap. You can trigger it manually too:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker compose <span class="nb">exec</span> app python main.py --backfill-gps
+</span></span><span class="line"><span class="cl">docker compose <span class="nb">exec</span> app python main.py --backfill-gps --rebuild-cache</span></span></code></pre></div></div>
+<p>One honest caveat: photos added directly to Proton after the migration (no Takeout export behind them) have no sidecar and no API-exposed GPS, so they stay without a place label. That&rsquo;s a Proton API limitation, not a design choice.</p>
+<p>A second honest caveat from my live run: the gps loop sleeps <code>GPS_INTERVAL</code> seconds (default <strong>6 hours</strong>) before its first run, and the inline geocode only fires for photos that already have <code>gps_lat/gps_lng</code>. Until that first loop completes, the Places tab is empty even if your Takeout is mounted — patience.</p>
+<p>Once the geocoder has done its work, the Places tab paints everything onto a map. The web UI uses <strong>Leaflet</strong> (1.9.4) plus <strong>leaflet.markercluster</strong> (1.5.3) for the markers, and <strong>OpenStreetMap</strong> for the tiles — <em>not</em> Google Maps. A dark tile theme matches the rest of the UI, and overlapping markers <strong>auto-cluster</strong> when you zoom out. Markers come from a single SQL <code>GROUP BY place</code> over <code>done</code> photos with GPS+place (<code>AVG(lat/lng)</code> for the position, photo count, and the most-recent photo&rsquo;s cached thumbnail as the cluster cover); each popup shows the <strong>512px cached thumbnail</strong>, the city, the count, and a &ldquo;View photos&rdquo; button that drills into the place-filtered grid.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="The Places tab: every enriched location pinned and clustered on an OpenStreetMap map"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/04-places.jpg"
+    ></figure>
+<p>One transparency note on that map: opening the Places tab makes your <strong>browser</strong> fetch Leaflet from the jsDelivr CDN and map tiles from <code>tile.openstreetmap.org</code>. <strong>No photo data is sent</strong> — only map tiles come in, the same as any website with an embedded map — but it does mean the server-side promise of &ldquo;the only network calls go to Proton&rdquo; applies to the containers, not to the Places tab itself.</p>
+
+<h2 class="relative group">Disk, RAM, and CPU: real numbers from my install
+    <div id="disk-ram-and-cpu-real-numbers-from-my-install" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#disk-ram-and-cpu-real-numbers-from-my-install" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I run proton-faces on a small N100 mini-PC with an 11 TB disk, 16 GB RAM and 4 cores. Here&rsquo;s what a roughly 79k-photo library looks like in steady state and during indexing. Numbers below come from the live installation on this machine — <code>du</code>, <code>docker stats</code>, and the <code>sqlite3</code> index.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Component</th>
+					<th>Size on disk (live)</th>
+					<th>Notes</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>DATA_DIR</code> total</td>
+					<td><strong>~3.8 GB</strong></td>
+					<td>during indexing (lots of <code>work/</code>); shrinks once the queue drains</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/thumbs/</code> (permanent)</td>
+					<td>114 MB / 2,876 files</td>
+					<td>avg <strong>~38 KB / photo</strong> (WebP 512px),  matches the README&rsquo;s 30–60 KB estimate</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/work/</code> (transient queue)</td>
+					<td><strong>2.7 GB</strong> / 70,700 files</td>
+					<td>recognition workers are the bottleneck (<code>WORKERS=2</code>), so the downloader fills this faster than workers drain it</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/index.sqlite3</code></td>
+					<td><strong>~95 MB</strong></td>
+					<td><code>journal_mode=WAL</code>, 4 tables, BLOBs for both 512-d face and CLIP embeddings (~2 KB each)</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/index.sqlite3-wal</code></td>
+					<td>~4.5 MB</td>
+					<td>WAL file</td>
+			</tr>
+			<tr>
+					<td>Bridge SDK caches (in bridge <code>/data</code>)</td>
+					<td><strong>~910 MB</strong> total</td>
+					<td><code>cache-crypto.sqlite</code> (~344 MB, node/share keys) + <code>cache-entities.sqlite</code> (~565 MB, volume/share/photo metadata) — these are Proton&rsquo;s own SDK caches and are regenerated on first decrypt</td>
+			</tr>
+			<tr>
+					<td>Bridge auth-session.json</td>
+					<td>292 B</td>
+					<td>tiny; just your session tokens</td>
+			</tr>
+			<tr>
+					<td>Docker images (pulled, on disk)</td>
+					<td><strong>app 2.59 GB · bridge 190 MB</strong></td>
+					<td>app is large because InsightFace <code>buffalo_l</code> + both CLIP ONNX models are baked in at build time</td>
+			</tr>
+	</tbody>
+</table>
+<p>Memory and CPU at runtime (live <code>docker stats</code> while the indexer is mid-run):</p>
+<table>
+	<thead>
+			<tr>
+					<th>Container</th>
+					<th>CPU</th>
+					<th>RAM (RSS)</th>
+					<th>Notes</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>proton-faces-app-1</code></td>
+					<td>~340% (≈3.4 cores)</td>
+					<td><strong>~2.2 GB</strong></td>
+					<td>peaks at ~5.3 GB during first load (ONNX warm-up); container limit 15.4 GB</td>
+			</tr>
+			<tr>
+					<td><code>proton-faces-proton-bridge-1</code></td>
+					<td>~0% (idle)</td>
+					<td><strong>~1.4 GB</strong></td>
+					<td>mostly the two SDK cache SQLite files mapped into memory</td>
+			</tr>
+	</tbody>
+</table>
+<p>A simple rule of thumb for sizing:</p>
+<ul>
+<li><strong>Steady-state disk</strong> (post-indexing): <code>~38 KB × your photo count</code> for thumbnails + a fixed ~100 MB for the SQLite index + ~1 GB for the bridge&rsquo;s SDK caches. My <strong>79k-photo library will land at roughly 3–4 GB total</strong> once indexing finishes.</li>
+<li><strong>Steady-state RAM</strong>: ~2.5 GB for the app + ~1.5 GB for the bridge = <strong>~4 GB minimum</strong>, comfortably under my 16 GB.</li>
+<li><strong>Indexing CPU</strong>: recognition is the bottleneck; with <code>WORKERS=2</code> I see ~3.4 cores busy. More <code>WORKERS</code> = faster indexing, no change at steady state. The README&rsquo;s <strong>1–2 s/photo</strong> and <strong>~1 day for 100k photos</strong> holds; my 79k is on track to finish within ~24 h of cold start.</li>
+<li><strong>The downloader is rarely the bottleneck</strong> — it fills <code>work/</code> much faster than the workers drain it. Plan for <code>work/</code> to grow to roughly <strong>2× your thumbs cache</strong> during a cold indexing run and shrink back as workers catch up.</li>
+</ul>
+
+<h2 class="relative group">Performance and deployment
+    <div id="performance-and-deployment" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#performance-and-deployment" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Deployment is a plain <code>docker compose</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker compose pull <span class="o">&amp;&amp;</span> docker compose up -d</span></span></code></pre></div></div>
+<p>Prebuilt images are published to GitHub Container Registry (<code>ghcr.io/mmornati/proton-faces-{bridge,app}</code>) by a GitHub Actions workflow, so the server never builds anything. The one-time setup is exporting your existing Proton CLI session from your <code>pass</code> store into <code>data/auth-session.json</code> (<code>scripts/export-session.sh</code> does this). Backing up is equally boring: <code>scripts/backup.sh</code> copies the SQLite index; the thumbnails can always be re-derived from Proton.</p>
+
+<h2 class="relative group">Privacy
+    <div id="privacy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#privacy" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The privacy story is the whole point, so let me be explicit:</p>
+<ul>
+<li><strong>No telemetry, no cloud APIs.</strong> The <strong>server containers</strong> only talk to Proton — and the only component that talks to Proton is the bridge, which is strictly read-only. Proton&rsquo;s own SDK metrics are disabled (<code>enableMetrics: false</code>) on top of that. The Places tab is the one exception: opening it makes your browser fetch Leaflet from a CDN (jsDelivr) and map tiles from <strong>OpenStreetMap</strong>, which is how any embedded web map works — no photo data is sent.</li>
+<li><strong>Nothing is ever written back.</strong> No uploads, no writes, no deletions. Proton sees a couple of reads per photo, once.</li>
+<li><strong>All ML runs locally.</strong> CPU, ONNX + InsightFace, models baked into the image.</li>
+<li><strong>The only files kept</strong> are the tiny thumbnails and the SQLite index in <code>DATA_DIR</code>. The originals stay encrypted on Proton.</li>
+</ul>
+<p>You get the Google Photos search bar — &ldquo;find mom&rdquo;, &ldquo;beach in Corsica&rdquo;, &ldquo;every photo of that dog&rdquo; — with the guarantee that none of it ever leaves your house.</p>
+
+<h2 class="relative group">Lessons Learned
+    <div id="lessons-learned" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lessons-learned" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li><strong>E2E encryption has a price, and it&rsquo;s search.</strong> Proton can&rsquo;t index your photos because Proton can&rsquo;t see them. Any encrypted photo service will push that feature to your hardware. Plan for it.</li>
+<li><strong>Proton&rsquo;s SDK is not a drop-in dependency.</strong> The published npm package can&rsquo;t authenticate on its own. Building the bridge inside Proton&rsquo;s own SDK monorepo — reusing their CLI&rsquo;s auth and crypto — was more future-proof than reimplementing their encryption.</li>
+<li><strong>Stream NDJSON + comment-line keep-alives</strong> are the simplest way to ship a long-running pagination over an HTTP server with an idle timeout. It&rsquo;s five lines of code and it works.</li>
+<li><strong>Watch out for <code>Content-Length</code> on decrypted streams.</strong> When the claimed size can disagree with the actually-decrypted size, chunked transfer encoding saves you from &ldquo;stream truncated&rdquo; bugs.</li>
+<li><strong>ONNX beats PyTorch for self-hosted CPU inference.</strong> Same weights, a fraction of the footprint, no runtime downloads. If your model exports to ONNX, it&rsquo;s usually the right call for a Docker workload.</li>
+<li><strong>Don&rsquo;t add a vector database until you need it.</strong> Brute-force numpy cosine similarity over 512-dim vectors is fast enough at library scale, and it&rsquo;s one less service to operate.</li>
+<li><strong>State machines beat scripts.</strong> Persisting photo status in SQLite makes the whole pipeline resumable, restartable and observable for free.</li>
+<li><strong>Metadata is the real migration asset.</strong> Your Takeout export isn&rsquo;t just photos — it&rsquo;s the only place your GPS data lives. Keep it.</li>
+</ol>
+<p>The code is at <a href="https://github.com/mmornati/proton-faces"  target="_blank" rel="noreferrer">github.com/mmornati/proton-faces</a>, MIT-licensed. If you did the <a href="https://blog.mornati.net/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/" >migration</a> and have been missing the search bar, this closes the gap. Your photos stay encrypted, your search stays local, and &ldquo;where was that photo of the dog&rdquo; has an answer again.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/proton-faces-search-proton-photos/cover.jpg"/></item><item><title>How I built gphoto2proton to migrate 354GB of Google Photos to Proton</title><link>https://blog.mornati.net/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/</link><pubDate>Sat, 01 Aug 2026 18:04:49 +0000</pubDate><guid>https://blog.mornati.net/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/</guid><description/><content:encoded><![CDATA[<p>If you&rsquo;re reading this, you&rsquo;re probably in the same boat I was: a happy Proton subscriber who wants to leave Google Photos behind, but can&rsquo;t find a straightforward migration path, especially if you&rsquo;re not on Windows.</p>
+<p>The official Proton desktop apps handle photo upload natively on Windows, but on macOS and Linux you&rsquo;re left with the <code>proton-drive</code> CLI and documentation that doesn&rsquo;t tell you half of what you need to know. After spending days going down rabbit holes, I built <a href="https://github.com/mmornati/gphoto2proton"  target="_blank" rel="noreferrer">gphoto2proton</a> (with Claude&rsquo;s help), and learned some hard lessons about Proton&rsquo;s architecture along the way.</p>
+
+<h2 class="relative group">The Pain Point
+    <div id="the-pain-point" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-pain-point" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Google Takeout gives you your photos as a set of multi-gigabyte <code>.tgz</code> archives. Each archive contains your media files alongside JSON sidecar files with metadata (capture date, GPS location, description) and <code>album.json</code> files describing your album structure.</p>
+<p>If you&rsquo;re on Windows, the Proton Drive desktop app just works: it uploads to both Drive and Photos. But on other platforms, you&rsquo;re missing features. Album creation, in particular, has no official API or tooling. The <code>proton-drive</code> CLI (v0.7.0, released July 31, 2026) has <code>photo upload</code> and <code>album create</code> subcommands in its source code, but neither the CLI&rsquo;s README nor Proton&rsquo;s official support page mentions them. They show up in <code>proton-drive --help</code>, but you&rsquo;d have to know to look.</p>
+
+<h2 class="relative group">The Architecture Problem: Drive ≠ Photos
+    <div id="the-architecture-problem-drive--photos" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-architecture-problem-drive--photos" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s the first thing nobody tells you: <strong>Proton Drive and Proton Photos are not the same thing</strong>.</p>
+<p>They share a backend (your files end up in the same encrypted storage, though based on what I can see through the Drive API, even the encrypted storage is different between the two services), but they&rsquo;re accessed through completely different APIs:</p>
+<ul>
+<li>
+<p><strong>Proton Drive</strong> uses the standard Drive API: files go to &ldquo;My Files&rdquo;, manageable through the SDK, the CLI&rsquo;s <code>filesystem</code> commands, or third-party bridges like rclone.</p>
+</li>
+<li>
+<p><strong>Proton Photos</strong> has a separate API at <code>photos-api.proton.me</code> (undocumented): the photo timeline and albums live in a protected volume that regular Drive API calls can&rsquo;t touch.</p>
+</li>
+</ul>
+<p>This distinction matters because uploading a photo to your Drive folder does <strong>not</strong> make it appear in your Photos timeline. Two completely different operations.</p>
+
+<h2 class="relative group">Approach 1: The Go Binary - Cross-Platform but Compromised
+    <div id="approach-1-the-go-binary---cross-platform-but-compromised" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#approach-1-the-go-binary---cross-platform-but-compromised" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>My first attempt was a Go CLI binary that could run on macOS, Linux, and Windows. It used the <a href="https://github.com/rclone/Proton-API-Bridge"  target="_blank" rel="noreferrer">rclone/Proton-API-Bridge</a> library: a third-party SDK that wraps Proton&rsquo;s Drive API with the necessary encryption and authentication.</p>
+<p>The approach was elegant on paper:</p>
+<ol>
+<li>
+<p><strong>Streaming reader</strong>: read <code>.tgz</code> archives directly without extracting to disk (saving 80GB+ of temporary space per archive)</p>
+</li>
+<li>
+<p><strong>EXIF restoration</strong>: pipe each file through <code>exiftool</code> to embed the original <code>photoTakenTime.timestamp</code> from Google&rsquo;s JSON sidecar</p>
+</li>
+<li>
+<p><strong>Upload to Drive</strong>: via the Proton-API-Bridge SDK, files land in a <code>gphoto2proton</code> folder under My Files</p>
+</li>
+<li>
+<p><strong>Album creation</strong>: via direct HTTP calls to the undocumented <code>photos-api.proton.me/photos/v1/albums</code> endpoint</p>
+</li>
+</ol>
+<p>The Go binary works well and is still the best option if you need cross-platform support. But it has a fundamental limitation: photos end up in your Drive folder, not in the Photos timeline. You can see them in the Photos web app (Proton does scan Drive for photos), but they don&rsquo;t get the full timeline treatment, correct dates, album association, etc.</p>
+<p>The album creation via the undocumented Photos API is also fragile. It&rsquo;s reverse-engineered from web traffic, there&rsquo;s no contract or changelog, and it could break at any Proton update.</p>
+
+<h2 class="relative group">Approach 2: The Bash Script - Do It Right
+    <div id="approach-2-the-bash-script---do-it-right" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#approach-2-the-bash-script---do-it-right" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>After wrestling with the Go approach, I discovered that the official <code>proton-drive</code> CLI (from <a href="https://github.com/ProtonDriveApps/sdk"  target="_blank" rel="noreferrer">ProtonDriveApps/sdk</a>) has undocumented <code>photo</code> and <code>album</code> subcommands that talk directly to the Photos API through Proton&rsquo;s own code.</p>
+<p>This led to a second, completely different approach: a bash script that wraps the CLI and handles the full pipeline:</p>
+<ol>
+<li>
+<p><strong>Extract</strong>: <code>tar xzf</code> one archive at a time</p>
+</li>
+<li>
+<p><strong>Apply capture dates</strong>: for videos, the CLI falls back to filesystem mtime, so the script reads <code>photoTakenTime.timestamp</code> from the JSON sidecar and sets it via <code>touch -t</code></p>
+</li>
+<li>
+<p><strong>Upload</strong>: <code>proton-drive photo upload -c skip</code> uploads directly to the Photos timeline (deduplicating by content hash)</p>
+</li>
+<li>
+<p><strong>Verify</strong>: re-run upload (should transfer 0) + check every SHA1 is in the timeline</p>
+</li>
+<li>
+<p><strong>Albums</strong>: <code>proton-drive album create</code> + <code>album add-photo</code> recreates albums with photos in batches of 200</p>
+</li>
+<li>
+<p><strong>Validate</strong>: confirm every expected photo exists in each album on the server</p>
+</li>
+<li>
+<p><strong>Cleanup</strong>: remove extracted files, mark archive done</p>
+</li>
+</ol>
+<p>This approach puts photos exactly where they should be: in the Photos timeline with working albums. The downsides:</p>
+<ul>
+<li>
+<p><strong>Linux only</strong> - the script uses <code>flock</code>, GNU <code>stat</code>, and assumes <code>pass</code> for credentials</p>
+</li>
+<li>
+<p><strong>Disk-heavy</strong> - extracts each 50GB archive to ~80GB on disk before uploading</p>
+</li>
+<li>
+<p><strong>Slower</strong> - no streaming; extract-wait-upload-wait-cleanup cycle per archive</p>
+</li>
+</ul>
+
+<h2 class="relative group">Why Two Approaches?
+    <div id="why-two-approaches" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-two-approaches" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Because Proton&rsquo;s architecture forced my hand. The Go binary is the right tool if:</p>
+<ul>
+<li>
+<p>You&rsquo;re on macOS or Windows</p>
+</li>
+<li>
+<p>You want streaming (no disk extraction)</p>
+</li>
+<li>
+<p>You&rsquo;re OK with photos in Drive (not the Photos timeline)</p>
+</li>
+</ul>
+<p>The bash script wins if:</p>
+<ul>
+<li>
+<p>You&rsquo;re on Linux (or can spin up a Linux box)</p>
+</li>
+<li>
+<p>You want photos in the Photos timeline with working albums</p>
+</li>
+<li>
+<p>You have enough disk space for temporary extraction</p>
+</li>
+</ul>
+<p>I use both: the Go binary for a quick cross-platform option, the bash script for the &ldquo;proper&rdquo; import to Photos.</p>
+
+<h2 class="relative group">The Tool
+    <div id="the-tool" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-tool" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The project is <a href="https://github.com/mmornati/gphoto2proton"  target="_blank" rel="noreferrer">gphoto2proton</a>, open-source (MIT). It includes:</p>
+<ul>
+<li>
+<p>A Go CLI binary with streaming archive reading, EXIF restoration, SQLite-based resume safety, and 126 passing tests</p>
+</li>
+<li>
+<p>A bash script for full Photos timeline import via the <code>proton-drive</code> CLI</p>
+</li>
+<li>
+<p>Full documentation at <a href="https://mmornati.github.io/gphoto2proton/"  target="_blank" rel="noreferrer">gphoto2proton.mornati.net</a></p>
+</li>
+<li>
+<p>Homebrew formula for easy macOS/Linux install (<code>brew install gphoto2proton</code>)</p>
+</li>
+</ul>
+<p>The migration is not trivial — ~354GB across 9 archives — but the result is worth it: all photos in Proton Photos with albums intact, dates correct, and no Google account needed.</p>
+
+<h2 class="relative group">Script execution sample
+    <div id="script-execution-sample" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#script-execution-sample" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you follow the documentation, you will be ready to go in few minutes. I put here the bash script output to let you see what it allows for you. I think this saves me days (weeks?) in manual operations.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nv">TAKEOUT_DIR</span><span class="o">=</span>/media/12tb/photos ~/gphoto2proton/gphoto2proton-import.sh
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:09<span class="o">]</span> gphoto2proton-import: <span class="nv">takeout</span><span class="o">=</span>/media/12tb/photos <span class="nv">work</span><span class="o">=</span>/home/mmornati/gphoto2proton/work <span class="nv">logs</span><span class="o">=</span>/home/mmornati/gphoto2proton/logs <span class="nv">state</span><span class="o">=</span>/home/mmornati/gphoto2proton/state
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:09<span class="o">]</span> <span class="nv">CLI</span><span class="o">=</span>proton-drive <span class="nv">credentials_store</span><span class="o">=</span>pass
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> authentication OK <span class="o">(</span>store: pass<span class="o">)</span>
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> disk space OK: <span class="nv">avail</span><span class="o">=</span>309352MB, need~<span class="o">=</span>104448MB
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> skipping takeout-20260729T191209Z-001.tgz <span class="o">(</span>already <span class="k">done</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span>
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> <span class="o">====</span> takeout-20260729T191210Z-1-001.tgz <span class="o">(</span>1/8<span class="o">)</span> <span class="o">====</span>
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> extraction exists, resuming ...
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> stripping macOS metadata junk <span class="o">(</span>._*, .DS_Store<span class="o">)</span> ...
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:26:10<span class="o">]</span> applying original capture dates from sidecar JSON ...
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:35<span class="o">]</span> applied capture dates from sidecar JSON to <span class="m">16562</span> files
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:35<span class="o">]</span> building manifest <span class="o">(</span>sha1sum of all media files<span class="o">)</span> ...
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:39<span class="o">]</span>   sha1sum progress: <span class="m">500</span> files hashed
+</span></span><span class="line"><span class="cl">total <span class="m">26956</span>
+</span></span><span class="line"><span class="cl">drwxrwxr-x  <span class="m">6</span> mmornati mmornati     <span class="m">4096</span> août   <span class="m">1</span> 09:26 ./
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:39<span class="o">]</span>   sha1sum progress: <span class="m">500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:44<span class="o">]</span>   sha1sum progress: <span class="m">1000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:49<span class="o">]</span>   sha1sum progress: <span class="m">1500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:54<span class="o">]</span>   sha1sum progress: <span class="m">2000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:28:57<span class="o">]</span>   sha1sum progress: <span class="m">2500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:02<span class="o">]</span>   sha1sum progress: <span class="m">3000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:08<span class="o">]</span>   sha1sum progress: <span class="m">3500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:13<span class="o">]</span>   sha1sum progress: <span class="m">4000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:18<span class="o">]</span>   sha1sum progress: <span class="m">4500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:32<span class="o">]</span>   sha1sum progress: <span class="m">5000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:36<span class="o">]</span>   sha1sum progress: <span class="m">5500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:41<span class="o">]</span>   sha1sum progress: <span class="m">6000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:46<span class="o">]</span>   sha1sum progress: <span class="m">6500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:52<span class="o">]</span>   sha1sum progress: <span class="m">7000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:29:57<span class="o">]</span>   sha1sum progress: <span class="m">7500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:02<span class="o">]</span>   sha1sum progress: <span class="m">8000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:07<span class="o">]</span>   sha1sum progress: <span class="m">8500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:17<span class="o">]</span>   sha1sum progress: <span class="m">9000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:22<span class="o">]</span>   sha1sum progress: <span class="m">9500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:28<span class="o">]</span>   sha1sum progress: <span class="m">10000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:32<span class="o">]</span>   sha1sum progress: <span class="m">10500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:39<span class="o">]</span>   sha1sum progress: <span class="m">11000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:44<span class="o">]</span>   sha1sum progress: <span class="m">11500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:50<span class="o">]</span>   sha1sum progress: <span class="m">12000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:30:57<span class="o">]</span>   sha1sum progress: <span class="m">12500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:03<span class="o">]</span>   sha1sum progress: <span class="m">13000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:08<span class="o">]</span>   sha1sum progress: <span class="m">13500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:13<span class="o">]</span>   sha1sum progress: <span class="m">14000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:18<span class="o">]</span>   sha1sum progress: <span class="m">14500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:23<span class="o">]</span>   sha1sum progress: <span class="m">15000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:29<span class="o">]</span>   sha1sum progress: <span class="m">15500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:34<span class="o">]</span>   sha1sum progress: <span class="m">16000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:40<span class="o">]</span>   sha1sum progress: <span class="m">16500</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:45<span class="o">]</span>   sha1sum progress: <span class="m">17000</span> files hashed
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:47<span class="o">]</span>   sha1sum complete: <span class="m">17236</span> files
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:47<span class="o">]</span> expected media: <span class="m">17236</span> files <span class="o">(</span><span class="m">17197</span> unique<span class="o">)</span>
+</span></span><span class="line"><span class="cl"><span class="o">[</span>19:31:47<span class="o">]</span> uploading <span class="o">(</span>conflict strategy: skip<span class="o">)</span> ...</span></span></code></pre></div></div>
+
+<h2 class="relative group">Lessons Learned
+    <div id="lessons-learned" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lessons-learned" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li>
+<p><strong>Proton&rsquo;s API surface is fragmented</strong>: Drive and Photos are different systems with different APIs. Don&rsquo;t assume uploading to one gets you the other.</p>
+</li>
+<li>
+<p><strong>The CLI has undocumented features</strong>: the <code>proton-drive</code> CLI&rsquo;s README and Proton&rsquo;s official support page only document <code>filesystem</code> commands, but <code>proton-drive --help</code> reveals full <code>photo upload</code>, <code>photo timeline</code>, <code>album create</code>, and <code>album add-photo</code> support. They just aren&rsquo;t documented in the written docs yet.</p>
+</li>
+<li>
+<p><strong>Windows has the best migration story</strong>: Proton&rsquo;s official Windows app handles everything from backup to album creation. On other platforms, you need custom tooling.</p>
+</li>
+<li>
+<p><strong>Undocumented APIs are a trap</strong>: my first approach relied on reverse-engineering <code>photos-api.proton.me</code>, which works today but has no stability guarantee. The CLI approach is more future-proof since it&rsquo;s Proton&rsquo;s own code.</p>
+</li>
+</ol>
+<p>The code is at <a href="https://github.com/mmornati/gphoto2proton"  target="_blank" rel="noreferrer">github.com/mmornati/gphoto2proton</a>. If you&rsquo;ve been sitting on a Google Takeout export wondering how to get it into Proton, hopefully this saves you some time.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/cover.jpg"/></item></channel></rss>

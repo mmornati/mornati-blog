@@ -1,0 +1,441 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Cloudevents on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/cloudevents/</link><description>Recent content in Cloudevents on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Wed, 18 Nov 2026 08:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/cloudevents/rss.xml" rel="self" type="application/rss+xml"/><item><title>Arrêtez de scruter les releases, laissez-les arriver dans votre CI : Angelia, un bus d'événements de versions auto-hébergé</title><link>https://blog.mornati.net/fr/angelia-arreter-de-scruter-les-releases-et-les-recevoir-dans-la-ci/</link><pubDate>Wed, 18 Nov 2026 08:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/angelia-arreter-de-scruter-les-releases-et-les-recevoir-dans-la-ci/</guid><description>GitHub Actions ne peut pas réagir à une release du dépôt de quelqu&amp;rsquo;un d&amp;rsquo;autre, alors les mainteneurs de plugins scrutent avec un cron que GitHub dit pouvoir être en retard ou abandonné. Angelia surveille PyPI, npm, crates.io, GitHub et GitLab à votre place et pousse un événement signé par nouvelle version. Home Assistant 2026.11.2 a été détecté 3 secondes après sa publication et testé dans la CI de mon intégration une heure plus tard. Et 10 000 surveillances tiennent dans 1 vCPU et 256 Mo.</description><content:encoded><![CDATA[<p>Tous les logiciels que je maintiens reposent sur quelque chose que je ne contrôle pas : une bibliothèque, un framework, une plateforme. Quand l&rsquo;un d&rsquo;eux publie une nouvelle version, c&rsquo;est exactement le moment où mon code peut casser. La plupart du temps, il ne se passe rien. Parfois une fonction a été renommée, une classe de base a changé, une API dépréciée a enfin été supprimée, et je l&rsquo;apprends par le rapport de bug d&rsquo;un utilisateur une semaine plus tard.</p>
+<p>C&rsquo;est encore plus vrai quand ce qu&rsquo;on maintient est <strong>un plugin d&rsquo;un gros projet</strong>. Une intégration Home Assistant vit à l&rsquo;intérieur de Home Assistant : elle importe ses classes, suit ses conventions et tourne dans sa boucle d&rsquo;événements. Home Assistant publie une nouvelle version chaque mois, avec des bêtas la semaine précédente. Donc chaque mois, mes intégrations peuvent casser sans que je change une seule ligne.</p>
+<p>La solution semble simple : <em>quand une nouvelle version sort, lancer mes tests dessus</em>. Mais il manque une pièce. GitHub peut démarrer un workflow quand quelque chose se passe <strong>dans votre dépôt</strong> (un push, une pull request, une release que vous publiez). Il ne peut pas en démarrer un quand quelque chose se passe <strong>dans celui de quelqu&rsquo;un d&rsquo;autre</strong> : il n&rsquo;existe aucun événement « home-assistant/core a publié 2026.11.2 » auquel s&rsquo;abonner. Alors tout le monde scrute.</p>
+<p><strong><a href="https://github.com/angelia-dev/angelia"  target="_blank" rel="noreferrer">Angelia</a></strong> inverse le modèle. Vous lui dites de quoi vous dépendez (les <em>surveillances</em>, ou <em>watches</em>), il les vérifie efficacement, et quand une nouvelle version apparaît il <strong>pousse</strong> un événement propre et signé vers qui en a besoin : un workflow GitHub, un webhook, un canal de chat, un agent IA. Cet article explique pourquoi je l&rsquo;ai construit, montre le vrai exemple Home Assistant qui tourne sur mon intégration, puis détaille son fonctionnement interne et le peu qu&rsquo;il coûte à faire tourner.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>En bref.</strong> Angelia est un bus d&rsquo;événements de versions auto-hébergé écrit en Go : <strong>détecter → normaliser → livrer</strong>. Il surveille PyPI, npm, crates.io et les releases GitHub et GitLab, et envoie un <a href="https://cloudevents.io/"  target="_blank" rel="noreferrer">CloudEvent</a> par nouvelle version vers GitHub (<code>repository_dispatch</code>), des webhooks signés, le chat, ou les agents via une API de lecture, SSE et MCP. Un seul binaire, SQLite ou Postgres, Apache-2.0. <a href="https://angelia-dev.github.io/docs/"  target="_blank" rel="noreferrer">Documentation</a>.</span>
+</div>
+
+
+<h2 class="relative group">1. Pourquoi j&rsquo;en avais besoin : dépendre de versions qu&rsquo;on ne contrôle pas
+    <div id="1-pourquoi-jen-avais-besoin--dépendre-de-versions-quon-ne-contrôle-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-pourquoi-jen-avais-besoin--d%c3%a9pendre-de-versions-quon-ne-contr%c3%b4le-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Je maintiens deux intégrations personnalisées pour Home Assistant :</p>
+<ul>
+<li><a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer"><strong>Hitachi CSNet Home</strong></a>, qui pilote ma pompe à chaleur Hitachi via son API cloud (<a href="https://blog.mornati.net/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/" >l&rsquo;histoire de la rétro-ingénierie est ici</a>, en anglais) ;</li>
+<li><a href="https://github.com/mmornati/home-assistant-mel-garbage-collection"  target="_blank" rel="noreferrer"><strong>MEL Garbage Collection</strong></a>, qui affiche les jours de collecte des déchets de la Métropole Européenne de Lille sous forme de calendrier et de capteurs.</li>
+</ul>
+<p>Les deux ont le même problème. Elles sont petites, changent rarement, et dépendent d&rsquo;une plateforme qui change <strong>tous les mois</strong>. Il y a un mois, j&rsquo;ai reconstruit la CI de CSNet pour que <a href="https://blog.mornati.net/fr/home-assistant-sort-chaque-mois-claude-lit-les-notes-de-version/" >Claude lise chaque version de Home Assistant</a> et ouvre une issue avec ce qui risque de casser. Ce workflow avait besoin d&rsquo;un déclencheur : <em>« une nouvelle version de Home Assistant est sortie »</em>.</p>
+<p>Le même besoin apparaît partout dès qu&rsquo;on le cherche :</p>
+<ul>
+<li>une bibliothèque épinglée dans <code>requirements.txt</code> publie une version mineure : on veut que la suite de tests tourne dessus <strong>avant</strong> que Renovate ou Dependabot n&rsquo;ouvre la PR, ou avant que les utilisateurs ne mettent à jour ;</li>
+<li>une image de base ou un outil en ligne de commande utilisé dans la CI reçoit un correctif de sécurité : on veut le savoir aujourd&rsquo;hui, pas au prochain rebuild planifié ;</li>
+<li>un agent IA qui maintient un projet devrait être prévenu qu&rsquo;une chose a changé, au lieu de tout réexaminer à chaque exécution.</li>
+</ul>
+<p>Le schéma commun : <strong>un événement se produit en amont, et la réaction appartient à l&rsquo;aval</strong>, dans un endroit que l&rsquo;amont ne connaît pas.</p>
+
+<h2 class="relative group">2. Pourquoi scruter depuis GitHub Actions n&rsquo;est pas la solution
+    <div id="2-pourquoi-scruter-depuis-github-actions-nest-pas-la-solution" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-pourquoi-scruter-depuis-github-actions-nest-pas-la-solution" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Faute d&rsquo;événement auquel s&rsquo;abonner, le contournement habituel est un workflow planifié. Mon dépôt CSNet avait exactement ça jusqu&rsquo;à la semaine dernière, dans <code>ha-release-review.yaml</code> :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># GitHub has no webhook for releases of another repository, so this polls PyPI.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">on</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">schedule</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span>- <span class="nt">cron</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;17 */6 * * *&#39;</span></span></span></code></pre></div></div>
+<p>Toutes les six heures, un runner démarre, installe Python, demande à PyPI la dernière version de Home Assistant, la compare avec ce qu&rsquo;il a déjà analysé, et dans presque toutes les exécutions ne fait rien. Ça marche, mais il y a trois problèmes.</p>
+<p><strong>Ce n&rsquo;est pas fiable, et GitHub le dit.</strong> La <a href="https://docs.github.com/fr/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule"  target="_blank" rel="noreferrer">documentation de l&rsquo;événement <code>schedule</code></a> est explicite : l&rsquo;événement peut être retardé pendant les périodes de forte charge, le début de chaque heure est une période de forte charge, et si la charge est suffisamment élevée, certains jobs en file d&rsquo;attente peuvent être abandonnés. En plus, dans un dépôt public, les workflows planifiés sont automatiquement désactivés après 60 jours sans activité. Un petit plugin stable est exactement le genre de dépôt qui reste deux mois sans activité, et la surveillance s&rsquo;arrête alors en silence.</p>
+<p><strong>C&rsquo;est lent par construction.</strong> Avec un cron toutes les six heures, une version attend en moyenne trois heures avant d&rsquo;être remarquée, plus quand l&rsquo;exécution est retardée. Scruter toutes les cinq minutes à la place consomme des minutes de runner et du quota d&rsquo;API pour rien 99 % du temps.</p>
+<p><strong>Ça ne passe pas à l&rsquo;échelle de ce dont on dépend.</strong> Chaque dépôt scrute chaque dépendance de son côté. Deux intégrations qui surveillent Home Assistant, ce sont deux crons qui posent la même question. Dix projets avec dix dépendances chacun, ce sont cent petits jobs de scrutation, chacun avec son état, son token et ses bugs (« ai-je déjà analysé cette version ? »).</p>
+<p>Scruter n&rsquo;est pas mauvais en soi : il faut bien que quelqu&rsquo;un interroge le registre. Le problème, c&rsquo;est <strong>qui</strong> scrute et <strong>à quelle fréquence</strong>. C&rsquo;est la partie qu&rsquo;Angelia prend en charge.</p>
+
+<h2 class="relative group">3. L&rsquo;idée : inverser le modèle
+    <div id="3-lidée--inverser-le-modèle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-lid%c3%a9e--inverser-le-mod%c3%a8le" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Angelia scrute une seule fois, de façon centralisée et soigneuse, et transforme ça en <strong>push</strong> :</p>
+<ol>
+<li><strong>Vous déclarez des surveillances</strong> : « home-assistant/core sur les releases GitHub », « requests sur PyPI », « serde sur crates.io ». Chaque surveillance a un intervalle, un schéma de version (SemVer, PEP 440, CalVer…) et une politique (inclure les pré-versions ou non, ignorer les patchs, attendre un délai de refroidissement).</li>
+<li><strong>Angelia détecte</strong> une nouvelle version, la compare avec la précédente et calcule le type de changement : majeur, mineur, patch, pré-version, retrait.</li>
+<li><strong>Il écrit un événement de version immuable</strong> au format <a href="https://cloudevents.io/"  target="_blank" rel="noreferrer">CloudEvents</a>, avec le paquet, la version, la version précédente, le type de saut, les URL et les labels de la surveillance.</li>
+<li><strong>Il livre cet événement</strong> à chaque abonnement qui correspond : un <code>repository_dispatch</code> sur un dépôt GitHub, un webhook signé, un message de chat, ou un flux que les agents peuvent lire.</li>
+</ol>
+<pre class="not-prose mermaid">flowchart TD
+  UP[Registres amont<br/>GitHub · PyPI · npm · crates.io] -->|vérifiés une fois, au centre| A[Angelia<br/>détecter, normaliser, appliquer la politique]
+  A --> E[(Un événement de version<br/>par nouvelle version)]
+  E -->|push| CI[GitHub Actions<br/>repository_dispatch]
+  E -->|push| WH[Webhooks signés]
+  E -->|push| CH[Chat]
+  E -->|lecture| AG[Agents<br/>API · SSE · MCP]</pre><p>Le dépôt ne demande plus « y a-t-il du nouveau ? » toutes les six heures. Il a simplement un workflow qui dit <em>« quand Angelia me dit que Home Assistant a publié une version, teste-la »</em>. Pas de cron, pas d&rsquo;état, pas de logique « déjà vu » dans le dépôt.</p>
+
+<h2 class="relative group">4. Un vrai exemple : Home Assistant 2026.11.2 et mon intégration CSNet
+    <div id="4-un-vrai-exemple--home-assistant-2026112-et-mon-intégration-csnet" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-un-vrai-exemple--home-assistant-2026112-et-mon-int%c3%a9gration-csnet" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>C&rsquo;est la <a href="https://angelia-dev.github.io/docs/recipes/home-assistant-agentic/"  target="_blank" rel="noreferrer">recette de la documentation</a>, qui tourne pour de vrai sur mon instance. Toute la chaîne est aussi dans cette vidéo narrée de 90 secondes (comme <a href="https://blog.mornati.net/fr/videos-narrees-sans-fichier-video-canvas-javascript/" >mes autres vidéos</a>, elle est dessinée en JavaScript sur un canvas, ce n&rsquo;est pas un fichier vidéo ; la narration est en anglais, les sous-titres aussi) :</p>
+<div style="container-type:inline-size;margin:1.5rem 0">
+<iframe src="https://blog.mornati.net/videos/angelia-home-assistant/?embed=1&lang=en" title="Home Assistant to an agentic PR" loading="lazy" allow="fullscreen; autoplay" allowfullscreen style="display:block;width:100%;height:calc(56.25cqw + 40px);border:0;border-radius:8px;background:#0d0b2a"></iframe>
+</div>
+<p><em>Appuyez sur Play (avec le son). <a href="https://blog.mornati.net/videos/angelia-home-assistant/?lang=en" >Ouvrez-la en pleine page</a> pour avoir la liste des chapitres.</em></p>
+
+<h3 class="relative group">Côté Angelia
+    <div id="côté-angelia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#c%c3%b4t%c3%a9-angelia" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Une destination (<em>sink</em>, où envoyer), une surveillance (quoi vérifier), un abonnement (quels événements vont vers quelle destination) :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="c"># watches.yaml</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">sinks</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">csnet-home-ci</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l">github-dispatch</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">config</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">repo</span><span class="p">:</span><span class="w"> </span><span class="l">mmornati/home-assistant-csnet-home</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">token_ref</span><span class="p">:</span><span class="w"> </span><span class="l">gh-dispatch-csnet     </span><span class="w"> </span><span class="c"># PAT fin : Contents en lecture/écriture sur ce dépôt uniquement</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">event_type</span><span class="p">:</span><span class="w"> </span><span class="l">ha-release</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">watches</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">home-assistant</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="l">github-release</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">coordinates</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">repo</span><span class="p">:</span><span class="w"> </span><span class="l">home-assistant/core }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">scheme</span><span class="p">:</span><span class="w"> </span><span class="l">calver                     </span><span class="w"> </span><span class="c"># 2026.11.2, 2026.12.0b0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">interval</span><span class="p">:</span><span class="w"> </span><span class="l">30m</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">labels</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">consumer</span><span class="p">:</span><span class="w"> </span><span class="l">csnet-home }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">policy</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">prerelease</span><span class="p">:</span><span class="w"> </span><span class="l">include              </span><span class="w"> </span><span class="c"># les bêtas aussi : trouver la casse avant les utilisateurs</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">subscriptions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">ha-to-csnet-home</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">sink</span><span class="p">:</span><span class="w"> </span><span class="l">csnet-home-ci</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">filter</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">labels</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">consumer</span><span class="p">:</span><span class="w"> </span><span class="l">csnet-home }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">release.published, release.prerelease]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">policy</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">cooldown</span><span class="p">:</span><span class="w"> </span><span class="l">1h                     </span><span class="w"> </span><span class="c"># laisser le wheel arriver sur PyPI ; l&#39;ignorer s&#39;il est retiré</span></span></span></code></pre></div></div>
+<p>Quelques lignes méritent une explication :</p>
+<ul>
+<li><strong><code>scheme: calver</code></strong> : les versions de Home Assistant sont des dates. Angelia sait que <code>2026.12.0b0</code> est une pré-version de <code>2026.12.0</code>, et que <code>2026.11.1 → 2026.11.2</code> est un patch.</li>
+<li><strong><code>prerelease: include</code></strong> : les bêtas sont le moment où la casse coûte le moins cher à corriger, une semaine avant que les utilisateurs ne reçoivent la version.</li>
+<li><strong><code>cooldown: 1h</code></strong> : Home Assistant publie la release GitHub un peu avant que le wheel n&rsquo;arrive sur PyPI. Attendre une heure garantit que la CI peut vraiment faire <code>pip install</code> de la version, et une version retirée dans l&rsquo;heure n&rsquo;atteint jamais la CI.</li>
+</ul>
+<p>Le token est stocké comme secret Angelia (<code>angelia secret set gh-dispatch-csnet --from-file pat.txt --host api.github.com</code>), lié à l&rsquo;hôte de l&rsquo;API GitHub, et jamais écrit dans le fichier. Ma deuxième intégration, MEL Garbage Collection, a les trois mêmes blocs avec sa propre destination : <strong>la même surveillance sert les deux</strong>, et Home Assistant n&rsquo;est vérifié qu&rsquo;une fois.</p>
+
+<h3 class="relative group">Côté dépôt
+    <div id="côté-dépôt" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#c%c3%b4t%c3%a9-d%c3%a9p%c3%b4t" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le dépôt reçoit un workflow qui écoute ce seul type d&rsquo;événement, <a href="https://github.com/mmornati/home-assistant-csnet-home/blob/main/.github/workflows/angelia-ha-release.yaml"  target="_blank" rel="noreferrer"><code>angelia-ha-release.yaml</code></a>. En simplifié :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">HA Release from Angelia</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">on</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">repository_dispatch</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">types</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">ha-release]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">permissions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">contents</span><span class="p">:</span><span class="w"> </span><span class="l">read</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">concurrency</span><span class="p">:</span><span class="w">                          </span><span class="c"># une livraison renvoyée porte le même identifiant d&#39;événement</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">group</span><span class="p">:</span><span class="w"> </span><span class="l">angelia-${{ github.event.client_payload.event_id }}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">jobs</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">validate</span><span class="p">:</span><span class="w">                           </span><span class="c"># la charge utile est une entrée non fiable : la vérifier d&#39;abord</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">runs-on</span><span class="p">:</span><span class="w"> </span><span class="l">ubuntu-latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">steps</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">env</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">PACKAGE</span><span class="p">:</span><span class="w"> </span><span class="l">${{ github.event.client_payload.package }}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">VERSION</span><span class="p">:</span><span class="w"> </span><span class="l">${{ github.event.client_payload.version }}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">run</span><span class="p">:</span><span class="w"> </span><span class="p">|</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">          [ &#34;$PACKAGE&#34; = &#34;home-assistant/core&#34; ] || exit 1
+</span></span></span><span class="line"><span class="cl"><span class="sd">          [[ &#34;$VERSION&#34; =~ ^20[0-9]{2}\.[0-9]+\.[0-9]+(b[0-9]+)?$ ]] || exit 1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">test</span><span class="p">:</span><span class="w">                               </span><span class="c"># installer cette version exacte de HA et lancer les tests</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">needs</span><span class="p">:</span><span class="w"> </span><span class="l">validate</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="c"># … installer HA $VERSION, test d&#39;import, pytest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">review</span><span class="p">:</span><span class="w">                             </span><span class="c"># lancer la revue Claude une fois par version mensuelle</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">needs</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">validate, test]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="c"># … gh workflow run ha-release-review.yaml -f version=&#34;$VERSION&#34;</span></span></span></code></pre></div></div>
+<p>L&rsquo;ancien cron de six heures a été supprimé dans le même commit : <a href="https://github.com/mmornati/home-assistant-csnet-home/commit/dc19cf96ecf4116a51db6b6bbc82fcf6cd448866"  target="_blank" rel="noreferrer"><em>« start HA release checks from Angelia instead of polling PyPI »</em></a>.</p>
+
+<h3 class="relative group">Ce qui s&rsquo;est passé le 16 novembre
+    <div id="ce-qui-sest-passé-le-16-novembre" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-qui-sest-pass%c3%a9-le-16-novembre" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Home Assistant a publié <strong>2026.11.2</strong> le lundi soir. Voici la vraie chronologie, d&rsquo;après l&rsquo;API de GitHub, l&rsquo;événement d&rsquo;Angelia et l&rsquo;exécution Actions :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Heure (UTC)</th>
+					<th>Quoi</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>20:03:59</td>
+					<td>GitHub publie la <a href="https://github.com/home-assistant/core/releases/tag/2026.11.2"  target="_blank" rel="noreferrer">release 2026.11.2</a> de <code>home-assistant/core</code></td>
+			</tr>
+			<tr>
+					<td>20:04:02</td>
+					<td>Angelia la détecte : <code>patch</code> depuis <code>2026.11.1</code>, schéma <code>calver</code> (<strong>3 secondes plus tard</strong>, une vérification chanceuse ; le pire cas est l&rsquo;intervalle de 30 minutes)</td>
+			</tr>
+			<tr>
+					<td>20:04 → 21:04</td>
+					<td>le délai de refroidissement d&rsquo;une heure de l&rsquo;abonnement s&rsquo;écoule</td>
+			</tr>
+			<tr>
+					<td>21:04:05</td>
+					<td>Angelia envoie le <code>repository_dispatch</code> ; GitHub démarre l&rsquo;<a href="https://github.com/mmornati/home-assistant-csnet-home/actions/runs/43956230731"  target="_blank" rel="noreferrer">exécution du workflow</a></td>
+			</tr>
+			<tr>
+					<td>21:04:15</td>
+					<td>charge utile validée</td>
+			</tr>
+			<tr>
+					<td>21:05:14</td>
+					<td>Home Assistant 2026.11.2 installé, test d&rsquo;import et tests unitaires passés</td>
+			</tr>
+			<tr>
+					<td>21:05:23</td>
+					<td>étape de revue : 2026.11 a déjà son issue de revue Claude, donc rien de nouveau à ouvrir</td>
+			</tr>
+	</tbody>
+</table>
+<p>De la publication aux tests : <strong>une heure et 84 secondes</strong>, et l&rsquo;heure est un choix de ma part. Avec l&rsquo;ancien cron, la même version aurait été remarquée entre 17 minutes et six heures plus tard, si l&rsquo;exécution planifiée n&rsquo;avait pas été retardée ou abandonnée.</p>
+<p>Voici l&rsquo;événement tel qu&rsquo;Angelia l&rsquo;a enregistré et livré, dans l&rsquo;interface d&rsquo;administration :</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La page Events de mon instance Angelia : le ruban perforé des 7 derniers jours avec un trou par version, la fiche de home-assistant/core 2026.11.2 (patch depuis 2026.11.1, label consumer=csnet-home) et, à côté, le JSON du CloudEvent avec published_at 20:03:59Z et detected_at 20:04:02Z"
+    src="https://blog.mornati.net/images/angelia-release-events-push-not-poll/admin-events.webp"
+    ></figure>
+<p>La charge utile que reçoit le workflow contient les mêmes informations : <code>package</code>, <code>version</code>, <code>previous_version</code>, <code>bump</code>, <code>event_id</code>. L&rsquo;<code>event_id</code> compte : la livraison est <em>au moins une fois</em>, donc une livraison renvoyée porte le même identifiant et le groupe <code>concurrency</code> du workflow transforme un doublon en non-événement.</p>
+
+<h2 class="relative group">5. L&rsquo;interface d&rsquo;administration
+    <div id="5-linterface-dadministration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-linterface-dadministration" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Angelia a commencé en « fichier YAML et ligne de commande uniquement », et c&rsquo;est toujours la façon GitOps de le configurer. Depuis cette semaine, il a aussi une <strong>interface web d&rsquo;administration</strong>, intégrée au binaire et servie sous <code>/ui/</code>, avec connexion GitHub (ou n&rsquo;importe quel fournisseur OpenID Connect) et trois rôles : lecteur, éditeur, administrateur.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La page Overview de mon instance : 3 surveillances, 0 en échec, 1 événement sur les dernières 24 heures, aucune livraison en attente et aucune lettre morte. Le casier de tri montre un compartiment par surveillance : gh-cli en v2.105.0 (mineure depuis v2.104.0), home-assistant en 2026.11.2 (patch depuis 2026.11.1, vérifié toutes les 30 minutes) et pypi-requests sans nouvelle version depuis la référence, chacun avec une jauge jusqu&rsquo;à sa prochaine vérification"
+    src="https://blog.mornati.net/images/angelia-release-events-push-not-poll/admin-overview.webp"
+    ></figure>
+<p>Le design suit la métaphore d&rsquo;un « fil d&rsquo;agence de presse » : chaque surveillance est un compartiment d&rsquo;un casier de tri avec sa dernière version, le type de saut et une jauge jusqu&rsquo;à la prochaine vérification, et chaque version est une fiche tamponnée ROUTINE (patch), BULLETIN (mineure) ou FLASH (majeure, ou un échec qui demande de l&rsquo;attention). La page Events montre les derniers jours sous forme de ruban perforé, un trou par version, avec le CloudEvent à côté. La page Deliveries montre ce qui a été envoyé où, avec les nouvelles tentatives, les lettres mortes et un bouton pour rejouer.</p>
+<p>L&rsquo;interface appelle la même API REST que la ligne de commande, avec les mêmes contrôles de permissions et les mêmes traces d&rsquo;audit. Les surveillances qui viennent du fichier sont marquées d&rsquo;un badge et ne se modifient pas dans le navigateur : le fichier reste la source de vérité.</p>
+
+<h2 class="relative group">6. Comment ça marche à l&rsquo;intérieur
+    <div id="6-comment-ça-marche-à-lintérieur" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-comment-%c3%a7a-marche-%c3%a0-lint%c3%a9rieur" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Angelia est un seul binaire Go avec quatre rôles qui peuvent tourner ensemble (par défaut) ou séparément pour monter en charge : <strong>API</strong>, <strong>ordonnanceur</strong>, <strong>worker</strong> et <strong>dispatcher</strong>. Le plus intéressant n&rsquo;est pas la liste des fonctionnalités, c&rsquo;est la façon d&rsquo;éviter le travail inutile. Un bus de versions passe presque toute sa vie à demander « du nouveau ? » et à recevoir « non », donc tout le design vise à rendre ce « non » aussi bon marché que possible.</p>
+<pre class="not-prose mermaid">flowchart TD
+  SCH[Ordonnanceur] -->|bail sur les cibles dues| WRK[Workers]
+  WRK -->|ETag, limite par hôte| SRC[Sources<br/>PyPI · npm · crates · GitHub · GitLab]
+  SRC -->|versions| POL[Cœur : schéma de version, saut,<br/>filtres, refroidissement, dédoublonnage]
+  POL -->|une transaction| DB[(SQLite ou Postgres<br/>événement + livraisons)]
+  DB -->|bail sur les livraisons dues| DISP[Dispatcher]
+  DISP --> SINK[Destinations<br/>GitHub dispatch · webhook · chat]
+  DB --> API[API · SSE · MCP · interface admin]</pre><p><strong>Un ordonnanceur continu, pas un traitement par lots.</strong> Un cron qui boucle sur toutes les surveillances crée des pics, atteint les limites de débit, et laisse un registre lent retarder tous les autres. Dans Angelia, chaque cible a son propre <code>next_check_at</code>, avec une part d&rsquo;aléatoire, et les workers prennent un <em>bail</em> sur celles qui sont dues, directement dans la base. Sur Postgres, le bail utilise <code>FOR UPDATE SKIP LOCKED</code>, donc plusieurs processus peuvent se partager le travail sans courtier de messages. Sur SQLite, un seul processus s&rsquo;en charge.</p>
+<p><strong>La mutualisation.</strong> Les surveillances pointent vers une <em>cible</em> partagée. Si cinquante surveillances suivent <code>pypi:requests</code> (cinquante équipes, cinquante labels, cinquante destinations), Angelia fait <strong>une</strong> requête, pas cinquante. Mes deux intégrations Home Assistant partagent une seule vérification.</p>
+<p><strong>Des requêtes conditionnelles partout.</strong> Chaque cible garde son ETag et son Last-Modified. La vérification suivante envoie <code>If-None-Match</code>, et un registre inchangé répond <code>304 Not Modified</code> avec un corps vide. Sur GitHub, une requête authentifiée qui reçoit un 304 <a href="https://docs.github.com/fr/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests-if-appropriate"  target="_blank" rel="noreferrer">ne compte même pas dans la limite de débit</a>. Dans le benchmark ci-dessous, <strong>83 % des vérifications</strong> ont reçu un 304.</p>
+<p><strong>Un limiteur de débit par hôte amont.</strong> <code>api.github.com</code> a un seau à jetons dimensionné sur sa vraie limite (4 990 requêtes par heure plus une rafale de 10 pour un token), PyPI et npm ont le leur. Angelia ralentit avant que le registre n&rsquo;ait à dire non, donc les benchmarks ne voient aucune réponse 429 ni 403.</p>
+<p><strong>Des sources simples, un cœur intelligent.</strong> Un plugin de source ne fait que lister des versions : <code>List(cible, état) → versions + nouvel ETag</code>. L&rsquo;analyse des versions, le calcul du saut, le filtrage des pré-versions, le refroidissement et le dédoublonnage se font une seule fois, dans le cœur, de la même façon pour tous les écosystèmes. L&rsquo;ordre des versions a son propre benchmark, comparé à l&rsquo;ordre de chaque registre, parce que « 2.0.0rc1 est-elle plus récente que 2.0.0b3 ? » est exactement là où les bugs se cachent.</p>
+<p><strong>Événement et livraison sont séparés, et écrits ensemble.</strong> Une nouvelle version crée un événement immuable et une ligne de livraison par abonnement correspondant, <strong>dans la même transaction</strong> que le changement d&rsquo;état (un <em>outbox</em> transactionnel). Le dispatcher prend ensuite un bail sur les livraisons dues, réessaie avec un délai croissant, et déplace une livraison qui échoue toujours vers une liste de lettres mortes qu&rsquo;on peut rejouer. Un crash entre « détecté » et « envoyé » ne perd rien : le benchmark tue le processus avec <code>SIGKILL</code> 100 fois pendant les livraisons et vérifie que chaque livraison arrive quand même.</p>
+<p><strong>Push et pull.</strong> La CI veut du push (<code>repository_dispatch</code>, webhooks signés en HMAC). Les agents n&rsquo;ont souvent pas d&rsquo;URL publique, alors ils <em>lisent</em> : une API d&rsquo;événements avec curseur, un flux Server-Sent Events, et un serveur MCP avec des outils comme <code>events_since</code> et <code>latest_version</code>.</p>
+<p><strong>Peu de dépendances, une petite empreinte.</strong> Go avec <code>CGO_ENABLED=0</code>, SQLite via un pilote en Go pur, Postgres via <code>pgx</code> quand on a besoin de haute disponibilité, une image distroless, des métriques Prometheus, des traces OpenTelemetry, des logs JSON. L&rsquo;interface est en React et TypeScript, construite avec Vite et intégrée avec <code>go:embed</code>, polices comprises, donc la Content Security Policy n&rsquo;autorise que <code>'self'</code>.</p>
+
+<h2 class="relative group">7. Performances : ce que coûte la surveillance de 10 000 choses
+    <div id="7-performances--ce-que-coûte-la-surveillance-de-10-000-choses" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-performances--ce-que-co%c3%bbte-la-surveillance-de-10-000-choses" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;architecture a fixé des objectifs réussite/échec avant de choisir Go, et le dépôt contient un <a href="https://github.com/angelia-dev/angelia/tree/main/bench"  target="_blank" rel="noreferrer">outillage de benchmark</a> pour les vérifier. Les benchmarks qui mesurent le temps et la mémoire tournent sur une machine connue : mon portable (Apple M4, 16 Go, OrbStack), avec Angelia dans un conteneur Linux limité à <strong>1 vCPU et 256 Mo de mémoire, sans swap</strong>, face à un faux registre qui publie de nouvelles versions pendant l&rsquo;exécution.</p>
+<p>Pour cet article, je les ai relancés aujourd&rsquo;hui sur le <code>main</code> actuel (avec la nouvelle interface et le travail sur Postgres), à côté de la première exécution du 9 novembre :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Benchmark 1 : 10 000 surveillances, vérifiées toutes les 5 minutes</th>
+					<th>Objectif</th>
+					<th>9 nov. (<code>a7fe3ea</code>)</th>
+					<th>Aujourd&rsquo;hui (<code>5890cc2</code>)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Surveillances (PyPI, npm, crates.io, GitHub ; 2 500 chacun)</td>
+					<td></td>
+					<td>10 000</td>
+					<td>10 000</td>
+			</tr>
+			<tr>
+					<td>Retard entre échéance et vérification, P95</td>
+					<td>&lt; 2 min</td>
+					<td><strong>1,0 s</strong></td>
+					<td><strong>1,1 s</strong></td>
+			</tr>
+			<tr>
+					<td>Mémoire du conteneur, max</td>
+					<td>&lt; 100 Mo</td>
+					<td><strong>45,1 Mio</strong></td>
+					<td><strong>46,0 Mio</strong></td>
+			</tr>
+			<tr>
+					<td>CPU, moyenne (sur 1 vCPU)</td>
+					<td>&lt; 20 %</td>
+					<td><strong>8,1 %</strong></td>
+					<td><strong>13,5 %</strong></td>
+			</tr>
+			<tr>
+					<td>Vérifications en 30 minutes</td>
+					<td></td>
+					<td>60 765 requêtes</td>
+					<td>60 672 requêtes</td>
+			</tr>
+			<tr>
+					<td>Réponses <code>304 Not Modified</code></td>
+					<td></td>
+					<td>83 %</td>
+					<td>83 %</td>
+			</tr>
+			<tr>
+					<td>Erreurs de limite de débit (429 / 403)</td>
+					<td>0</td>
+					<td>0</td>
+					<td>0</td>
+			</tr>
+	</tbody>
+</table>
+<table>
+	<thead>
+			<tr>
+					<th>Benchmark 2 : empreinte au repos, 100 surveillances</th>
+					<th>Objectif</th>
+					<th>9 nov.</th>
+					<th>Aujourd&rsquo;hui</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Mémoire après la phase de chauffe, max</td>
+					<td>&lt; 40 Mo</td>
+					<td><strong>26,6 Mio</strong></td>
+					<td><strong>33,8 Mio</strong></td>
+			</tr>
+			<tr>
+					<td>Binaire (build de release)</td>
+					<td>&lt; 40 Mo</td>
+					<td><strong>23,3 Mo</strong></td>
+					<td><strong>30,7 Mo</strong></td>
+			</tr>
+			<tr>
+					<td>Image du conteneur, non compressée</td>
+					<td>&lt; 50 Mo</td>
+					<td><strong>39,4 Mo</strong> (9,8 Mo compressée)</td>
+					<td><strong>49,1 Mo</strong> (12,0 Mo compressée)</td>
+			</tr>
+	</tbody>
+</table>
+<p>Ce que ces chiffres veulent dire en pratique : <strong>10 000 surveillances vérifiées toutes les cinq minutes</strong>, environ 33 vérifications par seconde, utilisent <strong>moins de mémoire qu&rsquo;un seul onglet de navigateur</strong> et, en moyenne, entre 8 % et 14 % d&rsquo;un cœur de processeur. Chaque vérification démarre en moyenne moins d&rsquo;une seconde après son échéance, donc rien ne s&rsquo;accumule. Un serveur domestique, un Raspberry Pi ou le plus petit VPS peut surveiller toutes les dépendances de tous vos projets.</p>
+<p>La comparaison est aussi un avertissement utile. Entre les deux exécutions, Angelia a gagné l&rsquo;interface d&rsquo;administration (React, intégrée avec ses polices), le stockage Postgres et la connexion OpenID Connect. Le retard et la mémoire sous charge n&rsquo;ont pas bougé, mais le CPU moyen est passé de 8 % à 13,5 %, le binaire de 23 à 31 Mo et l&rsquo;image de 39 à 49 Mo, <strong>juste sous son objectif de 50 Mo</strong>. Tous les objectifs passent encore, et la prochaine fonctionnalité qui ajoute du poids devra le compenser. C&rsquo;est le fait d&rsquo;avoir le benchmark dans le dépôt qui rend ça visible.</p>
+<p>Deux autres résultats de l&rsquo;outillage :</p>
+<ul>
+<li><strong>GitHub avec un seul token</strong> (2 000 vrais dépôts publics, toutes les heures, pendant 6,5 heures) : <strong>aucune</strong> réponse 403 ni 429 de <code>api.github.com</code>, au plus 3 779 requêtes décomptées du token pendant l&rsquo;heure la plus chargée pour une limite de 5 000, avec un conteneur à 0,8 % d&rsquo;un CPU en moyenne. Le taux de réponses ETag y était de 60 %, moins que les 90 % attendus, parce que la liste des releases de GitHub change quand les compteurs de téléchargement changent. C&rsquo;est une story de suivi.</li>
+<li><strong>Résistance aux crashs</strong> (<code>kill -9</code> 100 fois pendant les livraisons) : aucune livraison perdue, sur SQLite comme sur Postgres.</li>
+</ul>
+<p>Le dispatcher n&rsquo;est pas non plus le goulot d&rsquo;étranglement : avec 8 workers et un faux destinataire lent (125 ms par appel), un dispatcher livre environ <strong>60 événements par seconde</strong>, deux sur le même Postgres environ 120, soit 94 % du plafond théorique.</p>
+
+<h2 class="relative group">8. Construit avec des agents, aussi
+    <div id="8-construit-avec-des-agents-aussi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-construit-avec-des-agents-aussi" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Comme <a href="https://blog.mornati.net/fr/un-humain-un-tableau-et-une-equipe-dagents/" >Horae</a>, Angelia a été construit surtout par des agents IA qui suivent un tableau GitHub Project partagé, avec moi comme mainteneur qui valide les tickets, répond aux questions et approuve les versions. Le tableau a été créé le 30 octobre et la v0.1.0 a été taguée le 10 novembre. L&rsquo;article précédent raconte ce côté de l&rsquo;histoire ; celui-ci parle de ce que fait le produit.</p>
+
+<h2 class="relative group">9. L&rsquo;essayer
+    <div id="9-lessayer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-lessayer" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong><a href="https://angelia-dev.github.io/docs/"  target="_blank" rel="noreferrer">Documentation</a></strong> : installation, premier événement en quelques minutes, sources, destinations, recettes.</li>
+<li><strong><a href="https://github.com/angelia-dev/angelia"  target="_blank" rel="noreferrer">angelia-dev/angelia</a></strong> : le code, les <a href="https://github.com/angelia-dev/angelia/releases"  target="_blank" rel="noreferrer">releases</a> (binaires signés et image de conteneur), l&rsquo;architecture et les ADR.</li>
+<li><strong><a href="https://angelia-dev.github.io/docs/recipes/home-assistant-agentic/"  target="_blank" rel="noreferrer">La recette Home Assistant</a></strong> : tout ce qui est montré ci-dessus, prêt à adapter à votre propre intégration.</li>
+<li><strong><a href="https://github.com/angelia-dev/actions"  target="_blank" rel="noreferrer">angelia-dev/actions</a></strong> et <strong><a href="https://github.com/angelia-dev/helm-charts"  target="_blank" rel="noreferrer">helm-charts</a></strong> : consommer les événements dans les workflows, déployer sur Kubernetes.</li>
+</ul>
+<p>L&rsquo;état du projet, honnêtement : c&rsquo;est une jeune pré-version (v0.2.0, avec la v0.3.0 en release candidates). Le mode push avec les fichiers de surveillance est le chemin le plus testé ; l&rsquo;API de lecture, MCP et Postgres sont sur <code>main</code>. Si vous maintenez un plugin, une intégration ou une bibliothèque qui dépend des versions de quelqu&rsquo;un d&rsquo;autre, j&rsquo;aimerais savoir de quelles sources et destinations vous auriez besoin ensuite.</p>
+<p>Le schéma est ce que je garderais même sans jamais utiliser Angelia : <strong>détecter de façon centralisée, livrer un événement, laisser chaque dépôt réagir</strong>. Votre CI ne devrait pas avoir à demander toutes les six heures si le monde a changé. On devrait le lui dire.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/angelia-arreter-de-scruter-les-releases-et-les-recevoir-dans-la-ci/cover.jpg"/></item></channel></rss>

@@ -1,0 +1,65 @@
+dav 1
+title "Water: from a pulse on the pipe to an alert, or to silence"
+
+node hall "Hall sensor" [icon: device, sub: "~490 pulses per litre"]
+node c6 "ESP32-C6" [icon: device, sub: "counts, keeps the total"]
+node z2m "Zigbee2MQTT" [icon: hub, sub: "converter included"]
+
+group ha "Home Assistant" [color: blue] {
+  node rules "Leak rules" [icon: logic, sub: "night, flow, day, holidays"]
+  node jev "Jev" [icon: ai, sub: "is this normal?"]
+}
+
+node phone "Phone" [icon: mobile, sub: "only when it matters"]
+
+hall --> c6 : "pulses"
+c6 --> z2m : "flow, total"
+z2m --> rules : "L/min, L"
+rules --> jev : "question"
+jev --> rules : "verdict"
+rules --> phone : "alert"
+
+step "Water flows: counted in hardware" {
+  desc "The turbine turns, the Hall sensor pulses, the ESP32-C6 pulse counter counts every edge on its own. The flow goes out every few seconds while water flows."
+  state c6 [badge: "9 L/min", color: blue]
+  animate hall --> c6 : "pulses" [color: blue, desc: "No interrupt per pulse: nothing lost while the radio talks"]
+  animate c6 --> z2m : "flow 9 L/min" [color: blue, desc: "Over the Zigbee mesh, no WiFi"]
+  animate z2m --> rules : "9 L/min" [color: blue, desc: "A shower, most likely"]
+}
+
+step "A shower: the model says normal, nobody is disturbed" {
+  desc "The flow is high, but the bathroom humidity rises at the same time. Asked whether this is normal, Jev answers yes with confidence: no alert is sent."
+  state jev [badge: "normal", color: green]
+  animate rules --> jev : "is this normal?" [color: green, desc: "Flow, last 3 hours, humidity, appliances, presence"]
+  animate jev --> rules : "normal (shower)" [color: green, desc: "Silence is allowed only for a confident normal"]
+}
+
+step "Two hours of steady flow: the alert goes out" {
+  desc "0.8 L/min for two hours, no humidity change, everybody asleep. Jev says suspicious, and the alert leaves with the likely cause."
+  state jev [badge: "suspicious", color: red]
+  state phone [badge: "1 alert", color: red]
+  animate rules --> jev : "2 h at 0.8 L/min" [color: red, desc: "A leak is a low steady flow with nothing else moving"]
+  animate jev --> rules : "suspicious" [color: red, desc: "Likely a running toilet, act today"]
+  animate rules --> phone : "possible leak" [icon: mail, color: red, desc: "With the flow, the litres today and what to check"] {
+    code text "An example alert" ```
+      Possible leak: water has been flowing for 2 hours
+      (0.8 L/min now, 96 L so far).
+      Likely: a toilet cistern that keeps running.
+      Needs attention today.
+    ```
+  }
+}
+
+step "06:00: the night check needs no model" {
+  desc "At 01:00 the total was written down, at 06:00 it is compared. Ten nights in a row: 0.0 L. More than 2 L would alert directly, with no question asked."
+  state rules [badge: "0.0 L tonight", color: green]
+  animate c6 --> z2m : "total" [desc: "The same total as at 01:00"]
+  animate z2m --> rules : "0.0 L since 01:00" [color: green, desc: "A sleeping house uses no water"]
+}
+
+step "Power cut: the meter keeps counting" {
+  desc "USB power is gone: the 18650 takes over, the counter keeps counting and the total is saved in flash. When the network is back, Home Assistant catches up on its own."
+  state c6 [badge: "on battery", color: orange]
+  animate c6 --> z2m : "total, when back" [color: orange, desc: "No litre lost while Home Assistant was down"]
+  animate rules --> phone : "meter on battery" [icon: mail, color: orange, desc: "A technical alert, not a leak"]
+}

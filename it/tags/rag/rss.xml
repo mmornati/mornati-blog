@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Rag on Mornati Blog</title><link>https://blog.mornati.net/it/tags/rag/</link><description>Recent content in Rag on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>it-IT</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Tue, 15 Dec 2026 18:00:00 +0100</lastBuildDate><atom:link href="https://blog.mornati.net/it/tags/rag/rss.xml" rel="self" type="application/rss+xml"/><item><title>Cercare in casa (1/4): perché un LLM non trova la luce del soggiorno</title><link>https://blog.mornati.net/it/perche-un-llm-non-trova-la-luce-del-soggiorno/</link><pubDate>Tue, 15 Dec 2026 18:00:00 +0100</pubDate><guid>https://blog.mornati.net/it/perche-un-llm-non-trova-la-luce-del-soggiorno/</guid><description>Un LLM non conosce casa mia: legge quello che gli si dà, in una finestra limitata, e legge peggio quello che sta nel mezzo. In Home Assistant i nomi li scrivono le integrazioni, metà in inglese, e la stanza è quasi sempre registrata sul dispositivo, non sull&amp;rsquo;entità. Quanto costa dargli tutto, perché la ricerca per sottostringa sbaglia cinque volte su sei, e il banco di prova di 60 domande che farà da filo conduttore alla serie.</description><content:encoded><![CDATA[<p>Dici al tuo assistente: <strong>«Spegni la luce del soggiorno.»</strong> Lui chiama uno strumento di Home Assistant, la luce si spegne, tutti contenti. Nel mezzo, però, ha dovuto rispondere a una domanda tutt&rsquo;altro che ovvia: <strong>quale, tra le 4.782 cose che casa mia conosce, è «la luce del soggiorno»?</strong></p>
+<p>A casa mia la risposta si chiama <code>light.light_salon</code> (<em>salon</em> è il soggiorno in francese: vivo in Francia). Avrebbe potuto chiamarsi <code>light.hue_color_lamp_3</code>, oppure <code>switch.cave_02</code> (è il caso di una luce della mia cantina, collegata a un interruttore). Il modello non lo sa. Non conosce casa mia: conosce solo quello che gli si dà da leggere.</p>
+<p>Questa serie parte da questo problema molto concreto per spiegare tre idee che si incontrano ovunque appena si collega un LLM a dei dati: <strong>l&rsquo;ontologia</strong>, <strong>la ricerca vettoriale</strong> e <strong>la ricerca ibrida</strong>. Il terreno è casa mia e <a href="https://github.com/mmornati/hass-mcp"  target="_blank" rel="noreferrer">hass-mcp</a>, il server MCP per Home Assistant che mantengo, la cui versione 1.1 fa esattamente questo lavoro (<a href="https://blog.mornati.net/it/un-agente-che-legge-il-mio-home-assistant-mcp-in-locale/" >l&rsquo;ho presentata ieri</a>). Ogni articolo parte dalle basi e finisce con i numeri. Puoi fermarti alla fine di «In parole semplici»: avrai l&rsquo;essenziale.</p>
+<ol>
+<li><strong>Perché un LLM non trova la luce del soggiorno</strong> (questo articolo): il problema, e come si misura.</li>
+<li><strong>Una casa è un grafo</strong>: cos&rsquo;è un&rsquo;ontologia, e cosa cambia per la ricerca.</li>
+<li><strong>Cercare per significato</strong>: gli embedding, cosa trovano e cosa mancano.</li>
+<li><strong>Parole e significato</strong>: la ricerca ibrida, e il banco di prova completo.</li>
+</ol>
+
+<h2 class="relative group">In parole semplici
+    <div id="in-parole-semplici" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#in-parole-semplici" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Un LLM legge, non fruga
+    <div id="un-llm-legge-non-fruga" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#un-llm-legge-non-fruga" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Un modello di linguaggio non va a guardare dentro il tuo Home Assistant. Riceve testo, produce testo. Tutto quello che sa di casa tua in un dato momento è quello che si trova nella sua <strong>finestra di contesto</strong>: la conversazione, la descrizione degli strumenti che ha a disposizione, e quello che questi strumenti gli hanno restituito.</p>
+<p>Per questo esistono gli strumenti, e il protocollo che li trasporta, <strong>MCP</strong> (il Model Context Protocol, pubblicato da Anthropic a fine 2024). Il modello non fruga: chiede. «Cerca le entità che corrispondono a <em>luce del soggiorno</em>.» Un programma fa la ricerca e gli restituisce qualche riga. Il modello legge quelle righe, sceglie, e chiama lo strumento successivo («spegni <code>light.light_salon</code>»).</p>
+<pre class="not-prose mermaid">sequenceDiagram
+  participant T as Tu
+  participant L as LLM
+  participant S as Server MCP (hass-mcp)
+  participant H as Home Assistant
+  T->>L: «Spegni la luce del soggiorno»
+  L->>S: search_entities("luce del soggiorno")
+  S->>H: registri e stati
+  S-->>L: 10 risultati, ~1.000 token
+  L->>S: call_service(light.turn_off, light.light_salon)
+  S->>H: light.turn_off
+  L-->>T: «Fatto.»</pre><p>Tutto il problema sta nella freccia di mezzo: <strong>quelle dieci righe devono contenere quella giusta</strong>. Se l&rsquo;entità giusta non c&rsquo;è, il modello non può inventarla. Prenderà la meno peggio, o ti farà una domanda, o si scuserà. Il lavoro dello strumento di ricerca è trovare 10 righe giuste tra 4.782.</p>
+<p>In gergo si chiama <strong>recupero dell&rsquo;informazione</strong> (<em>retrieval</em>), ed è la «R» di <strong>RAG</strong> (<em>Retrieval-Augmented Generation</em>): prima di generare una risposta si vanno a cercare i pezzi di informazione giusti e li si mette sotto gli occhi del modello. Una casa connessa è un caso di scuola: tanti oggetti, nomi poco parlanti, e domande fatte nella lingua di tutti i giorni.</p>
+
+<h3 class="relative group">Perché non dargli tutto?
+    <div id="perché-non-dargli-tutto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#perch%c3%a9-non-dargli-tutto" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La tentazione è ovvia: se il modello vede solo quello che gli si dà, diamogli tutta la casa. Ho misurato cosa vuol dire a casa mia.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Cosa si dà al modello</th>
+					<th>Dimensione</th>
+					<th>Token (circa)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Tutti gli stati, con i loro attributi (<code>/api/states</code>)</td>
+					<td>2,37 MB</td>
+					<td><strong>922.000</strong></td>
+			</tr>
+			<tr>
+					<td>Solo l&rsquo;identificativo, il nome e lo stato di ogni entità</td>
+					<td>574 KB</td>
+					<td>183.000</td>
+			</tr>
+			<tr>
+					<td>Una risposta di ricerca di hass-mcp (10 risultati)</td>
+					<td>da 2 a 3 KB</td>
+					<td><strong>da 700 a 1.000</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Un <strong>token</strong> è l&rsquo;unità in cui un modello legge il testo: grosso modo un pezzo di parola. Si paga a token, e la finestra di contesto ha un limite, spesso 200.000. La tabella completa quindi non ci sta. Anche la versione ridotta all&rsquo;osso, senza nessun attributo, ne occuperebbe quasi tutto lo spazio, a ogni domanda.</p>
+<p>E anche quando ci sta, non funziona bene. Nel 2023 alcuni ricercatori di Stanford hanno mostrato che un modello a cui si danno 20 documenti, di cui uno solo contiene la risposta, trova la risposta il <strong>75,8%</strong> delle volte quando quel documento è il primo, e il <strong>53,8%</strong> quando è nel mezzo. È meno del 56,1% che ottiene senza nessun documento. L&rsquo;articolo si intitola, appunto, <em>Lost in the Middle</em>. Annegare il modello di informazioni è quindi peggio che non dargli niente.</p>
+<p>Da qui il principio che guida tutta la serie: <strong>dare poco, ma giusto.</strong> Circa 1.000 token invece di 920.000, a patto che le righe giuste ci siano.</p>
+
+<h3 class="relative group">Perché è difficile in una casa
+    <div id="perché-è-difficile-in-una-casa" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#perch%c3%a9-%c3%a8-difficile-in-una-casa" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Trovare «la luce del soggiorno» sembra banale. Tre cose lo rendono difficile.</p>
+<p><strong>I nomi non sono i tuoi.</strong> Li scrivono le integrazioni, spesso in inglese, spesso a partire dal modello del dispositivo. Il mio sensore di umidità della cantina si chiama <code>sensor.temperature_sensor_cave_humidity</code>. E casa mia mescola francese e inglese: <em>cave</em> è la cantina, <em>salon</em> il soggiorno, <em>volets</em> le tapparelle.</p>
+<p><strong>Le parole della domanda non sono quelle del nome.</strong> Chiedi «la luce», il nome dice <code>light</code>. Chiedi «i faretti», il nome dice <code>salon_spot_01</code>. Chiedi «le tapparelle del soggiorno», il nome dice <code>cover.volets_salon</code>. Chiedi «dove fa freddo fuori», e la risposta giusta si chiama <code>binary_sensor.freezing_outside</code>: nessuna parola in comune.</p>
+<p><strong>La stanza non è dove la cerchi.</strong> In Home Assistant la stanza di un&rsquo;entità è quasi sempre registrata sul suo <strong>dispositivo</strong>. A casa mia 1.896 entità hanno una stanza. Per 1.880 di loro la stanza viene dal dispositivo, e solo 16 l&rsquo;hanno ricevuta direttamente. Uno strumento che guarda solo l&rsquo;entità e il suo stato non sa quasi mai dove si trova.</p>
+
+<h2 class="relative group">Sotto il cofano
+    <div id="sotto-il-cofano" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#sotto-il-cofano" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Cosa fa la ricerca più semplice
+    <div id="cosa-fa-la-ricerca-più-semplice" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-fa-la-ricerca-pi%c3%b9-semplice" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La maggior parte dei server MCP per Home Assistant offre una ricerca per <strong>sottostringa</strong>: si tengono le entità il cui identificativo o nome contiene il testo richiesto. È veloce (meno di un millisecondo) e perfettamente prevedibile. Se chiedi <code>salon</code>, avrai tutto quello che contiene <code>salon</code>.</p>
+<p>Ma un modello non chiede <code>salon</code>. Fa la domanda che gli è stata fatta, o una riformulazione: «luce del soggiorno». Nessun nome contiene questa stringa esatta, e la ricerca restituisce una lista vuota. Il modello può riprovare con altre parole, e lo fa spesso: <code>soggiorno</code>, poi <code>salon</code>, poi <code>light salon</code>. Ogni tentativo è un&rsquo;andata e ritorno, e ognuno costa tempo e token. E quando alla fine chiede <code>salon</code>, riceve 243 entità (casse, tapparelle, sensori, automazioni) senza sapere quale sia la luce.</p>
+
+<h3 class="relative group">Misurare invece di indovinare
+    <div id="misurare-invece-di-indovinare" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#misurare-invece-di-indovinare" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Per sapere se una ricerca è migliore di un&rsquo;altra servono domande e risposte giuste note in anticipo. Ho quindi costruito un <strong>banco di prova</strong> su una copia congelata di casa mia (presa il 12 dicembre 2026: 4 piani, 30 stanze, 598 dispositivi, 3.105 entità indicizzabili).</p>
+<ul>
+<li><strong>60 domande</strong>, in cinque famiglie: 10 <strong>nomi esatti</strong> («prise cave à vin», la presa della cantinetta), 14 <strong>stanza e tipo</strong> («humidité de la cave», umidità della cantina), 12 <strong>altre lingue</strong> (in inglese e in italiano, su una casa con nomi in francese e in inglese), 14 <strong>parafrasi</strong> («il bucato è asciutto?») e 10 <strong>comandi</strong> («spegni i faretti del soggiorno»). La maggior parte è in francese, la lingua in cui la mia famiglia parla alla casa.</li>
+<li><strong>Le risposte giuste</strong> sono state scelte leggendo i registri di Home Assistant, non guardando cosa trovava un motore. Poi, come nelle campagne di valutazione TREC, ho messo insieme i primi cinque risultati di ogni motore e riletto quelli che non erano nella lista. Questa rilettura ha aggiunto 36 risposte giuste che avevo dimenticato (le tre luci della cucina, per esempio), su 16 domande. Senza, un motore sarebbe stato penalizzato per aver trovato una risposta giusta che io non avevo visto.</li>
+<li><strong>Le misure</strong>: il primo risultato è giusto (<em>hit@1</em>)? C&rsquo;è una risposta giusta tra i primi cinque (<em>hit@5</em>)? E il <strong>MRR</strong> (<em>Mean Reciprocal Rank</em>): una domanda vale 1 se la prima risposta giusta è in testa, 1/2 se è seconda, 1/3 se è terza, 0 se non viene trovata, e si fa la media. Per un assistente che prende spesso il primo risultato, è la misura che conta.</li>
+<li><strong>I margini di errore</strong>: 60 domande sono poche. Ogni numero della serie ha un intervallo di confidenza al 95%, calcolato con il <em>bootstrap</em> (si estraggono a caso 60 domande tra le 60, con reinserimento, 10.000 volte, e si guarda quanto varia il risultato). Quando due motori sono a meno di 0,05 l&rsquo;uno dall&rsquo;altro, dirò che non so quale sia migliore.</li>
+</ul>
+
+<h2 class="relative group">I numeri
+    <div id="i-numeri" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#i-numeri" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il primo motore del banco è la ricerca per sottostringa.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Famiglia di domande</th>
+					<th>MRR della sottostringa</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Nomi esatti</td>
+					<td>1,00</td>
+			</tr>
+			<tr>
+					<td>Stanza e tipo</td>
+					<td>0,00</td>
+			</tr>
+			<tr>
+					<td>Altre lingue</td>
+					<td>0,00</td>
+			</tr>
+			<tr>
+					<td>Parafrasi</td>
+					<td>0,00</td>
+			</tr>
+			<tr>
+					<td>Comandi</td>
+					<td>0,00</td>
+			</tr>
+			<tr>
+					<td><strong>Le 60 domande</strong></td>
+					<td><strong>0,17</strong> (intervallo da 0,08 a 0,27)</td>
+			</tr>
+	</tbody>
+</table>
+<p>È netto: <strong>la sottostringa trova quello che nomini esattamente, e nient&rsquo;altro.</strong> Una domanda su sei. Le dieci che azzecca sono quelle in cui ho ricopiato un pezzo del nome. Appena la domanda somiglia a una vera frase, fallisce.</p>
+<p>All&rsquo;altro estremo, il motore attuale di hass-mcp (parole, un grafo della casa, un vocabolario multilingue e, come opzione, i vettori) ottiene un MRR di <strong>0,78</strong> sulle stesse domande, con la risposta giusta in testa tre volte su quattro. Per circa 1.000 token a risposta, e circa 190 millisecondi a ricerca sul mio portatile.</p>
+<p>I prossimi tre articoli smontano questo divario, pezzo per pezzo. Con una sorpresa: il pezzo che rende di più non è quello che ci si aspetta.</p>
+
+<h2 class="relative group">Da ricordare
+    <div id="da-ricordare" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#da-ricordare" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>Un LLM conosce di casa tua solo quello che uno strumento gli restituisce. <strong>La qualità della ricerca fissa il tetto della risposta.</strong></li>
+<li>Dargli tutto non funziona: 922.000 token a casa mia, e un modello che legge peggio il centro di un testo lungo.</li>
+<li>In Home Assistant i nomi li scrivono le macchine, e la stanza è quasi sempre sul dispositivo. Una ricerca che guarda solo il nome dell&rsquo;entità si perde quasi tutto.</li>
+<li>La ricerca per sottostringa risponde giusto a una domanda su sei. Si può misurare meglio di «sembra funzionare»: 60 domande, risposte verificate, e margini di errore.</li>
+</ul>
+<p><strong>Prossimo articolo, giovedì:</strong> una casa è un grafo. Cos&rsquo;è un&rsquo;ontologia, spiegata con piani, stanze e lampadine, e quanto rende in numeri.</p>
+
+<h2 class="relative group">Come è stato fatto
+    <div id="come-è-stato-fatto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#come-%c3%a8-stato-fatto" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Le dimensioni vengono da una lettura di <code>/api/states</code> su casa mia, il 12 dicembre 2026. I token sono contati con il tokenizer <code>o200k_base</code> di tiktoken. Quello di Claude è diverso, ma l&rsquo;ordine di grandezza è lo stesso. Il banco di prova è uno script Python che chiama il codice di hass-mcp 1.1.3 su una copia congelata dei registri, su un MacBook con chip M4. Le domande e le risposte giuste le ha scritte Claude a partire dai registri, e le ho rilette io. Il testo è stato scritto con Claude Code, e ogni numero viene da una misura fatta quel giorno.</p>
+
+<h2 class="relative group">Fonti
+    <div id="fonti" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#fonti" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>N. F. Liu et al., <a href="https://arxiv.org/abs/2307.03172"  target="_blank" rel="noreferrer"><em>Lost in the Middle: How Language Models Use Long Contexts</em></a>, TACL 12, 2024. Le cifre citate vengono dall&rsquo;esperimento a 20 documenti con GPT-3.5-Turbo.</li>
+<li>P. Lewis et al., <a href="https://arxiv.org/abs/2005.11401"  target="_blank" rel="noreferrer"><em>Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks</em></a>, NeurIPS 2020.</li>
+<li>Anthropic, <a href="https://www.anthropic.com/news/model-context-protocol"  target="_blank" rel="noreferrer"><em>Introducing the Model Context Protocol</em></a>, 25 novembre 2024.</li>
+<li>E. M. Voorhees, <a href="https://trec.nist.gov/pubs/trec8/papers/qa_report.pdf"  target="_blank" rel="noreferrer"><em>The TREC-8 Question Answering Track Report</em></a>, TREC-8, 1999 (definizione del MRR).</li>
+<li>B. Efron, R. J. Tibshirani, <em>An Introduction to the Bootstrap</em>, Chapman &amp; Hall, 1993.</li>
+<li>Home Assistant, <a href="https://www.home-assistant.io/blog/2024/04/03/release-20244/"  target="_blank" rel="noreferrer">i registri di entità, dispositivi, stanze e piani</a> (piani ed etichette dalla 2024.4).</li>
+<li><a href="https://github.com/mmornati/hass-mcp"  target="_blank" rel="noreferrer">hass-mcp</a> e la sua <a href="https://mmornati.github.io/hass-mcp/home-search/"  target="_blank" rel="noreferrer">documentazione sulla ricerca</a>.</li>
+</ul>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/it/perche-un-llm-non-trova-la-luce-del-soggiorno/cover.jpg"/></item></channel></rss>

@@ -1,0 +1,590 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Dhcp on Mornati Blog</title><link>https://blog.mornati.net/it/tags/dhcp/</link><description>Recent content in Dhcp on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>it-IT</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Mon, 09 Nov 2026 16:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/it/tags/dhcp/rss.xml" rel="self" type="application/rss+xml"/><item><title>Hai provato a spegnere e riaccendere? Monitorare la rete di casa per sapere cosa si è rotto</title><link>https://blog.mornati.net/it/hai-provato-a-spegnere-e-riaccendere-monitorare-la-rete-di-casa/</link><pubDate>Mon, 09 Nov 2026 16:00:00 +0000</pubDate><guid>https://blog.mornati.net/it/hai-provato-a-spegnere-e-riaccendere-monitorare-la-rete-di-casa/</guid><description>Un mini PC, Uptime Kuma, OpenObserve e Home Assistant che sorvegliano la rete di casa. Cosa intercetta ciascun livello, il reset che ha &amp;ldquo;sistemato&amp;rdquo; il Wi-Fi e nascosto 2–3 TB al giorno di traffico misterioso, il riavvio che ha buttato giù tutti i servizi pubblici, una mappa di quale dispositivo Wi-Fi sta su quale unità della mesh, e una sessione di debug dal vivo in cui Claude ha risolto un alert &amp;ldquo;client bloccato senza IP&amp;rdquo; incrociando due fonti di dati. Ogni nome, indirizzo e identificativo è pseudonimizzato.</description><content:encoded><![CDATA[<p>Ogni famiglia ha un reparto IT. Nella mia sono io, e i ticket arrivano di persona: <em>&ldquo;Il Wi-Fi non funziona.&rdquo;</em> <em>&ldquo;Plex si è di nuovo bloccato.&rdquo;</em> <em>&ldquo;La TV dice che non c&rsquo;è internet ma il mio telefono va.&rdquo;</em></p>
+<p>Per anni la mia risposta standard è stata quella di Roy in <em>The IT Crowd</em>: <strong>&ldquo;Hai provato a spegnere e riaccendere?&rdquo;</strong> Riavvia il box, riavvia la mesh, riavvia il server se non basta. Funziona sorprendentemente spesso. Ma ha un grosso problema: quando funziona, <strong>non scopri mai cosa era rotto</strong>. E a volte è proprio il riavvio a rompere le cose.</p>
+<p>Nelle ultime settimane, con Claude Code a fare la maggior parte della digitazione, ho trasformato il mio home server in qualcosa che sa rispondere a tre domande prima che io tocchi un pulsante di accensione:</p>
+<ol>
+<li><strong>È su?</strong> — Uptime Kuma, organizzato per &ldquo;cosa guardare quando questo diventa rosso&rdquo;.</li>
+<li><strong>Perché è giù?</strong> — OpenObserve, con log e metriche dal server, dai container e da Home Assistant.</li>
+<li><strong>Perché quel dispositivo non si connette?</strong> — un piccolo watcher DHCP sul cavo, e la visione della mesh Wi-Fi di Home Assistant.</li>
+</ol>
+<p>E poi una quarta cosa che non avevo previsto: una volta riuniti tutti quei dati in un unico posto, Claude poteva leggerli tramite MCP. L&rsquo;ultima sezione di questo articolo è un alert reale scattato <em>mentre lo stavo scrivendo</em>, risolto dalla chat.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Tutto in questo articolo è pseudonimizzato.</strong> Gli indirizzi di rete, gli indirizzi MAC, i nomi host, i nomi di dominio e i nomi dei dispositivi qui sotto non sono quelli reali. Li ho sostituiti in modo coerente (lo stesso dispositivo mantiene lo stesso nome finto dall&rsquo;inizio alla fine), quindi le storie e i numeri tornano comunque. Latenze, livelli di segnale, conteggi e volumi di traffico sono le misure reali. Ho anche lasciato fuori alcuni servizi che girano sulla stessa macchina ma non hanno nulla a che fare con la rete.</span>
+</div>
+
+
+<h2 class="relative group">Il setup in breve
+    <div id="il-setup-in-breve" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-setup-in-breve" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Niente di esotico, e probabilmente simile a quello che molti hanno in casa:</p>
+<ul>
+<li><strong>Il box dell&rsquo;ISP</strong> è il router, il server DHCP e il DNS forwarder di tutta la casa.</li>
+<li><strong>Una mesh Wi-Fi</strong> (un&rsquo;unità principale e due satelliti) gira in <strong>modalità access point</strong>: fa da bridge tra i client Wi-Fi e la LAN cablata e non fa né routing né DHCP per conto suo. Una rete, un server DHCP, niente doppio NAT.</li>
+<li><strong>Un mini PC con un Intel N100</strong> (16 GB di RAM) fa girare tutto il self-hosted, gestito con <a href="https://blog.mornati.net/migrating-from-hashnode-to-hugo-with-coolify/" >Coolify</a>: Plex e i suoi compagni, un container VPN, qualche app personale, il reverse proxy, Authentik per il single sign-on e un tunnel Cloudflare per le parti raggiungibili dall&rsquo;esterno.</li>
+<li><strong>Home Assistant</strong> gira su una macchina sua e sa molte cose sulla rete senza che nessuno glielo chieda (ne riparliamo più avanti).</li>
+<li><strong>Una piccola VPS</strong> ospita questo blog e alcune app pubbliche. Anche lei manda i suoi log a casa.</li>
+</ul>
+<pre class="not-prose mermaid">flowchart TD
+    NET(("Internet")) --- BOX["Box ISP<br/>router · DHCP · DNS<br/>192.168.50.1"]
+    BOX --- MESH["Unità principale mesh (modalità AP)<br/>192.168.50.2"]
+    BOX --- SRV["Mini PC N100 (Coolify)<br/>192.168.50.5"]
+    BOX --- HA["Home Assistant<br/>192.168.50.10"]
+    MESH -. "backhaul wireless" .- S1["Satellite 1<br/>192.168.50.21"]
+    MESH -. "backhaul wireless" .- S2["Satellite 2<br/>192.168.50.22"]
+    MESH --- W0["Dispositivi Wi-Fi"]
+    S1 --- W1["Dispositivi Wi-Fi"]
+    S2 --- W2["Dispositivi Wi-Fi"]
+    VPS["VPS (blog, app pubbliche)"] -. "log e metriche<br/>attraverso il tunnel" .-> SRV</pre>
+<h2 class="relative group">Livello 1: Uptime Kuma, organizzato per cosa guardare
+    <div id="livello-1-uptime-kuma-organizzato-per-cosa-guardare" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#livello-1-uptime-kuma-organizzato-per-cosa-guardare" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p><a href="https://github.com/louislam/uptime-kuma"  target="_blank" rel="noreferrer">Uptime Kuma</a> è lo strumento di monitoraggio più semplice che conosca: un container, una UI web, e un monitor sono tre campi. La trappola è che è <em>così</em> semplice che finisci con ottanta monitor in un&rsquo;unica lista piatta, e quando sei di loro diventano rossi insieme non sai comunque da dove cominciare.</p>
+<p>Così ho riorganizzato i miei attorno a una sola domanda: <strong>quando questo è rosso, cosa vado a guardare?</strong></p>
+<table>
+	<thead>
+			<tr>
+					<th>Gruppo</th>
+					<th>Cosa contiene</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>🌐 Internet e rete</td>
+					<td>Ping del box ISP, ping internet, DNS tramite il box, risoluzione dei nomi pubblici, l&rsquo;unità mesh ed entrambi i satelliti, salute del DHCP, &ldquo;i client Wi-Fi ottengono un IP&rdquo;, &ldquo;traffico internet normale&rdquo;</td>
+			</tr>
+			<tr>
+					<td>🚪 Accesso pubblico</td>
+					<td>Controlli end-to-end attraverso Cloudflare → tunnel → proxy → SSO: la pagina di login deve contenere la sua parola chiave, un&rsquo;app protetta deve rispondere con un redirect al login</td>
+			</tr>
+			<tr>
+					<td>🔐 Edge</td>
+					<td>Il reverse proxy, il container del tunnel, il server SSO, il worker e il database</td>
+			</tr>
+			<tr>
+					<td>🎬 Media</td>
+					<td>Plex (HTTP <strong>e</strong> container), Tautulli, il gestore delle richieste, i server di e-book</td>
+			</tr>
+			<tr>
+					<td>🔒 VPN</td>
+					<td>Il container VPN, e la salute di ciò che dipende da lui</td>
+			</tr>
+			<tr>
+					<td>🤖 App</td>
+					<td>Le mie app e i loro worker in background</td>
+			</tr>
+			<tr>
+					<td>🧰 Piattaforma</td>
+					<td>Coolify, il server di notifiche, il proxy del socket Docker, la condivisione file, il backup settimanale</td>
+			</tr>
+			<tr>
+					<td>💾 Salute del server</td>
+					<td>Utilizzo disco di ogni mount, memoria</td>
+			</tr>
+			<tr>
+					<td>🏡 Smart home</td>
+					<td>Home Assistant (locale e remoto), MQTT</td>
+			</tr>
+	</tbody>
+</table>
+<p>Due tag attraversano i gruppi: <code>public</code> per tutto ciò che è esposto su internet e <code>critical</code> per quelle poche cose che si portano giù tutto il resto (router, internet, proxy, tunnel, SSO, VPN, dischi, memoria, backup). Gli alert vanno a un <a href="https://ntfy.sh"  target="_blank" rel="noreferrer">ntfy</a> self-hosted, quindi arrivano come notifiche push sul mio telefono.</p>
+<p>L&rsquo;ordine dei gruppi conta più di quanto sembri. Se &ldquo;ping del box ISP&rdquo; è rosso, niente di quello che sta sotto ha significato. Se la rete è verde ma &ldquo;Accesso pubblico&rdquo; è rosso, è il tunnel o il proxy. Se è rossa una sola app, è quell&rsquo;app. <strong>La dashboard si legge dall&rsquo;alto in basso come un albero di troubleshooting.</strong></p>
+<p>Alcune cose che ho imparato strada facendo:</p>
+<ul>
+<li><strong>Controlla end-to-end, non solo &ldquo;il container sta girando&rdquo;.</strong> Un container può essere su mentre la rotta del proxy verso di lui è rotta. I miei controlli pubblici passano per il percorso reale, dall&rsquo;esterno, e si aspettano la risposta <em>giusta</em>: un&rsquo;app protetta deve fare redirect al login SSO. Un <code>200</code> lì sarebbe in realtà un problema di sicurezza.</li>
+<li><strong>Plex ha due monitor.</strong> Un controllo HTTP sull&rsquo;endpoint web <em>e</em> un controllo Docker sul container. Plex gira sulla rete dell&rsquo;host con la transcodifica hardware, e ha più di un modo di essere &ldquo;mezzo vivo&rdquo;.</li>
+<li><strong>La VPN è una dipendenza, non un servizio.</strong> I container che devono parlare solo attraverso la VPN ne condividono il network namespace: <strong>niente VPN, niente rete</strong>, per progetto. Quindi il monitor che conta non è &ldquo;il container VPN sta girando&rdquo; ma &ldquo;le cose dietro di lui riescono davvero a raggiungere l&rsquo;esterno&rdquo;. Se il tunnel cade, restano al buio invece di finire sulla mia connessione reale, e Kuma me lo dice.</li>
+<li><strong>I monitor push sono dei dead-man switch.</strong> Utilizzo disco, memoria, il backup settimanale e il job di aggiornamento non vengono interrogati: sono loro a fare <em>push</em> verso Kuma, e Kuma diventa rosso quando il push non arriva in tempo. Questo intercetta sia &ldquo;il backup è fallito&rdquo; sia &ldquo;il job di backup è morto e nessuno se n&rsquo;è accorto&rdquo;.</li>
+<li><strong>Un check verde può mentire.</strong> Il mio job di aggiornamento settimanale segnalava successo mentre due pull di immagini erano in realtà falliti (un rate limit del registry), perché leggeva lo stato del servizio 30 secondi dopo aver chiesto un riavvio, quando i vecchi container stavano ancora girando. La soluzione non è stata un nuovo monitor ma una domanda migliore: controllare l&rsquo;ora di creazione dei container, non solo &ldquo;sta girando&rdquo;.</li>
+</ul>
+
+<h2 class="relative group">Livello 2: OpenObserve, per il &ldquo;perché&rdquo;
+    <div id="livello-2-openobserve-per-il-perché" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#livello-2-openobserve-per-il-perch%c3%a9" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Uptime Kuma mi dice <em>che</em> qualcosa è rosso. Non mi dice <em>perché</em>, e non ha memoria di cosa è successo alle 3 di notte. Per questo ho installato <a href="https://openobserve.ai"  target="_blank" rel="noreferrer">OpenObserve</a>, un singolo binario che memorizza log, metriche e trace e ha sopra una UI decente e SQL.</p>
+<p>Lo alimentano tre agent, che girano tutti accanto a lui sul mini PC:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Agent</th>
+					<th>Cosa invia</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Vector</strong></td>
+					<td>I log di ogni container (etichettati con il container e la risorsa Coolify), e l&rsquo;access log del reverse proxy</td>
+			</tr>
+			<tr>
+					<td><strong>OpenTelemetry Collector</strong></td>
+					<td>Metriche dell&rsquo;host (CPU, memoria, dischi, rete), metriche per container, le metriche Prometheus del proxy e del server SSO, l&rsquo;endpoint Prometheus di Home Assistant, e un endpoint OTLP per le mie app</td>
+			</tr>
+			<tr>
+					<td><strong>Un piccolo shipper di eventi di Home Assistant</strong></td>
+					<td>Ogni cambio di stato ed evento di Home Assistant, come un record JSON ciascuno</td>
+			</tr>
+	</tbody>
+</table>
+<p>La VPS usa la stessa configurazione di Vector e del Collector e invia via HTTPS attraverso il tunnel, verso una rotta di ingest che accetta solo <code>POST</code> su pochi percorsi, con un token di sola scrittura.</p>
+<p>Alcune scelte che si sono rivelate importanti:</p>
+<ul>
+<li><strong>Oscura prima di inviare.</strong> Vector rimuove query string, token negli URL e i pattern di segreti più comuni da <em>ogni</em> campo prima che qualcosa venga scritto. I log sono il posto dove i segreti vanno a farsi dimenticare.</li>
+<li><strong>Retention per stream.</strong> I log dei container e gli access log restano 30 giorni, gli eventi di Home Assistant 30 giorni, tutto il resto 90. I dati vivono sull&rsquo;NVMe del server e sono esplicitamente <em>usa e getta</em>: le dashboard e le definizioni degli SLO sono script Python in un repository git, quindi posso ricostruirle in un minuto.</li>
+<li><strong>Misura prima il volume.</strong> Prima di installare qualsiasi cosa, ho misurato il volume grezzo dei log: circa 25 MB al giorno per tutti i container di casa, più 6 per il proxy. Un home server non è un problema di big data, ed è questo che ha reso ragionevole uno strumento a singolo binario.</li>
+<li><strong>Gli alert restano in Uptime Kuma.</strong> Anche OpenObserve ha gli alert, e li uso per qualche notifica di burn rate degli SLO, ma il percorso principale per le notifiche resta Kuma → ntfy. Un solo posto da guardare quando il telefono vibra.</li>
+</ul>
+
+<h2 class="relative group">Livello 3: &ldquo;Il telefono dice connesso, ma non funziona niente&rdquo;
+    <div id="livello-3-il-telefono-dice-connesso-ma-non-funziona-niente" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#livello-3-il-telefono-dice-connesso-ma-non-funziona-niente" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Questo è il ticket più frustrante, e quello che il riavvio &ldquo;risolve&rdquo; più spesso.</p>
+<p>Quando un dispositivo entra in una rete Wi-Fi, prima parla con l&rsquo;access point (la parte radio) e poi chiede alla rete un indirizzo con il <strong>DHCP</strong>: manda in broadcast un <code>DISCOVER</code>, un server DHCP risponde con un <code>OFFER</code>, il dispositivo invia un <code>REQUEST</code> e il server conferma con un <code>ACK</code>. Se questo secondo passaggio fallisce, il telefono mostra tutte le tacche del Wi-Fi e un avviso &ldquo;nessuna connessione a internet&rdquo;. Dal punto di vista del telefono, il Wi-Fi va bene. <strong>È la rete che non risponde.</strong></p>
+<pre class="not-prose mermaid">sequenceDiagram
+    participant P as Telefono
+    participant AP as Unità mesh (modalità AP)
+    participant D as Box ISP (DHCP)
+    P->>AP: associazione (radio OK, tutte le tacche)
+    P->>D: DISCOVER (broadcast, in bridge sul cavo)
+    D-->>P: OFFER 192.168.50.67
+    P->>D: REQUEST 192.168.50.67
+    D-->>P: ACK
+    Note over P,D: Se l'OFFER non torna mai:<br/>"connesso, niente internet"</pre><p>Le cose che vanno storte lì sono classiche, e invisibili dal dispositivo:</p>
+<ul>
+<li>il server DHCP è lento, sovraccarico o bloccato (ne parlo più sotto);</li>
+<li>compare <strong>un secondo server DHCP</strong> — per esempio un&rsquo;unità mesh tornata in modalità router dopo un aggiornamento firmware o un reset di fabbrica — e distribuisce indirizzi su una subnet diversa;</li>
+<li>il pool di indirizzi è pieno;</li>
+<li>il dispositivo è al limite della copertura radio e i suoi broadcast non arrivano.</li>
+</ul>
+<p>Nessuno di questi si vede con un ping. Così ho costruito un piccolo agent, <code>netwatch</code>, che sta <strong>sul cavo</strong> (rete dell&rsquo;host sul mini PC, perché deve inviare e sentire i broadcast) e fa tre cose:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Controllo</th>
+					<th>Come</th>
+					<th>Cosa intercetta</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Probe DHCP attivo</strong>, ogni 60 s</td>
+					<td>Invia un <code>DISCOVER</code> da un MAC finto, amministrato localmente, raccoglie ogni <code>OFFER</code> e non invia mai un <code>REQUEST</code> (nessun lease viene preso)</td>
+					<td>Il box ISP che non risponde o risponde lentamente; <strong>qualunque altro server DHCP che risponde</strong></td>
+			</tr>
+			<tr>
+					<td><strong>Osservazione DHCP passiva</strong></td>
+					<td>Ascolta ogni broadcast DHCP sulla LAN. La mesh porta in bridge i broadcast dei client Wi-Fi sul cavo, quindi da lì sono visibili</td>
+					<td>Un client che invia 3 <code>DISCOVER</code> in 2 minuti (&ldquo;connesso ma senza IP&rdquo;), i <code>NAK</code>, un server abusivo che risponde a un client reale</td>
+			</tr>
+			<tr>
+					<td><strong>Ping e DNS</strong></td>
+					<td>Il box ISP, l&rsquo;unità mesh, entrambi i satelliti, Home Assistant, internet; DNS tramite il box e tramite il resolver di sistema</td>
+					<td>Un&rsquo;unità che sparisce dalla LAN, perdita di pacchetti, un satellite lento</td>
+			</tr>
+	</tbody>
+</table>
+<p>Ogni risultato va in uno stream di OpenObserve (un record per evento, con un <code>kind</code>), e due di loro alimentano monitor push di Uptime Kuma: <strong>&ldquo;DHCP in salute&rdquo;</strong> e <strong>&ldquo;i client Wi-Fi ottengono un IP&rdquo;</strong>. Entrambi hanno un heartbeat di 2 minuti, quindi diventano rossi anche se muore l&rsquo;agent stesso.</p>
+<p>In un giorno normale sembra noioso, ed è proprio questo il punto. Nell&rsquo;ultima settimana: 313 probe, ciascuno con risposta da esattamente un server, in circa 5 ms (il primissimo dopo un riavvio impiega circa un secondo, mentre il box verifica che l&rsquo;indirizzo sia libero); ogni unità pingata ha risposto, ogni volta.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Destinazione</th>
+					<th>RTT medio</th>
+					<th>Peggiore</th>
+					<th>Down</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Box ISP</td>
+					<td>1,1 ms</td>
+					<td>16,6 ms</td>
+					<td>0</td>
+			</tr>
+			<tr>
+					<td>Unità principale mesh</td>
+					<td>0,7 ms</td>
+					<td>13,6 ms</td>
+					<td>0</td>
+			</tr>
+			<tr>
+					<td>Satellite 1</td>
+					<td><strong>17,5 ms</strong></td>
+					<td>52,0 ms</td>
+					<td>0</td>
+			</tr>
+			<tr>
+					<td>Satellite 2</td>
+					<td>4,0 ms</td>
+					<td>9,2 ms</td>
+					<td>0</td>
+			</tr>
+			<tr>
+					<td>Home Assistant</td>
+					<td>0,2 ms</td>
+					<td>0,4 ms</td>
+					<td>0</td>
+			</tr>
+	</tbody>
+</table>
+<p>Il satellite 1 quattro volte più lento del satellite 2 è il genere di cosa che non noti mai finché non la metti in un grafico. Entrambi usano un backhaul wireless; il satellite 1 è semplicemente più lontano, dietro più muri. Non c&rsquo;è niente di rotto, ma adesso so quale spostare se qualcuno si lamenta di quella parte della casa.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M506.3 417l-213.3-364c-16.33-28-57.54-28-73.98 0l-213.2 364C-10.59 444.9 9.849 480 42.74 480h426.6C502.1 480 522.6 445 506.3 417zM232 168c0-13.25 10.75-24 24-24S280 154.8 280 168v128c0 13.25-10.75 24-23.1 24S232 309.3 232 296V168zM256 416c-17.36 0-31.44-14.08-31.44-31.44c0-17.36 14.07-31.44 31.44-31.44s31.44 14.08 31.44 31.44C287.4 401.9 273.4 416 256 416z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>I nomi dei dispositivi sono input controllato da un attaccante.</strong> Un watcher DHCP legge i nomi host che i dispositivi annunciano di sé, e questi finiscono in log, alert e dashboard. Una security review automatica della prima versione ha trovato tre problemi reali: un server DHCP finto poteva spacciarsi per il box ISP dichiarandone l&rsquo;IP (ora è fissato anche il MAC), un&rsquo;ondata di MAC casuali poteva far crescere all&rsquo;infinito la tabella dei client (ora è limitata), e i nomi host finivano negli alert così com&rsquo;erano (ora ridotti a lettere, cifre, <code>.</code>, <code>_</code> e <code>-</code>, al massimo 32 caratteri). Una settimana dopo la stessa review ha scoperto che il tooltip della mappa nella dashboard renderizzava i nomi dei dispositivi come HTML. Chiunque sia sul tuo Wi-Fi può scegliere il nome del proprio dispositivo.</span>
+</div>
+
+<p>Uno script per Mac lo completa per il lato radio, che un cavo non può vedere: registra ogni 10 secondi su quale unità mesh si trova il portatile, il suo segnale e la sua latenza, e può catturare ogni server DHCP che risponde dal lato Wi-Fi.</p>
+
+<h2 class="relative group">Il reset che ha &ldquo;sistemato&rdquo; tutto
+    <div id="il-reset-che-ha-sistemato-tutto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-reset-che-ha-sistemato-tutto" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ecco la storia che mi ha convinto che tutto questo ne valeva la pena.</p>
+<p>Una mattina, diversi dispositivi non riuscivano a entrare nel Wi-Fi. Tutte le tacche, nessun indirizzo. Ho fatto quello che fanno tutti: reset di fabbrica del box ISP, riconfigurazione, e tutto è tornato a funzionare. Ticket chiuso, Roy sarebbe stato fiero.</p>
+<p>Solo che questa volta la rete era sorvegliata, e il grafico del traffico internet del box (dall&rsquo;integrazione UPnP di Home Assistant, che legge i contatori del box ogni 30 secondi) raccontava una storia molto più strana:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Periodo</th>
+					<th>Download</th>
+					<th>Upload</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Domenica durante il giorno</td>
+					<td>230–350 Mbit/s</td>
+					<td>270–375 Mbit/s</td>
+			</tr>
+			<tr>
+					<td>Domenica notte</td>
+					<td>~120 Mbit/s</td>
+					<td>~150 Mbit/s</td>
+			</tr>
+			<tr>
+					<td>Lunedì mattina, prima del reset</td>
+					<td>~50 Mbit/s</td>
+					<td>~70 Mbit/s</td>
+			</tr>
+			<tr>
+					<td><strong>Dopo il reset</strong></td>
+					<td><strong>~3 Mbit/s</strong></td>
+					<td><strong>~1,5 Mbit/s</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Sono <strong>da 2 a 3 TB al giorno</strong>, con <strong>l&rsquo;upload più alto del download, anche alle 3 di notte.</strong> Nessuna famiglia fa una cosa del genere. Ho chiesto a Claude di confrontarlo con tutto il resto dei dati raccolti, e ha escluso uno alla volta i sospetti ovvi: i container del server avevano mosso pochi Mbit/s, il traffico VPN era minimo, e la mesh in modalità AP conta solo il proprio traffico di gestione. Ha ricostruito il throughput dal contatore grezzo dei byte per escludere un errore di unità di misura: i numeri erano reali.</p>
+<p>La spiegazione più probabile è traffico che passava <em>attraverso</em> il box in entrambe le direzioni — un loop tra il box e la mesh, o traffico locale instradato attraverso di lui — e contato due volte. Il reset ha cancellato qualunque configurazione lo causasse, e molto probabilmente anche il problema del DHCP. Non posso dimostrarlo: c&rsquo;era solo un giorno di storico prima del reset, e niente mostra il traffico per dispositivo.</p>
+<p>Ma la parte importante è questa: <strong>senza il grafico, il riavvio avrebbe &ldquo;sistemato&rdquo; il Wi-Fi, e non avrei mai saputo che il box stava spingendo terabyte al giorno da chissà quanto tempo.</strong> Quindi adesso c&rsquo;è un monitor apposta. Ogni 5 minuti, uno script calcola la media del throughput del box negli ultimi 30 minuti, e il monitor Kuma &ldquo;traffico internet normale&rdquo; diventa rosso sopra i 50 Mbit/s di upload sostenuto o i 200 di download. L&rsquo;ho rigiocato sui vecchi dati prima di fidarmi: verde adesso, rosso domenica pomeriggio, rosso lunedì alle 4 di notte.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Perché il mio speed test non si vedeva.</strong> Subito dopo il reset ho fatto uno speed test a circa 400 Mbit/s, e il grafico mostrava… 205. Il sensore UPnP è la differenza tra due letture di un contatore, a 30 secondi di distanza: un picco di 15 secondi mediato su 30 secondi è alto la metà. Conosci la risoluzione del tuo sensore prima di fidarti di un picco, o della sua assenza.</span>
+</div>
+
+
+<h3 class="relative group">…e il riavvio che ha rotto tutto
+    <div id="e-il-riavvio-che-ha-rotto-tutto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#e-il-riavvio-che-ha-rotto-tutto" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Spegnere e riaccendere può anche essere la causa. Qualche giorno prima, dopo un riavvio, <strong>tutti i servizi pubblici sono andati giù insieme.</strong> Il tunnel era su, i container erano su, ma il reverse proxy era semplicemente sparito.</p>
+<p>I log lo dicevano in una riga: <code>all predefined address pools have been fully subnetted</code>. La configurazione di default di Docker ha spazio solo per 31 reti bridge, e Coolify ne crea una per risorsa, più altre per alcune reti compose. Finché il proxy girava, nessuno si era accorto che erano in uso tutte e 31. Quando è ripartito, non è riuscito a riottenere una rete, e non è tornato su. La soluzione è stata un pool di indirizzi più grande nel <code>daemon.json</code> di Docker (256 reti piccole in un intervallo che non si sovrappone alla LAN) e una pulizia delle reti lasciate da vecchi setup. La lezione è finita nel monitoraggio: il proxy è nel gruppo <code>critical</code>, e dopo ogni riavvio c&rsquo;è una breve checklist delle cose che notoriamente non tornano su da sole.</p>
+
+<h2 class="relative group">Home Assistant è un sensore di rete
+    <div id="home-assistant-è-un-sensore-di-rete" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#home-assistant-%c3%a8-un-sensore-di-rete" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Non mi aspettavo che questa parte fosse la più utile. Home Assistant parla già con il box e con la mesh per i suoi motivi, quindi <strong>sa</strong> già molte cose sulla rete:</p>
+<ul>
+<li>l&rsquo;<strong>integrazione UPnP</strong> sul box ISP fornisce throughput e contatori internet (il grafico qui sopra);</li>
+<li>l&rsquo;<strong>integrazione del produttore della mesh</strong>, anche con la mesh in modalità AP, fornisce per ogni dispositivo: se è connesso, il suo segnale, la velocità del link e <strong>su quale access point si trova</strong>, più CPU e memoria delle unità;</li>
+<li>e ogni dispositivo con un IP e un&rsquo;integrazione (telecamere, prese, display, speaker) riporta il proprio segnale Wi-Fi.</li>
+</ul>
+<p>Tutto questo finisce in OpenObserve per due strade: l&rsquo;endpoint Prometheus di Home Assistant (letto dal collector, scartando le metriche di servizio per entità, circa 2.400 serie), e lo shipper di eventi, che scrive <strong>ogni cambio di stato</strong>. Il secondo richiede attenzione: contiene presenza, posizioni e abitudini. Usa un token di amministratore (solo gli admin possono iscriversi a tutti gli eventi), maschera token, password e PIN dell&rsquo;allarme, tiene gli attributi come un&rsquo;unica stringa JSON così che 4.000 entità non diventino 4.000 colonne, e lo stream vive solo 30 giorni, dietro SSO.</p>
+<p>Sopra a tutto questo ho costruito una dashboard &ldquo;Rete&rdquo;. La mia scheda preferita risponde alla domanda a cui risponde l&rsquo;app del produttore della mesh sul mio telefono, ma con lo storico: <strong>chi è su quale unità?</strong></p>
+<pre class="not-prose mermaid">flowchart LR
+    BOX["Box ISP"] --> R["Unità principale<br/>27 dispositivi"]
+    R --> S1["Satellite 1<br/>4 dispositivi"]
+    R --> S2["Satellite 2<br/>4 dispositivi"]
+    R --> d1["laptop-01 · 92%"]
+    R --> d2["tv-living · 78%"]
+    R --> d3["…"]
+    S1 --> d4["speaker-kitchen · ?"]
+    S1 --> d5["camera-garden · 61%"]
+    S2 --> d6["eink-hallway · 38%"]
+    S2 --> d7["…"]</pre><p>In OpenObserve è un albero radiale (un pannello custom ECharts) in cui ogni dispositivo è colorato in base al segnale, accanto a una tabella e all&rsquo;elenco degli <strong>spostamenti recenti tra unità</strong>. Due cose sono venute fuori nella prima ora:</p>
+<ul>
+<li><strong>Uno smart speaker faceva ping-pong</strong> tra il satellite 1 e il satellite 2 ogni pochi minuti. Si trova quasi esattamente a metà strada tra i due. È un buon candidato per le sue occasionali disconnessioni, e spostarlo un po&rsquo; verso uno dei due è una soluzione migliore di qualsiasi riavvio.</li>
+<li><strong>La mesh riporta 0% di segnale quando non lo sa</strong>, cosa che succede spesso per i dispositivi sui satelliti. La mia prima tabella &ldquo;segnale Wi-Fi più debole&rdquo; aveva un minimo fisso a 0. Adesso zero significa &ldquo;non riportato&rdquo; e viene mostrato in grigio.</li>
+</ul>
+
+<h2 class="relative group">Debug con Claude, tramite MCP
+    <div id="debug-con-claude-tramite-mcp" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#debug-con-claude-tramite-mcp" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Questa è la parte che ha cambiato il mio modo di lavorare. Sia OpenObserve sia Home Assistant espongono un <strong>server MCP</strong>, quindi Claude può interrogarli direttamente: SQL su qualsiasi stream di OpenObserve, e lo stato live delle entità di Home Assistant. Niente copia-incolla di screenshot, niente export di CSV. Faccio la domanda, Claude scrive la query, legge la risposta e scrive la query successiva.</p>
+<p>L&rsquo;indagine sul traffico qui sopra è stata fatta così. Ma l&rsquo;esempio migliore è successo mentre scrivevo questo articolo: <strong>&ldquo;i client Wi-Fi ottengono un IP&rdquo; è diventato rosso.</strong></p>
+<p>Ecco, un po&rsquo; condensato, come è andata.</p>
+<p><strong>1. Cosa dice netwatch?</strong> L&rsquo;ultimo record <code>clients_status</code> elencava un client bloccato, un dispositivo che si annunciava come <code>eink-hallway</code>. I suoi eventi appena prima:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-sql" data-lang="sql"><span class="line"><span class="cl"><span class="k">SELECT</span><span class="w"> </span><span class="n">_timestamp</span><span class="p">,</span><span class="w"> </span><span class="n">msg</span><span class="p">,</span><span class="w"> </span><span class="n">requested_ip</span><span class="p">,</span><span class="w"> </span><span class="n">server_id</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">FROM</span><span class="w"> </span><span class="n">netwatch</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">WHERE</span><span class="w"> </span><span class="n">client_mac</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">&#39;aa:bb:cc:00:00:2a&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">_timestamp</span></span></span></code></pre></div></div>
+<table>
+	<thead>
+			<tr>
+					<th>Ora</th>
+					<th>Evento</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>16:07:38.7</td>
+					<td><code>discover</code></td>
+			</tr>
+			<tr>
+					<td>16:07:39.2</td>
+					<td><code>discover</code></td>
+			</tr>
+			<tr>
+					<td>16:07:40.2</td>
+					<td><code>discover</code> → <strong>client_stuck</strong> (3 in 120 s)</td>
+			</tr>
+			<tr>
+					<td>16:07:40.6</td>
+					<td><code>request</code> 192.168.50.41 dal server 192.168.50.1</td>
+			</tr>
+			<tr>
+					<td>16:07:40.7</td>
+					<td><code>request</code> 192.168.50.41 dal server 192.168.50.1</td>
+			</tr>
+	</tbody>
+</table>
+<p>Quindi non era davvero bloccato: due secondi e tre tentativi dopo, stava chiedendo un indirizzo <em>al box ISP</em>, il che significa che aveva ricevuto un&rsquo;offerta. Lento, ma non in errore. Il probe DHCP di un minuto dopo ha avuto risposta in 5 ms: il server stava bene.</p>
+<p><strong>2. È un caso isolato?</strong> Dalla tarda mattinata, lo stesso dispositivo aveva fatto esattamente la stessa cosa, <code>discover</code> poi <code>request</code> per lo stesso indirizzo, <strong>ogni 20 minuti come un orologio</strong>. Quello non è un problema di rete, è una pianificazione.</p>
+<p><strong>3. Cosa sa Home Assistant di questo dispositivo?</strong> Claude è passato agli eventi di Home Assistant in OpenObserve:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-sql" data-lang="sql"><span class="line"><span class="cl"><span class="k">SELECT</span><span class="w"> </span><span class="n">_timestamp</span><span class="p">,</span><span class="w"> </span><span class="n">entity_id</span><span class="p">,</span><span class="w"> </span><span class="k">state</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">FROM</span><span class="w"> </span><span class="n">home_assistant</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">WHERE</span><span class="w"> </span><span class="n">str_match</span><span class="p">(</span><span class="n">entity_id</span><span class="p">,</span><span class="w"> </span><span class="s1">&#39;eink_hallway&#39;</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">_timestamp</span><span class="w"> </span><span class="k">DESC</span></span></span></code></pre></div></div>
+<table>
+	<thead>
+			<tr>
+					<th>Ora</th>
+					<th>Sensore</th>
+					<th>Valore</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>16:07:51</td>
+					<td><code>boot_count</code></td>
+					<td>1341</td>
+			</tr>
+			<tr>
+					<td>16:07:51</td>
+					<td><code>wifi_signal</code></td>
+					<td><strong>−82 dBm</strong></td>
+			</tr>
+			<tr>
+					<td>15:47:32</td>
+					<td><code>boot_count</code></td>
+					<td>1340</td>
+			</tr>
+			<tr>
+					<td>15:47:32</td>
+					<td><code>wifi_signal</code></td>
+					<td>−81 dBm</td>
+			</tr>
+			<tr>
+					<td>15:06:56</td>
+					<td><code>wifi_signal</code></td>
+					<td>−61 dBm</td>
+			</tr>
+			<tr>
+					<td>13:25:32</td>
+					<td><code>wifi_signal</code></td>
+					<td>−57 dBm</td>
+			</tr>
+			<tr>
+					<td>prima</td>
+					<td><code>boot_reason</code></td>
+					<td><code>timer</code></td>
+			</tr>
+			<tr>
+					<td>prima</td>
+					<td><code>battery</code></td>
+					<td>38%</td>
+			</tr>
+	</tbody>
+</table>
+<p>Eccolo. <code>eink-hallway</code> è un <strong>display e-paper a batteria</strong>, un ESP32 che si sveglia dal deep sleep ogni 20 minuti (<code>boot_reason: timer</code>, con il contatore dei boot che sale di uno ogni volta), si collega al Wi-Fi da zero, chiede un indirizzo, aggiorna lo schermo e torna a dormire. Uno scambio DHCP nuovo 72 volte al giorno. La maggior parte del tempo il suo segnale è tra −57 e −67 dBm e lo scambio richiede millisecondi. A −82 dBm, che è al limite dell&rsquo;utilizzabile, gli sono serviti tre <code>DISCOVER</code>, ed è esattamente la regola dei &ldquo;3 in 2 minuti&rdquo; che netwatch usa per segnalare un client bloccato.</p>
+<p><strong>4. Quindi qual è la soluzione?</strong> Non un riavvio. Le opzioni che Claude ha messo sul tavolo:</p>
+<ul>
+<li>dare al display un <strong>IP statico e il BSSID/canale dell&rsquo;access point</strong> nel firmware, così dopo il risveglio salta la maggior parte del lavoro di DHCP e di scansione — più veloce, e meglio anche per la batteria;</li>
+<li>spostare un po&rsquo; lui, o il satellite: −82 dBm su un dispositivo appeso a un muro è un problema di posizionamento;</li>
+<li>insegnare a netwatch i <strong>dispositivi dormienti noti</strong>, dispositivi che legittimamente fanno uno scambio DHCP completo a ogni risveglio, così che uno lento non mi faccia arrivare una notifica.</li>
+</ul>
+<p>Il tutto ha richiesto pochi minuti, la maggior parte passati a leggere. Senza i dati, la risposta onesta a &ldquo;perché è scattato l&rsquo;alert?&rdquo; sarebbe stata &ldquo;non ne ho idea, adesso è di nuovo verde&rdquo;. Senza MCP, sarei stato io a saltare tra due UI, scrivere SQL a mano e strizzare gli occhi su timestamp in due fusi orari diversi.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512">
+<path fill="currentColor" d="M144 144v48H304V144c0-44.2-35.8-80-80-80s-80 35.8-80 80zM80 192V144C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64V448c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64H80z"/></svg></span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Dare a un&rsquo;AI accesso al tuo monitoraggio significa darle accesso a casa tua.</strong> Lo stream di eventi di Home Assistant contiene quando le persone entrano ed escono. Tengo le connessioni MCP sulla mia macchina, quella di OpenObserve usa un service account dedicato, e dashboard e dati stanno dietro SSO. Prima di collegare qualsiasi cosa, decidi cosa ti va bene che un modello legga, e pseudonimizza prima di pubblicare, come fa questo articolo.</span>
+</div>
+
+
+<h2 class="relative group">Se vuoi cominciare
+    <div id="se-vuoi-cominciare" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#se-vuoi-cominciare" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Non ti serve tutto questo. Se dovessi ricominciare, in ordine:</p>
+<ol>
+<li><strong>Uptime Kuma e ntfy.</strong> Un pomeriggio. Raggruppa i monitor per &ldquo;cosa guardare quando è rosso&rdquo;, metti in cima il router e internet, e aggiungi <strong>monitor push</strong> per tutto ciò che gira a orari pianificati (backup, aggiornamenti). Già questo risponde alla maggior parte delle domande &ldquo;sono io o è rotto?&rdquo;.</li>
+<li><strong>Controlla il percorso completo.</strong> Almeno un monitor che passi esattamente da dove passa un utente esterno, e che si aspetti la risposta <em>giusta</em>, non solo un <code>200</code>.</li>
+<li><strong>Attiva quello che Home Assistant sa già.</strong> Se lo hai, le sue integrazioni del router e della mesh sono monitoraggio di rete gratuito. Metti in grafico il throughput e il segnale per dispositivo, anche solo con lo storico integrato.</li>
+<li><strong>Log e metriche in un unico posto</strong>, quando hai un &ldquo;perché&rdquo; a cui non sai rispondere. OpenObserve aveva la taglia giusta per un home server; Grafana con Loki e Prometheus è l&rsquo;altra scelta ovvia.</li>
+<li><strong>Osserva il DHCP dal cavo</strong> se hai una mesh e qualcuno si lamenta di &ldquo;connesso ma niente internet&rdquo;. È l&rsquo;unico guasto che nient&rsquo;altro vede.</li>
+<li><strong>Poi collega un assistente ai dati.</strong> È molto più bravo di me alle 11 di sera a incrociare due stream e notare un ritmo di 20 minuti.</li>
+</ol>
+<p>E tieniti il riavvio. Resta una soluzione perfettamente valida. Assicurati solo che, la prossima volta, tu sappia cosa ha sistemato.</p>
+
+<h2 class="relative group">Come è stato realizzato
+    <div id="come-è-stato-realizzato" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#come-%c3%a8-stato-realizzato" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Diverse sessioni di Claude Code con Opus 5.5, nell&rsquo;arco di circa tre settimane, su un repository git che contiene la configurazione Coolify del server. Claude ha lavorato via SSH sul server (senza sudo) e in un browser in cui facevo io il login ogni volta che serviva una UI; ha scritto i file compose, le configurazioni di Vector e del Collector, l&rsquo;agent netwatch (a partire da una prima versione abbozzata in una chat), le dashboard come script Python e i monitor di Uptime Kuma. Una security review automatica girava su ogni modifica, e le sue scoperte sono il riquadro di avviso qui sopra. Claude ha anche indagato sull&rsquo;anomalia di traffico e sul blackout dovuto al pool di indirizzi partendo dai dati. Per questo articolo, una sessione separata ha letto quelle sessioni e il repository, ha interrogato OpenObserve e Home Assistant tramite MCP (è da lì che viene, dal vivo, l&rsquo;indagine sul display e-paper), e ha scritto la bozza del testo con ogni identificativo pseudonimizzato. La mia parte: scegliere cosa monitorare e cosa lasciare fuori, fare il login dove serviva, decidere le soglie, e fare il reset di fabbrica. Certe abitudini sono dure a morire.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/it/hai-provato-a-spegnere-e-riaccendere-monitorare-la-rete-di-casa/cover.jpg"/></item></channel></rss>

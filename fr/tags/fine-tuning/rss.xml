@@ -1,0 +1,1202 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Fine-Tuning on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/fine-tuning/</link><description>Recent content in Fine-Tuning on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Mon, 26 Oct 2026 17:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/fine-tuning/rss.xml" rel="self" type="application/rss+xml"/><item><title>Laya sur un N100 : remplacer Jev par un modèle local dans Home Assistant, et lui apprendre ma maison avec le recul</title><link>https://blog.mornati.net/fr/laya-sur-un-n100-remplacer-jev-dans-home-assistant-et-le-fine-tuner/</link><pubDate>Mon, 26 Oct 2026 17:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/laya-sur-un-n100-remplacer-jev-dans-home-assistant-et-le-fine-tuner/</guid><description>Un modèle compatible Jev qui tourne sur un mini PC à 4 cœurs, sans qu&amp;rsquo;aucune donnée de mes capteurs ne quitte la maison. Tel quel, il disait « oui » à presque tout. Entraîné sur 2 019 vraies décisions jugées avec le recul, il fait jeu égal avec Jev sur la ventilation et prend la bonne décision pour les volets d&amp;rsquo;été 90 % du temps, une décision sur laquelle Jev n&amp;rsquo;a jamais été interrogé. En chemin, j&amp;rsquo;ai découvert que Jev n&amp;rsquo;est pas la vérité non plus.</description><content:encoded><![CDATA[<p>Depuis un mois, mon Home Assistant pose à <strong>Jev</strong> les questions auxquelles mes règles YAML répondent mal : <em>faut-il booster la ventilation maintenant ? Faut-il baisser ces volets ? Ce débit d&rsquo;eau est-il normal ?</em> J&rsquo;ai décrit l&rsquo;installation dans <a href="https://blog.mornati.net/fr/jev-home-assistant-un-modele-de-decision-pour-mes-automatisations/" >le premier article</a>, puis l&rsquo;historique et la boucle de retour dans <a href="https://blog.mornati.net/fr/jev-home-assistant-historique-retour-et-la-question-du-modele-local/" >le deuxième</a>. Jev, c&rsquo;est le modèle « System One » hébergé de TypeSafe : vous lui envoyez un state JSON et des questions typées, il vous renvoie des probabilités calibrées, pour une fraction de centime par jour.</p>
+<p><strong>Laya</strong>, de Convai Innovations, c&rsquo;est l&rsquo;alternative open weights que je suis depuis le <a href="https://blog.mornati.net/fr/system-one-router-choisir-le-bon-llm-pour-chaque-prompt/" >benchmark du routeur</a>, en passant par <a href="https://blog.mornati.net/fr/laya-vs-jev-dix-jours-plus-tard-fine-tuning-sur-un-macbook/" >un fine-tuning sur mes étiquettes</a> et <a href="https://blog.mornati.net/fr/laya-0-4-2-et-vegaml-un-modele-de-decision-a-moteur-physique-sur-un-macbook/" >la vérification de la 0.4.2</a>. Il parle la même API que Jev. Et il a un argument qu&rsquo;aucun benchmark ne mesure : s&rsquo;il tourne à la maison, <strong>aucune donnée de ma maison ne part nulle part</strong>. L&rsquo;humidité de mes salles de bain, les moments où les volets bougent, la présence de quelqu&rsquo;un à la maison : c&rsquo;est exactement le genre de données que je préfère garder sur mon propre réseau.</p>
+<p>Dans le deuxième article, j&rsquo;expliquais pourquoi je n&rsquo;étais pas passé en local sur mon mini PC N100. Cette fois, j&rsquo;ai arrêté d&rsquo;argumenter et je l&rsquo;ai installé. Cet article couvre :</p>
+<ol>
+<li>faire tourner Laya dans Docker sur un N100 et le brancher sur Home Assistant ;</li>
+<li>ce qui s&rsquo;est passé quand j&rsquo;ai rejoué à travers lui deux semaines de <strong>vraies</strong> requêtes Jev ;</li>
+<li><strong>fine-tuner Laya sur ma propre maison</strong> : des données Home Assistant, étiquetées avec le recul par Claude Opus et vérifiées par moi, avec Jev comme point de comparaison plutôt que comme professeur ;</li>
+<li>si ça en valait la peine.</li>
+</ol>
+
+<h2 class="relative group">Laya dans un conteneur sur un N100
+    <div id="laya-dans-un-conteneur-sur-un-n100" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#laya-dans-un-conteneur-sur-un-n100" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le matériel, c&rsquo;est un petit boîtier Intel N100 : 4 cœurs, 16 Go de RAM, pas de GPU, et déjà occupé par d&rsquo;autres conteneurs. Je le gère avec Coolify, mais n&rsquo;importe quel hôte Docker fait l&rsquo;affaire. Laya fournit son propre serveur, <code>laya-serve</code>, qui expose <code>POST /v1/systemone</code> avec la même forme de requête et de réponse que Jev.</p>
+<p>Ma première version installait tout au démarrage du conteneur :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">services</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">laya-api</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">python:3.13-slim</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l">unless-stopped</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">      sh -c &#34;pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu &amp;&amp;
+</span></span></span><span class="line"><span class="cl"><span class="sd">             pip install --no-cache-dir &#39;laya[serve]&#39; &amp;&amp;
+</span></span></span><span class="line"><span class="cl"><span class="sd">             laya-serve&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">environment</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">LAYA_HOST=0.0.0.0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">LAYA_PORT=8000</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">LAYA_SERVER_PRELOAD=multilingual</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">OMP_NUM_THREADS=4</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">PYTHONUNBUFFERED=1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">laya_model_cache:/root/.cache/huggingface</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;8180:8000&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">healthcheck</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">test</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;CMD&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;python3&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;-c&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;import urllib.request; urllib.request.urlopen(&#39;http://localhost:8000/health&#39;)&#34;</span><span class="p">]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">interval</span><span class="p">:</span><span class="w"> </span><span class="l">30s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">start_period</span><span class="p">:</span><span class="w"> </span><span class="l">120s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="l">laya_model_cache:</span></span></span></code></pre></div></div>
+<p>Ça marche, et c&rsquo;est une bonne façon d&rsquo;essayer Laya en cinq minutes. Quelques remarques si vous la gardez :</p>
+<ul>
+<li><strong>Utilisez le wheel PyTorch CPU uniquement.</strong> Celui par défaut tire des bibliothèques CUDA inutilisables sur un N100 et pèse plusieurs gigaoctets de plus.</li>
+<li><strong>Gardez le cache Hugging Face dans un volume</strong>, sinon chaque redémarrage retélécharge le checkpoint.</li>
+<li><strong><code>OMP_NUM_THREADS=4</code></strong> correspond aux quatre cœurs du N100. Ajouter des workers ou des réplicas n&rsquo;aide pas : chaque requête utilise déjà les quatre cœurs.</li>
+<li><strong>Figez vos versions.</strong> Ce <code>command:</code> réinstalle un <code>laya[serve]</code> non figé à chaque redémarrage : un redémarrage peut donc ramener en silence une nouvelle version qui répond différemment, après plusieurs minutes d&rsquo;installation. Une fois que vous savez que vous voulez le garder, intégrez-le dans une image :</li>
+</ul>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-dockerfile" data-lang="dockerfile"><span class="line"><span class="cl"><span class="k">FROM</span><span class="w"> </span><span class="s">python:3.13-slim</span><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="k">RUN</span> pip install --no-cache-dir <span class="nv">torch</span><span class="o">==</span>2.14.1 --index-url https://download.pytorch.org/whl/cpu <span class="se">\
+</span></span></span><span class="line"><span class="cl"> <span class="o">&amp;&amp;</span> pip install --no-cache-dir <span class="s2">&#34;laya[serve]==0.4.15&#34;</span><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="k">ENV</span> <span class="nv">LAYA_HOST</span><span class="o">=</span><span class="m">0</span>.0.0.0 <span class="nv">LAYA_PORT</span><span class="o">=</span><span class="m">8000</span> <span class="nv">OMP_NUM_THREADS</span><span class="o">=</span><span class="m">4</span> <span class="nv">PYTHONUNBUFFERED</span><span class="o">=</span><span class="m">1</span><span class="err">
+</span></span></span><span class="line"><span class="cl"><span class="k">CMD</span> <span class="p">[</span><span class="s2">&#34;laya-serve&#34;</span><span class="p">]</span></span></span></code></pre></div></div>
+<p>Je précharge le checkpoint <strong>multilingue</strong> : il lit 1 024 tokens, contre 512 pour l&rsquo;anglais, et mes requêtes sont longues.</p>
+
+<h3 class="relative group">Le brancher sur Home Assistant
+    <div id="le-brancher-sur-home-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-brancher-sur-home-assistant" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;<a href="https://github.com/AboveColin/HA-Jev"  target="_blank" rel="noreferrer">intégration HA-Jev</a> que j&rsquo;utilise accepte déjà une adresse personnalisée. Basculer est donc un changement de configuration, pas de code : une deuxième entrée avec l&rsquo;URL <code>http://&lt;your-laya-host&gt;:8180</code>, le modèle <code>multilingual</code>, et pas de clé d&rsquo;API (l&rsquo;intégration prévient que c&rsquo;est du HTTP en clair, ce qui est acceptable sur un réseau local). Les scripts qui interrogent Jev prennent un <code>config_entry</code>, chaque décision peut donc être pointée vers l&rsquo;un ou l&rsquo;autre.</p>
+<p>C&rsquo;était la partie facile. La suite a été moins drôle.</p>
+
+<h2 class="relative group">Premiers résultats : ça marche, lentement, et les réponses sont fausses
+    <div id="premiers-résultats--ça-marche-lentement-et-les-réponses-sont-fausses" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#premiers-r%c3%a9sultats--%c3%a7a-marche-lentement-et-les-r%c3%a9ponses-sont-fausses" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Laya coupe votre requête, et Home Assistant ne le voit pas
+    <div id="laya-coupe-votre-requête-et-home-assistant-ne-le-voit-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#laya-coupe-votre-requ%c3%aate-et-home-assistant-ne-le-voit-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Mon premier test était une vraie requête VMC (ventilation), celle où Jev décide s&rsquo;il faut lancer la bruyante vitesse 2. Laya a répondu 0,9954, « booster », là où Jev avait dit 0,49. Laya avait l&rsquo;air décidé. Puis j&rsquo;ai lu le reste de la réponse :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="s2">&#34;usage&#34;</span><span class="err">:</span> <span class="p">{</span><span class="nt">&#34;input_tokens&#34;</span><span class="p">:</span> <span class="mi">1024</span><span class="p">,</span> <span class="nt">&#34;state_tokens&#34;</span><span class="p">:</span> <span class="mi">960</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">          <span class="nt">&#34;state_tokens_dropped&#34;</span><span class="p">:</span> <span class="mi">196</span><span class="p">,</span> <span class="nt">&#34;truncated&#34;</span><span class="p">:</span> <span class="kc">true</span><span class="p">}</span></span></span></code></pre></div></div>
+<p>Le checkpoint multilingue lit 1 024 tokens au total, dont 256 sont réservés à la question et à ses options. Mon state VMC fait environ 1 150 tokens, parce que le <a href="https://blog.mornati.net/fr/jev-home-assistant-historique-retour-et-la-question-du-modele-local/" >deuxième article</a> a donné une mémoire à Jev : trois heures d&rsquo;humidité par pièce, les événements récents, chaque pièce comparée à sa propre médiane quotidienne. Laya laisse tout simplement tomber la fin.</p>
+<p>Deux expériences ont montré exactement ce qui se perd. J&rsquo;ai placé un fait décisif (« porte du garage ouverte/fermée ») après 1 500 tokens de remplissage : les deux versions ont renvoyé exactement 0,7307, Laya ne l&rsquo;a donc jamais vu. Puis, sur la vraie requête, passer <code>away</code> et <code>sleeping</code> à on, ou changer les seuils à la fin du contexte de la question, renvoyait <strong>exactement</strong> 0,9954 à chaque fois. Laya coupe la <strong>fin du state</strong>, c&rsquo;est-à-dire là où se trouvaient mes <code>away</code>, <code>sleeping</code>, les données extérieures et les avertissements sur les capteurs peu fiables. Il plafonne aussi la question à 256 tokens et coupe la fin d&rsquo;un contexte trop long sans le signaler.</p>
+<p>Et l&rsquo;intégration ne vous le dit jamais : le client lit les réponses et le nombre de tokens, pas le drapeau <code>truncated</code>. Dans Home Assistant, une réponse tronquée ressemble à n&rsquo;importe quelle autre.</p>
+
+<h3 class="relative group">Raccourcir les requêtes : seulement si les réponses de Jev ne changent pas
+    <div id="raccourcir-les-requêtes--seulement-si-les-réponses-de-jev-ne-changent-pas" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#raccourcir-les-requ%c3%aates--seulement-si-les-r%c3%a9ponses-de-jev-ne-changent-pas" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>La solution évidente, c&rsquo;est une requête plus courte. Une version compacte du state VMC, avec les faits décisifs en premier et un bloc par pièce, est passée de 1 221 à 471 tokens. Mais j&rsquo;avais ajouté toutes ces données <em>parce que</em> Jev en avait besoin pour bien décider, alors je me suis fixé une règle : <strong>un raccourcissement n&rsquo;entre que si les réponses de Jev ne bougent pas plus que le bruit de Jev lui-même</strong>.</p>
+<p>Claude Code a d&rsquo;abord mesuré ce bruit : la même vraie requête envoyée deux fois à Jev bouge de 0,013 en moyenne pour la VMC et de 0,007 pour les volets. Puis il a retiré un champ à la fois sur 50 situations réelles, et enfin testé les règles combinées sur 200 autres (environ 1 400 appels à Jev, 0,10 $) :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Changement VMC</th>
+					<th>Gain</th>
+					<th>Écart moyen / max de la réponse de Jev</th>
+					<th>Verdict</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Retirer les entrées vides</td>
+					<td>126 o</td>
+					<td>0,013 / 0,05</td>
+					<td>bruit</td>
+			</tr>
+			<tr>
+					<td>Liste courte des capteurs peu fiables</td>
+					<td>76 o</td>
+					<td>0,009 / 0,03</td>
+					<td>bruit</td>
+			</tr>
+			<tr>
+					<td>Retirer les lignes de pompe des événements</td>
+					<td>154 o</td>
+					<td>0,039 / 0,14</td>
+					<td><strong>Jev s&rsquo;en sert</strong></td>
+			</tr>
+			<tr>
+					<td>Retirer l&rsquo;humidité absolue et le gain de ventilation</td>
+					<td>104 o</td>
+					<td>0,041 / 0,18</td>
+					<td><strong>utilisé</strong></td>
+			</tr>
+			<tr>
+					<td>Retirer la série sur 3 heures</td>
+					<td>741 o</td>
+					<td>0,058 / 0,26</td>
+					<td><strong>utilisé</strong></td>
+			</tr>
+			<tr>
+					<td>Retirer le texte de contexte</td>
+					<td>1 079 o</td>
+					<td>0,096 / 0,42</td>
+					<td><strong>utilisé</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Même ensemble, les règles « sûres » faisaient bouger les réponses VMC deux fois plus que le bruit et inversaient quatre décisions sur 120. Seuls les volets ont passé le test : garder les valeurs des séries sans les résumés min/max économise 15 % des tokens sans aucun changement, et c&rsquo;est entré dans ma configuration. <strong>La requête VMC reste telle quelle.</strong> Elle ne rentre pas dans Laya, et la faire rentrer rendrait Jev moins bon.</p>
+
+<h3 class="relative group">Est-ce assez rapide ?
+    <div id="est-ce-assez-rapide-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#est-ce-assez-rapide-" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Pour dimensionner, j&rsquo;ai compté deux semaines de vrais appels à Jev : <strong>1 416 appels, 101 par jour, 4,2 par heure</strong> en moyenne. La minute la plus chargée en a compté 4, à :00 et :30, quand les questions programmées tombent en même temps. Sur le N100, sans rien d&rsquo;autre qui interroge :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Requête</th>
+					<th>Temps</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Requête VMC complète (1 024 tokens, tronquée)</td>
+					<td><strong>4,9 s</strong> (7,8 s pour le premier appel)</td>
+			</tr>
+			<tr>
+					<td>Requête VMC compacte (325 tokens)</td>
+					<td><strong>1,0 s</strong></td>
+			</tr>
+			<tr>
+					<td>4 requêtes en même temps</td>
+					<td>5,3 / 10,2 / 15,1 / <strong>19,9 s</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p><code>laya-serve</code> traite <strong>une requête à la fois</strong>, une rafale fait donc la queue. Avec 4 en même temps, la dernière réponse prend 20 secondes, dans le timeout de 30 secondes de l&rsquo;intégration, mais sans beaucoup de marge. Le coût grandit plus vite que la longueur : une requête plus courte est donc la vraie accélération, plus que n&rsquo;importe quel réglage du CPU. Sur une journée, cela dit, ça représente environ 8 minutes de travail CPU. <strong>Pour une maison, lent, ça va.</strong> J&rsquo;attendrais volontiers 5 secondes une décision de ventilation si ça veut dire que mes données restent à la maison.</p>
+
+<h3 class="relative group">Le vrai test : deux semaines de vraies requêtes
+    <div id="le-vrai-test--deux-semaines-de-vraies-requêtes" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-vrai-test--deux-semaines-de-vraies-requ%c3%aates" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Jusque-là, je n&rsquo;avais qu&rsquo;une seule vraie requête. Mais la journalisation des prompts était activée sur mon compte OpenRouter, toutes les vraies requêtes étaient donc là. Claude Code les a lues dans le navigateur, après que je me suis connecté moi-même : <strong>1 416 requêtes du 11 au 25 octobre, chacune avec le JSON exact envoyé par Home Assistant et la réponse de Jev</strong>. Ces journaux montrent quand les gens sont à la maison : ils sont donc restés sur mon portable, hors de tout dépôt.</p>
+<p>Chaque requête est partie vers Laya sans modification. Après 396 d&rsquo;entre elles, le tableau était clair :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Question</th>
+					<th>Laya de base</th>
+					<th>Jev</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Boost de la VMC</td>
+					<td>tronquée à chaque fois ; « oui » à 0,994–0,999 à chaque fois</td>
+					<td>« oui » 18 % du temps</td>
+			</tr>
+			<tr>
+					<td>Volets</td>
+					<td>« les baisser » 99 % du temps</td>
+					<td>une fois</td>
+			</tr>
+			<tr>
+					<td>Arrosage du jardin</td>
+					<td>« oui » 100 % du temps</td>
+					<td>jamais</td>
+			</tr>
+			<tr>
+					<td>Quelle lumière allumer</td>
+					<td>même choix que Jev 27 % du temps</td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<p>La troncature n&rsquo;est pas le problème principal. Avec le state complet visible sur un exemple fait à la main, une douche en cours (90,8 %, +16 points en 15 minutes), une douche il y a une heure, une humidité plate et « tout le monde dort » obtenaient tous entre 0,980 et 0,992. Je lui ai donné les faits sous forme de nombres, de mots (« rising fast, fresh steam ») et d&rsquo;un simple drapeau <code>fresh_steam: true</code> : rien de tout ça n&rsquo;a fait bouger la réponse dans le bon sens. Sur la VMC, son classement des situations était à peine meilleur que le hasard (AUC de 0,60 par rapport aux décisions de Jev).</p>
+<p>Ça correspond à la documentation de Laya lui-même : c&rsquo;est un encodeur de 322M de paramètres (mmBERT-base) pré-entraîné sur des tâches de décision génériques, ses réponses oui/non peuvent suivre la formulation des options plutôt que le state, et les auteurs disent de le traiter comme une base à spécialiser. Une température ou un seuil ne peuvent rien y faire : ils remettent les scores à l&rsquo;échelle, mais gardent leur ordre, et ici, c&rsquo;est l&rsquo;ordre qui est faux.</p>
+<p>Dans sa forme de base, Laya ne peut donc pas remplacer Jev dans ma maison. Il faut l&rsquo;entraîner. La vraie question, c&rsquo;est : l&rsquo;entraîner sur quoi ?</p>
+
+<h2 class="relative group">Apprendre ma maison à Laya
+    <div id="apprendre-ma-maison-à-laya" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#apprendre-ma-maison-%c3%a0-laya" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Le raccourci que je n&rsquo;ai pas gardé
+    <div id="le-raccourci-que-je-nai-pas-gardé" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-raccourci-que-je-nai-pas-gard%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>La cible évidente était sous mes yeux : 1 416 requêtes, chacune avec la réponse de Jev. Entraîner Laya à reproduire ces réponses, c&rsquo;est de la <strong>distillation</strong>, et le <a href="https://typesafe.ai/legal/mca"  target="_blank" rel="noreferrer">contrat client</a> de TypeSafe (§2.3(b)) l&rsquo;exclut : on ne peut pas utiliser le service ou ses sorties « to perform model distillation » ni pour « train a model to imitate the output of the Services » (autrement dit, ni pour faire de la distillation de modèle, ni pour entraîner un modèle à imiter les sorties du service). Il n&rsquo;y a aucune exception pour un usage personnel.</p>
+<p>Pour être transparent : je l&rsquo;ai essayé une fois, en local, comme premier test, pour voir si Laya pouvait seulement apprendre ma maison. Il le pouvait. Après une heure sur mon MacBook, ses décisions VMC sont passées de 14 % à 93 % d&rsquo;accord avec Jev sur des jours qu&rsquo;il n&rsquo;avait jamais vus. Mais ce modèle était une copie de Jev : je ne pouvais pas le faire tourner la conscience tranquille, et il ne pourrait jamais être meilleur que Jev. J&rsquo;ai donc supprimé le checkpoint et les données d&rsquo;entraînement étiquetées par Jev, et je suis reparti avec des étiquettes qui ne viennent pas de Jev. C&rsquo;est de ce deuxième modèle que parle cet article.</p>
+<p>Je ne suis pas le seul à être curieux. Sur GitHub, <a href="https://github.com/Shauryagulati/mini-jev"  target="_blank" rel="noreferrer">Mini-Jev</a> distille Jev dans un petit modèle Qwen et invite lui-même ses lecteurs à vérifier les conditions de TypeSafe. D&rsquo;autres, comme <a href="https://github.com/jaredpalmer/kev"  target="_blank" rel="noreferrer">Kev</a> ou <a href="https://github.com/mithalouni/system-one-open"  target="_blank" rel="noreferrer">system-one-open</a>, s&rsquo;entraînent plutôt sur des datasets publics ou sur leurs propres étiquettes synthétiques, et c&rsquo;est la voie propre.</p>
+
+<h3 class="relative group">Des étiquettes venues de Home Assistant, jugées avec le recul
+    <div id="des-étiquettes-venues-de-home-assistant-jugées-avec-le-recul" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#des-%c3%a9tiquettes-venues-de-home-assistant-jug%c3%a9es-avec-le-recul" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Home Assistant sait déjà ce qui s&rsquo;est passé <strong>après</strong> chaque décision : si l&rsquo;humidité de la salle de bain a continué de grimper après un « pas de boost », si le salon a atteint 28 °C l&rsquo;après-midi où les volets sont restés levés. Un juge qui voit à la fois le moment de la décision et les heures qui suivent peut dire quelle était la bonne décision, sans demander à Jev.</p>
+<p>Toutes les entrées viennent de mon Home Assistant :</p>
+<ul>
+<li><strong>Octobre : 1 411 vraies décisions.</strong> Les states exacts envoyés par Home Assistant entre le 11 et le 25 octobre : VMC, volets et les questions plus rares. Pour chacun, le recorder ajoute ce qui s&rsquo;est passé ensuite : les relevés bruts des capteurs pour l&rsquo;heure suivante depuis la mi-octobre, les statistiques horaires avant.</li>
+<li><strong>Été : 608 situations de volets.</strong> Mon automatisation des volets n&rsquo;a commencé à interroger Jev qu&rsquo;à l&rsquo;automne, quand la réponse est toujours « les laisser levés » : il n&rsquo;y avait donc rien à apprendre sur le fait de les <em>baisser</em>. Mais Home Assistant garde des statistiques horaires à long terme (moyenne, min, max) pendant des années. À partir de là, Claude Code a reconstruit la décision des volets pour chaque zone et chaque heure de mai à septembre : température intérieure et extérieure, capteurs de façade au soleil, les quatre dernières heures, la position du soleil. Il en a ensuite tiré 608, réparties entre journées chaudes, tièdes et fraîches, avec la température atteinte par chaque pièce plus tard dans la journée.</li>
+</ul>
+<p>Le juge, c&rsquo;est <strong>Claude Opus</strong>, via des sous-agents Claude Code qui travaillent à partir d&rsquo;une grille écrite. Booster quand une pièce humide montre de la vapeur fraîche (environ +5 points en 15–30 minutes) et que le recul montre que c&rsquo;est réel, pas un raté de capteur. Baisser les volets si la pièce va atteindre environ 26 °C plus tard dans la journée et que le soleil est sur cette façade. Pour tout le reste, le bon sens et le contexte de la question elle-même. Chaque étiquette est une probabilité, pas un oui/non (0,95 pour « booster, clairement », 0,6 pour « plutôt oui »), avec une raison en une ligne comme <em>&ldquo;parents&rsquo; bathroom +11 to 82.8, fresh shower steam&rdquo;</em>. Soit 2 019 étiquettes au total.</p>
+<p>Ensuite, j&rsquo;ai vérifié le juge. Claude Code a rassemblé les 52 cas les plus discutables et je les ai revus un par un moi-même. Une précision : pour trouver vite les cas difficiles, il les a choisis là où Opus et Jev n&rsquo;étaient pas d&rsquo;accord. J&rsquo;ai été d&rsquo;accord avec Opus sur les 52, aucune étiquette n&rsquo;a donc changé. Les réponses de Jev n&rsquo;ont jamais servi d&rsquo;étiquettes ; elles sont gardées uniquement pour comparer.</p>
+
+<h3 class="relative group">Jev n&rsquo;est pas la vérité
+    <div id="jev-nest-pas-la-vérité" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#jev-nest-pas-la-v%c3%a9rit%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>C&rsquo;est finalement la partie la plus intéressante. Sur les 831 requêtes VMC d&rsquo;octobre, Jev et les étiquettes avec recul sont d&rsquo;accord sur 743, environ 89 %. Les désaccords ne sont pas aléatoires :</p>
+<ul>
+<li><strong>53 fois, le juge aurait boosté et Jev ne l&rsquo;a pas fait.</strong> Presque toujours le début d&rsquo;une douche : <em>&ldquo;upstairs bathroom +12 to 81.5, fresh shower steam&rdquo;</em>. Jev l&rsquo;avait en général vu aussi, mais donnait 0,45–0,59, juste sous mon seuil de 0,6.</li>
+<li><strong>35 fois, Jev a boosté et le juge ne l&rsquo;aurait pas fait.</strong> Dans 31 cas, le boost tournait déjà : la cuisine ou la salle de bain était revenue à son niveau habituel, et Jev gardait la bruyante vitesse 2.</li>
+<li><strong>Le chauffe-eau de nuit</strong> : quelques fois, Jev a dit « chauffer cette nuit » là où le juge penchait pour non, par exemple avec une seule personne à la maison.</li>
+</ul>
+<p>Une partie de tout ça vient de mes seuils autant que de Jev. Mais le message est clair : <strong>Jev est un bon point de comparaison, pas la vérité</strong>, et un modèle entraîné à le copier hérite de ses ratés.</p>
+
+<h3 class="relative group">Ce qu&rsquo;est vraiment Laya, et ce que l&rsquo;entraînement change
+    <div id="ce-quest-vraiment-laya-et-ce-que-lentraînement-change" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-quest-vraiment-laya-et-ce-que-lentra%c3%aenement-change" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Laya n&rsquo;est pas un modèle de chat et n&rsquo;écrit jamais de texte. Pour chaque question, il construit <strong>une seule séquence</strong> :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">[CLS] &lt;question type&gt; instructions [SEP] [MASK] option 1 option 2 ... [SEP] state JSON [SEP]</span></span></code></pre></div></div>
+<p>Un encodeur lit le tout d&rsquo;un coup, et une petite tête au-dessus le transforme en probabilités sur les options : <code>noul: 0.12</code>, ou une probabilité par choix. Une seule passe avant, aucune étape de raisonnement, c&rsquo;est pour ça qu&rsquo;un modèle de 322M répond en environ une seconde sur le CPU d&rsquo;un mini PC.</p>
+<p>Le fine-tuning change les poids, pas le programme. Pour chaque exemple d&rsquo;entraînement, Laya fait une prédiction, on la compare à la cible, et tous les poids bougent un peu dans sa direction. Faites ça quelques centaines de fois avec un petit learning rate, et le modèle s&rsquo;adapte à <em>vos</em> questions sans oublier le reste. Avec des probabilités comme cibles, il apprend aussi le doute : un 0,6 enseigne « plutôt oui », pas « oui ».</p>
+<p>Laya fournit son propre code d&rsquo;entraînement, <code>laya.train</code>, ce qui valait mieux que de faire de la rétro-ingénierie sur le notebook Kaggle cité dans la model card.</p>
+
+<h3 class="relative group">L&rsquo;entraînement
+    <div id="lentraînement" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lentra%c3%aenement" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Chaque ligne d&rsquo;entraînement est un state plus la probabilité du juge :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span><span class="nt">&#34;state&#34;</span><span class="p">:</span> <span class="p">{</span><span class="err">...</span><span class="p">},</span>
+</span></span><span class="line"><span class="cl"> <span class="nt">&#34;questions&#34;</span><span class="p">:</span> <span class="p">{</span><span class="nt">&#34;answer&#34;</span><span class="p">:</span> <span class="p">{</span><span class="nt">&#34;type&#34;</span><span class="p">:</span> <span class="s2">&#34;noul&#34;</span><span class="p">,</span> <span class="nt">&#34;instructions&#34;</span><span class="p">:</span> <span class="p">{</span><span class="err">...</span><span class="p">},</span> <span class="nt">&#34;criteria&#34;</span><span class="p">:</span> <span class="p">{</span><span class="err">...</span><span class="p">}}},</span>
+</span></span><span class="line"><span class="cl"> <span class="nt">&#34;gold&#34;</span><span class="p">:</span> <span class="p">{</span><span class="nt">&#34;answer&#34;</span><span class="p">:</span> <span class="p">{</span><span class="nt">&#34;probabilities&#34;</span><span class="p">:</span> <span class="p">{</span><span class="nt">&#34;false&#34;</span><span class="p">:</span> <span class="mf">0.05</span><span class="p">,</span> <span class="nt">&#34;true&#34;</span><span class="p">:</span> <span class="mf">0.95</span><span class="p">}}}}</span></span></span></code></pre></div></div>
+<p>Les choix importants ont été :</p>
+<ul>
+<li><strong>Découper dans le temps, pas au hasard.</strong> Entraînement sur le 11–21 octobre et sur les journées d&rsquo;été, sauf le 16–31 août. Test sur le 22–25 octobre (402 requêtes) et sur le 16–31 août (98 situations de volets). Un découpage aléatoire mettrait des requêtes VMC consécutives presque identiques des deux côtés, et le score aurait l&rsquo;air bien meilleur qu&rsquo;il ne l&rsquo;est.</li>
+<li><strong>Ne jamais rien couper.</strong> Le modèle n&rsquo;a besoin de fonctionner que pour Laya, il reçoit donc un state compact : les faits décisifs en premier et un contexte VMC court. Chaque ligne a été vérifiée avec le <code>build_sequence</code> de Laya lui-même : si un seul token du state devait sauter, une règle de repli raccourcit les séries, puis retire les événements les plus anciens un par un. Résultat final : <strong>chaque entrée tient dans 1 024 tokens avec 0 token perdu</strong>.</li>
+<li><strong>Les probabilités comme cibles souples</strong>, converties au format de Laya pour chaque type de question (<code>noul</code>, <code>choice</code>).</li>
+</ul>
+<p>Le script d&rsquo;entraînement est court, parce que <code>laya.train</code> fait le travail :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="kn">from</span> <span class="nn">laya.train</span> <span class="kn">import</span> <span class="n">TrainConfig</span><span class="p">,</span> <span class="n">finetune</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="n">cfg</span> <span class="o">=</span> <span class="n">TrainConfig</span><span class="p">(</span>
+</span></span><span class="line"><span class="cl">    <span class="n">epochs</span><span class="o">=</span><span class="mi">6</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="n">micro_batch</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">grad_accum</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span>   <span class="c1"># effective batch of 16</span>
+</span></span><span class="line"><span class="cl">    <span class="n">encoder_lr</span><span class="o">=</span><span class="mf">2.5e-5</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="n">loss</span><span class="o">=</span><span class="s2">&#34;soft-ce&#34;</span><span class="p">,</span>                <span class="c1"># match the label&#39;s probability, not just yes/no</span>
+</span></span><span class="line"><span class="cl">    <span class="n">gradient_checkpointing</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>   <span class="c1"># 1,024-token inputs in 16 GB</span>
+</span></span><span class="line"><span class="cl">    <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl"><span class="p">)</span>
+</span></span><span class="line"><span class="cl"><span class="n">finetune</span><span class="p">(</span><span class="n">data</span><span class="o">=</span><span class="s2">&#34;train.jsonl&#34;</span><span class="p">,</span> <span class="n">model_dir</span><span class="o">=</span><span class="s2">&#34;laya/multilingual&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">         <span class="n">output_dir</span><span class="o">=</span><span class="s2">&#34;ckpt/house-v2&#34;</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="s2">&#34;mps&#34;</span><span class="p">)</span></span></span></code></pre></div></div>
+<p>Trois réglages qui méritent une explication :</p>
+<ul>
+<li><strong>6 epochs, batch effectif de 16</strong> : 516 mises à jour de l&rsquo;optimiseur sur 1 363 lignes, avec 151 autres mises de côté pour la calibration. Les valeurs par défaut en auraient donné beaucoup moins, et le code de Laya lui-même prévient que trop peu de mises à jour peuvent faire s&rsquo;effondrer le modèle vers une réponse constante, exactement le problème que j&rsquo;essayais de corriger.</li>
+<li><strong>La loss <code>soft-ce</code></strong> au lieu de <code>rlcd</code>, celle par défaut : la cross-entropy souple est l&rsquo;objectif naturel quand la cible est une probabilité, et les notes de Laya elles-mêmes disent que le terme RL n&rsquo;apportait aucun gain ici.</li>
+<li><strong>Le gradient checkpointing</strong> : sans lui, des séquences de 1 024 tokens ne tiennent pas dans les 16 Go de mémoire du M4. Il n&rsquo;est pas exposé par la CLI, c&rsquo;est pour ça que j&rsquo;ai appelé <code>finetune()</code> depuis Python.</li>
+</ul>
+<p>L&rsquo;entraînement part des poids de base de Laya, pas de la copie de Jev supprimée. Il a pris <strong>1 h 48</strong> sur le GPU du M4 (MPS), rien n&rsquo;a quitté le portable, et la loss est passée de 0,45 à 0,27. Elle ne peut pas atteindre zéro quand la cible elle-même est 0,6 ; ce sont les jours mis de côté qui disent si ça a marché.</p>
+
+<h3 class="relative group">Les résultats sur des jours qu&rsquo;il n&rsquo;a jamais vus
+    <div id="les-résultats-sur-des-jours-quil-na-jamais-vus" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-r%c3%a9sultats-sur-des-jours-quil-na-jamais-vus" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Chaque réponse est transformée en décision au seuil que mon automatisation utilise vraiment, puis comparée aux étiquettes avec recul revues :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Mis de côté</th>
+					<th>Jev</th>
+					<th>Laya, premier test (entraîné sur Jev, supprimé)</th>
+					<th><strong>Laya v2 (étiquettes avec recul)</strong></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>VMC</strong> 22–25 oct. : même décision que les étiquettes (244)</td>
+					<td>84 %</td>
+					<td>79 %</td>
+					<td><strong>83 %</strong></td>
+			</tr>
+			<tr>
+					<td>VMC : classement des situations (AUC)</td>
+					<td>0,95</td>
+					<td>0,85</td>
+					<td>0,93</td>
+			</tr>
+			<tr>
+					<td>VMC : boosts ratés (sur 53)</td>
+					<td>29</td>
+					<td>43</td>
+					<td>37</td>
+			</tr>
+			<tr>
+					<td>VMC : boosts inutiles</td>
+					<td>10</td>
+					<td>8</td>
+					<td><strong>4</strong></td>
+			</tr>
+			<tr>
+					<td><strong>Volets</strong> 22–25 oct. (145, aucun nécessaire)</td>
+					<td>100 %</td>
+					<td>100 %</td>
+					<td>100 %</td>
+			</tr>
+			<tr>
+					<td><strong>Volets d&rsquo;été</strong> 16–31 août (98, 33 à baisser)</td>
+					<td>jamais interrogé</td>
+					<td>66 %</td>
+					<td><strong>90 %</strong></td>
+			</tr>
+			<tr>
+					<td>Volets d&rsquo;été : baisses ratées / inutiles</td>
+					<td></td>
+					<td>33 / 0</td>
+					<td>9 / 1</td>
+			</tr>
+			<tr>
+					<td>Questions rares, 22–25 oct. (13)</td>
+					<td>85 %</td>
+					<td>85 %</td>
+					<td>77 %</td>
+			</tr>
+	</tbody>
+</table>
+<p>Pour référence, Laya de base obtient 22 % sur la VMC et 34 % sur les volets d&rsquo;été : il dit oui à tout.</p>
+<p>Ce que j&rsquo;en lis :</p>
+<ul>
+<li><strong>Les volets d&rsquo;été sont le vrai gain.</strong> Jev n&rsquo;a jamais été interrogé sur la baisse des volets en été, et le premier test, entraîné sur des réponses d&rsquo;automne, n&rsquo;avait appris que « les laisser levés ». Entraîné sur cinq mois de statistiques, v2 les baisse dans 24 des 33 situations où il le faut, et une seule fois quand il ne le faut pas. C&rsquo;est une décision pour laquelle ma maison n&rsquo;avait aucune donnée jusque-là.</li>
+<li><strong>Sur la VMC, v2 fait jeu égal avec Jev ; il ne le bat pas.</strong> 83 % contre 84 %, et plus prudent : moins de boosts inutiles (4 contre 10), plus de ratés (37 contre 29). La plupart des ratés sont limites. Pour un ventilateur bruyant, je préfère ce côté-là, mais ce n&rsquo;est pas « meilleur que Jev ».</li>
+<li><strong>Il est noté par le juge dont il a appris.</strong> v2 a appris des étiquettes d&rsquo;Opus et il est évalué sur des étiquettes d&rsquo;Opus ; Jev, non. Ça avantage v2. Ma revue des 52 cas disputés est la seule vérification indépendante. La lecture honnête, c&rsquo;est « comparable à Jev sur la VMC, plus les volets d&rsquo;été », pas « bat Jev ».</li>
+<li><strong>Le state des volets vient de statistiques horaires</strong>, une vue plus grossière qu&rsquo;une requête en direct. Avant qu&rsquo;il décide quoi que ce soit, Home Assistant doit envoyer ce même format. C&rsquo;est un chantier pour le printemps prochain.</li>
+<li><strong>Il a appris ma maison, pas le raisonnement.</strong> Posez-lui une nouvelle question demain, et vous retrouvez le modèle de base. Et les 13 questions rares sont trop peu nombreuses pour juger.</li>
+</ul>
+
+<h3 class="relative group">Servir le checkpoint
+    <div id="servir-le-checkpoint" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#servir-le-checkpoint" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>La bonne nouvelle : <strong>c&rsquo;est le même programme et la même image</strong>. <code>laya-serve</code> charge des checkpoints supplémentaires depuis la variable <code>LAYA_EXTRA_MODELS</code>, un dossier local ou un dépôt Hugging Face. Le dossier du checkpoint fait environ 650 Mo (<code>model.safetensors</code>, <code>rl_agent_config.json</code>, <code>questions.json</code>, <code>encoder/</code>, <code>tokenizer/</code> ; l&rsquo;état de l&rsquo;optimiseur n&rsquo;est pas nécessaire).</p>
+<p>Je ne toucherais pas au conteneur en service pour un essai. Un deuxième service à côté suffit :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">services</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">laya-shadow</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">build</span><span class="p">:</span><span class="w"> </span><span class="l">.                     </span><span class="w"> </span><span class="c"># the Dockerfile above</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l">unless-stopped</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">environment</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">LAYA_EXTRA_MODELS</span><span class="p">:</span><span class="w"> </span><span class="s1">&#39;{&#34;house-v2&#34;: &#34;/models/house-v2&#34;}&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">LAYA_MODELS</span><span class="p">:</span><span class="w"> </span><span class="l">house-v2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">LAYA_DEFAULT_MODEL</span><span class="p">:</span><span class="w"> </span><span class="l">house-v2</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">OMP_NUM_THREADS</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;4&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">./house-v2:/models/house-v2:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;8181:8000&#34;</span></span></span></code></pre></div></div>
+<p>Avec <code>LAYA_DEFAULT_MODEL</code>, Home Assistant n&rsquo;a même pas besoin de nommer le modèle ; sinon, il envoie <code>&quot;model&quot;: &quot;house-v2&quot;</code>. Un dépôt Hugging Face privé avec un <code>HF_TOKEN</code> marche aussi, mais un dossier local est plus simple et garde les poids sur votre réseau. Attention à la RAM : le modèle lui-même a besoin d&rsquo;environ 1,3 Go, et <code>docker stats</code> montre mon conteneur Laya actuel à environ 5 Go, cache de pages compris, sur une machine de 16 Go qui fait aussi tourner d&rsquo;autres choses. La vitesse ne change pas, puisque le modèle a la même taille : environ 1 seconde pour une requête courte, 5 pour une longue.</p>
+<p>Il reste un vrai changement côté Home Assistant, et il n&rsquo;est pas optionnel : <strong>il doit envoyer les states sur lesquels le modèle a été entraîné</strong>, le state VMC compact et le state des volets basé sur les statistiques. La requête Jev complète serait de nouveau coupée à 1 024 tokens, et le modèle verrait quelque chose sur quoi il n&rsquo;a jamais été entraîné.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>À propos des conditions d&rsquo;utilisation.</strong> Le modèle que je garde n&rsquo;a jamais été entraîné sur les sorties de Jev. Ses étiquettes viennent de Claude Opus, qui a jugé avec le recul des données Home Assistant, et je les ai vérifiées. Les réponses de Jev n&rsquo;ont servi qu&rsquo;à comparer, et à m&rsquo;indiquer les cas qui méritaient d&rsquo;être revus ; le premier test entraîné sur Jev est supprimé. Les conditions d&rsquo;Anthropic ont leur propre limite : on ne peut pas utiliser les sorties de Claude pour construire des produits qui concurrencent ceux d&rsquo;Anthropic, y compris pour entraîner des modèles d&rsquo;IA. Un petit classifieur qui décide quand le ventilateur de ma salle de bain passe en boost est un outil privé, pas un concurrent, mais si vous comptez publier des poids entraînés de cette façon, lisez aussi ces conditions. Les étiquettes les plus propres de toutes restent les vôtres.</span>
+</div>
+
+
+<h2 class="relative group">Est-ce que ça en valait la peine ?
+    <div id="est-ce-que-ça-en-valait-la-peine-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#est-ce-que-%c3%a7a-en-valait-la-peine-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Comme expérience, oui, clairement. Ce que j&rsquo;en retiens :</p>
+<ul>
+<li><strong>L&rsquo;installation est la partie facile.</strong> Une API compatible Jev, ça veut dire un conteneur Docker et une URL dans Home Assistant. C&rsquo;est vraiment agréable.</li>
+<li><strong>Vérifiez <code>truncated</code> avant toute chose.</strong> Un modèle qui coupe en silence la fin de votre requête aura l&rsquo;air sûr de lui et se trompera, et Home Assistant ne vous le dira pas.</li>
+<li><strong>Un N100 suffit pour une maison</strong>, à environ 100 décisions par jour. La lenteur n&rsquo;est pas un problème ici ; les rafales, si, et des requêtes plus courtes les règlent mieux que du matériel.</li>
+<li><strong>Laya de base n&rsquo;est pas un moteur de décision pour des states de maison numériques</strong>, et ses auteurs le disent. Fine-tuné, il devient étonnamment bon sur <em>mes</em> questions, après moins de deux heures d&rsquo;entraînement sur un portable.</li>
+<li><strong>Copier Jev n&rsquo;était de toute façon pas la bonne cible.</strong> Conditions mises à part, une copie hérite des ratés de Jev et n&rsquo;apprend rien là où Jev n&rsquo;a jamais été interrogé. Les étiquettes avec recul m&rsquo;ont donné les volets d&rsquo;été, ce qu&rsquo;aucune quantité de données Jev n&rsquo;aurait pu faire.</li>
+<li><strong>Un LLM avec du recul est un bon étiqueteur, à condition de le vérifier.</strong> Le recorder a les faits ; le juge les transforme en 2 019 étiquettes calibrées ; une personne doit quand même regarder les cas difficiles.</li>
+<li><strong>La maison tourne toujours sur Jev.</strong> v2 est assez bon pour le <strong>mode shadow sur la VMC</strong> : Home Assistant interroge les deux, agit selon Jev, et journalise Laya à côté. Les volets suivront au printemps prochain, une fois que le template enverra le bon state.</li>
+</ul>
+<p>La leçon la plus importante concerne toujours les données. Mon <a href="https://blog.mornati.net/fr/jev-home-assistant-historique-retour-et-la-question-du-modele-local/#5-une-boucle-de-retour-pour-ne-pas-devoir-%C3%A9plucher-le-logbook-ind%C3%A9finiment" >tableau de bord</a> collecte mes propres réponses « qui avait raison ? », et les vérifications du résultat enregistrent ce qui s&rsquo;est vraiment passé après chaque décision. Ces étiquettes sont <strong>les miennes</strong>, elles n&rsquo;ont besoin d&rsquo;aucun juge, et ce sont les meilleures cibles qui soient. Le juge avec recul est une façon de commencer avant d&rsquo;en avoir un millier ; le prochain entraînement mélangera les deux.</p>
+<p>Si vous faites tourner Laya, ou n&rsquo;importe quel modèle compatible Jev, à la maison, j&rsquo;aimerais vraiment savoir comment vous gérez la fenêtre de contexte et sur quoi vous l&rsquo;entraînez. Les commentaires sont ouverts.</p>
+
+<h2 class="relative group">Comment il a été construit
+    <div id="comment-il-a-été-construit" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-il-a-%c3%a9t%c3%a9-construit" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Plusieurs sessions Claude Code avec Opus 5.5. La première est partie de mon « remplaçons Jev par Laya », a compris comment l&rsquo;intégration parle à Jev, a trouvé la troncature, a mesuré le N100, a lu mes journaux de prompts OpenRouter dans le navigateur (je me suis connecté moi-même), les a rejoués à travers Laya, et a testé chaque raccourcissement par rapport au bruit de Jev avant de modifier le moindre template. Une deuxième a construit le premier dataset, lancé le test entraîné sur Jev sur mon MacBook et vérifié comment servir un checkpoint. Après ma relecture d&rsquo;un premier brouillon de cet article, une troisième a reconstruit cinq mois de décisions à partir d&rsquo;une copie en lecture seule du recorder de Home Assistant, a fait étiqueter 2 019 d&rsquo;entre elles par des sous-agents Opus à partir d&rsquo;une grille écrite, a préparé les 52 cas disputés pour ma revue, a entraîné et évalué v2, a supprimé le test entraîné sur Jev, et a réécrit cet article. Mon rôle a été de décider quoi tester, d&rsquo;insister pour que les réponses de Jev ne changent pas, de revoir les cas difficiles du juge, et de décider quoi garder et quoi publier.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/laya-sur-un-n100-remplacer-jev-dans-home-assistant-et-le-fine-tuner/cover.jpg"/></item><item><title>Laya contre Jev, dix jours plus tard : de nouveaux rivaux, un fine-tuning sur mon MacBook et un retour à la réalité dans Home Assistant</title><link>https://blog.mornati.net/fr/laya-vs-jev-dix-jours-plus-tard-fine-tuning-sur-un-macbook/</link><pubDate>Sat, 03 Oct 2026 09:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/laya-vs-jev-dix-jours-plus-tard-fine-tuning-sur-un-macbook/</guid><description>Laya dit « fine-tunez-moi », alors je l&amp;rsquo;ai fait, sur un MacBook de 16 Go. Voici la recette, le temps que ça prend, ce que ça change sur le benchmark de 80 prompts, et pourquoi ma maison tourne toujours sur Jev.</description><content:encoded><![CDATA[<p>Il y a dix jours, dans l&rsquo;<a href="https://blog.mornati.net/fr/system-one-router-choisir-le-bon-llm-pour-chaque-prompt/" >article sur system-one-router</a>, j&rsquo;ai benchmarké deux modèles de décision « System One » : <strong>Jev</strong>, le modèle hébergé de TypeSafe, et <strong>Laya</strong>, l&rsquo;alternative open weights de Convai Innovations. Le verdict était net. Jev était utilisable tel quel (89 % de sujets corrects, bien calibré), Laya en zero-shot ne l&rsquo;était pas (59 %, et tellement peu sûr de lui que le routeur surdimensionnait presque chaque requête). Je concluais par « si Laya est fine-tuné avant que je m&rsquo;y mette, j&rsquo;aimerais vraiment en entendre parler ».</p>
+<p>Personne n&rsquo;a écrit, alors je m&rsquo;y suis mis. Dix jours, c&rsquo;est long dans ce coin du monde de l&rsquo;IA : Laya a publié 18 versions, une poignée de nouveaux modèles façon Jev sont apparus, et le README de Laya le dit désormais sans détour : <em>traitez Laya comme une base rapide à spécialiser, pas comme un moteur de décision zero-shot</em>. Cet article fait donc trois choses :</p>
+<ol>
+<li>relancer le benchmark avec le nouveau Laya et trois nouveaux modèles ouverts ;</li>
+<li><strong>fine-tuner Laya sur mes propres étiquettes, sur mon MacBook M4</strong>, avec les vraies commandes, les sorties et les temps ;</li>
+<li>revenir à ma maison, où Jev juge désormais mes <a href="https://blog.mornati.net/fr/jev-home-assistant-un-modele-de-decision-pour-mes-automatisations/" >automatisations Home Assistant</a>, et rejouer 80 vraies décisions à travers Laya pour vérifier ce que j&rsquo;avais <a href="https://blog.mornati.net/fr/jev-home-assistant-historique-retour-et-la-question-du-modele-local/" >dit sur son exécution en local</a>.</li>
+</ol>
+<p>Comme la dernière fois, la machine de test est un Apple M4 avec 16 Go de RAM.</p>
+
+<h2 class="relative group">Laya 0.3.6 → 0.3.24 : du nouveau code, le même modèle
+    <div id="laya-036--0324--du-nouveau-code-le-même-modèle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#laya-036--0324--du-nouveau-code-le-m%c3%aame-mod%c3%a8le" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Entre le premier benchmark (23 septembre) et aujourd&rsquo;hui, Laya a enchaîné 18 versions : autocast MPS, réutilisation du tokenizer, regroupement par longueur, corrections du routage par langue, outillage pour la température, un SDK TypeScript… Tout ça, c&rsquo;est du code d&rsquo;exécution. Les poids et les fichiers de calibration sur Hugging Face sont <strong>identiques à l&rsquo;octet près</strong> à ce que j&rsquo;avais testé la première fois. Je m&rsquo;attendais donc à des chiffres identiques, et c&rsquo;est ce que j&rsquo;ai obtenu :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>0.3.6</th>
+					<th>0.3.24</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Laya anglais, sujet correct</td>
+					<td>59 %</td>
+					<td>59 %</td>
+			</tr>
+			<tr>
+					<td>Laya multilingue, sujet correct</td>
+					<td>45 %</td>
+					<td>45 %</td>
+			</tr>
+			<tr>
+					<td>Laya auto, sujet correct</td>
+					<td>58 %</td>
+					<td>56 % (un prompt)</td>
+			</tr>
+			<tr>
+					<td>Erreur de calibration, latence</td>
+					<td>—</td>
+					<td>à 0,003 et 10 ms près</td>
+			</tr>
+	</tbody>
+</table>
+<p>La mise à jour est sans risque, et elle ne change rien pour le routage. Jev, remesuré le même jour, a à peine bougé lui aussi : 89 % de sujets corrects, 72 % de routes identiques à la référence, 268 ms de latence médiane.</p>
+
+<h2 class="relative group">Les nouveaux venus
+    <div id="les-nouveaux-venus" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-nouveaux-venus" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Quand j&rsquo;ai écrit le premier article, Laya était « l&rsquo;alternative » ouverte. Ce n&rsquo;est plus le cas. J&rsquo;ai retenu ceux qui sont sous Apache-2.0, tournent sur un Mac de 16 Go et affirment <strong>ne pas</strong> avoir été entraînés sur les sorties de Jev. Ce dernier point compte : le <a href="https://typesafe.ai/legal/mca"  target="_blank" rel="noreferrer">contrat client</a> de TypeSafe interdit d&rsquo;utiliser les sorties de Jev « to perform model distillation » ou pour entraîner un modèle qui l&rsquo;imite, et quelques modèles communautaires sont exactement ça.</p>
+<ul>
+<li><strong>Laya typed-decisions</strong> : un troisième checkpoint qui dormait depuis le début dans le dépôt de Laya. C&rsquo;est le modèle anglais fine-tuné sur le dataset <a href="https://huggingface.co/datasets/LocalLLaMA/typed-decisions"  target="_blank" rel="noreferrer">typed-decisions</a> (2 000 décisions réparties sur quatre workflows).</li>
+<li><strong><a href="https://huggingface.co/wfzyx/von"  target="_blank" rel="noreferrer">Von 1.3</a></strong> : un ModernBERT-large de 395M avec une tête à marqueurs d&rsquo;options, 8k de contexte, anglais uniquement.</li>
+<li><strong><a href="https://huggingface.co/jaredpalmer/kev-0.8b"  target="_blank" rel="noreferrer">Kev-0.8B</a></strong> : une LoRA plus une tête de pointage sur Qwen3.5-0.8B, servie via MLX. Le Kev-4B recommandé demande un Mac de 32 Go, je n&rsquo;ai donc pas pu le tester.</li>
+</ul>
+<p>Les trois parlent le même format de requête que Jev : system-one-router n&rsquo;a eu besoin d&rsquo;aucun adaptateur, juste d&rsquo;une URL. Le benchmark de 80 prompts, mêmes prompts, même routeur, même configuration :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th><strong>Jev 1.13</strong></th>
+					<th>Laya anglais</th>
+					<th>Laya typed-decisions</th>
+					<th>Von 1.3</th>
+					<th>Kev-0.8B</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Sujet correct</td>
+					<td><strong>89 %</strong></td>
+					<td>59 %</td>
+					<td>71 %</td>
+					<td>70 %</td>
+					<td>81 %</td>
+			</tr>
+			<tr>
+					<td>Complexité exacte</td>
+					<td><strong>72 %</strong></td>
+					<td>45 %</td>
+					<td>41 %</td>
+					<td>55 %</td>
+					<td>42 %</td>
+			</tr>
+			<tr>
+					<td>Risque exact</td>
+					<td><strong>61 %</strong></td>
+					<td>31 %</td>
+					<td>34 %</td>
+					<td>46 %</td>
+					<td>49 %</td>
+			</tr>
+			<tr>
+					<td>Réponses confiantes (≥ 0,8)</td>
+					<td>84 % (dont 94 % justes)</td>
+					<td>12 %</td>
+					<td>0 %</td>
+					<td>74 % (dont 75 % justes)</td>
+					<td>5 %</td>
+			</tr>
+			<tr>
+					<td>Erreur de calibration (plus bas = mieux)</td>
+					<td><strong>0,068</strong></td>
+					<td>0,171</td>
+					<td>0,509</td>
+					<td>0,226</td>
+					<td>0,349</td>
+			</tr>
+			<tr>
+					<td>Même route que la référence</td>
+					<td><strong>72 %</strong></td>
+					<td>20 %</td>
+					<td>12 %</td>
+					<td>48 %</td>
+					<td>22 %</td>
+			</tr>
+			<tr>
+					<td>Modèle moins cher / plus cher que la référence</td>
+					<td>3 / 19</td>
+					<td>3 / 61</td>
+					<td>0 / 70</td>
+					<td>15 / 27</td>
+					<td>4 / 58</td>
+			</tr>
+			<tr>
+					<td>Coût modèle estimé (référence 1,18 $, toujours Opus 2,40 $)</td>
+					<td>1,37 $</td>
+					<td>1,74 $</td>
+					<td>2,32 $</td>
+					<td>0,99 $</td>
+					<td>1,16 $</td>
+			</tr>
+			<tr>
+					<td>Latence de décision p50</td>
+					<td>268 ms</td>
+					<td>300 ms</td>
+					<td>334 ms</td>
+					<td>216 ms</td>
+					<td>371 ms (MLX)</td>
+			</tr>
+	</tbody>
+</table>
+<p>Trois personnalités bien différentes :</p>
+<ul>
+<li><strong>Laya typed-decisions</strong> est le meilleur Laya sur le sujet (71 %), mais il n&rsquo;est <em>jamais</em> confiant. Pas une seule fois sur 80 prompts. Le routeur traite chaque décision comme incertaine, monte la complexité d&rsquo;un cran et envoie 70 prompts sur 80 vers un modèle plus cher que nécessaire. C&rsquo;est le routeur le plus coûteux du tableau, alors que chacune de ses décisions est gratuite.</li>
+<li><strong>Von</strong> est celui qui route le plus près de la référence sans aucun réglage (48 %), et c&rsquo;est le moins cher. Mais en partie pour de mauvaises raisons : il est trop sûr de lui, et 15 prompts finissent sur un modèle trop faible pour eux. Dans un routeur, c&rsquo;est le mauvais sens pour se tromper.</li>
+<li><strong>Kev-0.8B</strong> est le meilleur classifieur de sujet ouvert : 81 %, et 100 % sur les prompts multilingues, avec un modèle de 0,8B. Mais il manque cruellement de confiance, et il surdimensionne donc comme Laya.</li>
+</ul>
+<p>Le <a href="https://mmornati.github.io/system-one-router/"  target="_blank" rel="noreferrer">rapport interactif</a> montre les sept fournisseurs côte à côte, prompt par prompt.</p>
+
+<h3 class="relative group">Une astuce pas chère avant d&rsquo;entraîner : recalibrer la confiance
+    <div id="une-astuce-pas-chère-avant-dentraîner--recalibrer-la-confiance" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#une-astuce-pas-ch%c3%a8re-avant-dentra%c3%aener--recalibrer-la-confiance" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Regardez à nouveau le tableau : pour Kev et Laya typed-decisions, le problème est moins « de mauvaises réponses » que « de bonnes réponses données avec 40 % de confiance ». Et mon routeur pénalise la faible confiance, c&rsquo;est voulu. Un modèle qui a raison mais qui doute coûte quand même de l&rsquo;argent.</p>
+<p>La solution classique, c&rsquo;est le <strong>temperature scaling</strong> : diviser les logits par une constante <em>T</em> avant le softmax. Ça ne change pas l&rsquo;option gagnante, seulement l&rsquo;assurance avec laquelle le modèle la donne. J&rsquo;ai ajouté une <code>temperature</code> optionnelle par fournisseur dans system-one-router, et j&rsquo;ai ajusté <em>T</em> sur la moitié des prompts en mesurant sur l&rsquo;autre moitié (20 découpages aléatoires) :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Kev-0.8B</th>
+					<th>Laya typed-decisions</th>
+					<th>Von 1.3</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>T ajusté</td>
+					<td>0,47</td>
+					<td>0,43</td>
+					<td>2,47</td>
+			</tr>
+			<tr>
+					<td>Erreur de calibration, avant → après</td>
+					<td>0,349 → <strong>0,059</strong></td>
+					<td>0,509 → 0,072</td>
+					<td>0,226 → 0,236</td>
+			</tr>
+			<tr>
+					<td>Même route que la référence, avant → après</td>
+					<td>22 % → <strong>39 %</strong></td>
+					<td>12 % → 25 %</td>
+					<td>48 % → 36 %</td>
+			</tr>
+	</tbody>
+</table>
+<p>Avec <em>T</em> = 0,47, Kev est aussi bien calibré que Jev (0,059 contre 0,068). Pour Von, ça n&rsquo;aide pas : ses erreurs sont des erreurs <em>confiantes</em>, et aucun recalibrage ne peut distinguer une mauvaise réponse confiante d&rsquo;une bonne réponse confiante. Une réserve honnête : 80 prompts, c&rsquo;est peu, prenez donc ces valeurs comme un point de départ.</p>
+<p>Mais même un Kev parfaitement calibré ne retrouve la route de référence que 39 % du temps. Le goulot d&rsquo;étranglement s&rsquo;est déplacé : <strong>pour tous les modèles ouverts, le sujet n&rsquo;est plus le point faible ; ce sont la complexité et le risque.</strong> Et aucune température n&rsquo;apprendra à un modèle ce que « complexité 2 » veut dire <em>dans ma configuration</em>. Pour ça, il faut de l&rsquo;entraînement.</p>
+
+<h2 class="relative group">Fine-tuner Laya sur un MacBook
+    <div id="fine-tuner-laya-sur-un-macbook" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#fine-tuner-laya-sur-un-macbook" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le README de Laya est très direct là-dessus : sur le benchmark typed-decisions, les checkpoints de base sont proches du hasard en zero-shot (0,36 contre une base aléatoire de 0,32), et le checkpoint fine-tuné atteint 0,766, au-dessus des 0,727 publiés pour Jev. Convai fournit deux chemins d&rsquo;entraînement : un notebook Kaggle pour deux GPU T4 gratuits, et un <a href="https://github.com/NandhaKishorM/laya/blob/v0.3.24/notebooks/laya_finetune_typed_decisions_mps.py"  target="_blank" rel="noreferrer">script autonome pour Apple Silicon</a>. La méthode s&rsquo;appelle RLCD : une étape de policy gradient dont la récompense est une <em>règle de score propre</em> (elle récompense une probabilité à la fois juste et honnête), combinée à une simple cross-entropy, puis un ajustement de température par type de question. J&rsquo;ai lu le script avant de le lancer, comme pour le paquet : des téléchargements Hugging Face, des safetensors, pas de code distant.</p>
+
+<h3 class="relative group">Première règle : entraîner sur ses propres étiquettes, pas sur celles de Jev
+    <div id="première-règle--entraîner-sur-ses-propres-étiquettes-pas-sur-celles-de-jev" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#premi%c3%a8re-r%c3%a8gle--entra%c3%aener-sur-ses-propres-%c3%a9tiquettes-pas-sur-celles-de-jev" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Dans l&rsquo;article sur le routeur, mon plan était de <em>« fine-tuner Laya sur les décisions de Jev enregistrées »</em>. Le mode shadow les journalisait même pour moi. J&rsquo;ai abandonné ce plan : entraîner un modèle sur les réponses de Jev, c&rsquo;est exactement la distillation qu&rsquo;interdisent les conditions de TypeSafe. Et, à la réflexion, c&rsquo;était de toute façon le mauvais objectif. Je ne veux pas une copie de Jev ; je veux un modèle qui sait ce que « complexité 2 » veut dire <em>dans ma configuration</em>.</p>
+<p>Les étiquettes doivent donc être les miennes. Pour cette expérience, il me fallait plus que les 80 prompts du benchmark (qui doivent rester un jeu de test), alors j&rsquo;ai fait écrire à l&rsquo;agent <strong>480 nouveaux prompts étiquetés</strong> : 48 par sujet, complexité de 0 à 3, risque de 0 à 2, 10 % avec des secrets ou des données personnelles (manifestement faux), 45 en français, italien, espagnol ou allemand, 30 longs avec des stack traces ou des diffs, quelques injections de prompt. Puis j&rsquo;ai vérifié qu&rsquo;ils ne recoupent pas le benchmark : la paire la plus proche partage un tiers de ses mots (« fix it » contre « deploy it »). Dans la vraie vie, la meilleure source, c&rsquo;est votre propre trafic : des requêtes journalisées, étiquetées à la main, plus les résultats de vérification et de retour que la passerelle enregistre déjà.</p>
+
+<h3 class="relative group">Étape 1 : installation (5 secondes et 800 Mo)
+    <div id="étape-1--installation-5-secondes-et-800-mo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#%c3%a9tape-1--installation-5-secondes-et-800-mo" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uv venv --python 3.12 train/.venv
+</span></span><span class="line"><span class="cl">uv pip install --python train/.venv/bin/python <span class="nv">laya</span><span class="o">==</span>0.3.24 datasets pyyaml
+</span></span><span class="line"><span class="cl">mkdir -p train/work <span class="o">&amp;&amp;</span> <span class="nb">cd</span> train/work
+</span></span><span class="line"><span class="cl">curl -sLO https://raw.githubusercontent.com/NandhaKishorM/laya/v0.3.24/notebooks/laya_finetune_typed_decisions_mps.py
+</span></span><span class="line"><span class="cl"><span class="c1"># uniquement le checkpoint anglais, pas tout le dépôt</span>
+</span></span><span class="line"><span class="cl">../.venv/bin/python -c <span class="s2">&#34;from huggingface_hub import snapshot_download as s; \
+</span></span></span><span class="line"><span class="cl"><span class="s2">  s(&#39;convaiinnovations/laya&#39;, local_dir=&#39;laya_base&#39;, \
+</span></span></span><span class="line"><span class="cl"><span class="s2">    allow_patterns=[&#39;model.safetensors&#39;,&#39;rl_agent_config.json&#39;,&#39;encoder/*&#39;,&#39;tokenizer/*&#39;])&#34;</span></span></span></code></pre></div></div>
+
+<h3 class="relative group">Étape 2 : transformer les étiquettes en éléments d&rsquo;entraînement
+    <div id="étape-2--transformer-les-étiquettes-en-éléments-dentraînement" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#%c3%a9tape-2--transformer-les-%c3%a9tiquettes-en-%c3%a9l%c3%a9ments-dentra%c3%aenement" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>C&rsquo;est l&rsquo;étape où il est facile de se tromper subtilement. Le modèle doit être entraîné sur <strong>exactement</strong> ce qu&rsquo;il verra à l&rsquo;inférence : la même formulation des questions, les mêmes options dans le même ordre, la même forme de state. <code>train/build_items.py</code> importe donc le <code>build_sequence</code> de Laya lui-même et reconstruit mot pour mot les quatre questions du routeur. Un piège que je n&rsquo;ai repéré qu&rsquo;en lisant le code Go : la passerelle envoie les sujets sous forme de map Go, et l&rsquo;encodeur JSON de Go <strong>trie les clés des maps</strong>. Laya voit donc les options dans l&rsquo;ordre alphabétique, pas dans l&rsquo;ordre de <code>config.yaml</code>, et les éléments d&rsquo;entraînement doivent suivre le même ordre.</p>
+<p>Chaque prompt devient quatre éléments (sujet, complexité, risque, données privées). Les cibles sont les étiquettes avec un peu de lissage (90 % sur l&rsquo;étiquette, le reste surtout sur les niveaux voisins pour les scores), parce que des cibles à 100 % apprennent à un modèle à être trop sûr de lui :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">train/.venv/bin/python train/build_items.py train/data/train_cases.json train/work/route_items.pt
+</span></span><span class="line"><span class="cl"><span class="m">1920</span> items from <span class="m">480</span> cases -&gt; train/work/route_items.pt <span class="o">(</span>skipped 0<span class="o">)</span></span></span></code></pre></div></div>
+
+<h3 class="relative group">Étape 3 : l&rsquo;entraînement (41 minutes)
+    <div id="étape-3--lentraînement-41-minutes" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#%c3%a9tape-3--lentra%c3%aenement-41-minutes" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>La recommandation de Convai pour un MacBook de 16 Go : un exemple à la fois, avec des gradients accumulés sur 32 :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nb">cd</span> train/work
+</span></span><span class="line"><span class="cl">../.venv/bin/python laya_finetune_typed_decisions_mps.py --model-dir ./laya_base <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --items ./route_items.pt --output-dir ./laya-route <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --micro-batch <span class="m">1</span> --grad-accum <span class="m">32</span> --epochs <span class="m">4</span></span></span></code></pre></div></div>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">00:10:39 Using legacy cached training items without metadata: route_items.pt
+</span></span><span class="line"><span class="cl">00:10:40 Device: mps
+</span></span><span class="line"><span class="cl">00:10:40 Training items: 1728; calibration items: 192
+</span></span><span class="line"><span class="cl">00:10:40 micro_batch=1; grad_accum=32; epochs=4
+</span></span><span class="line"><span class="cl">00:11:18 epoch 1/4, step 100, loss=0.9694
+</span></span><span class="line"><span class="cl">...
+</span></span><span class="line"><span class="cl">00:21:04 Epoch 1/4 complete; avg_loss=0.6999
+</span></span><span class="line"><span class="cl">00:31:16 Epoch 2/4 complete; avg_loss=0.2924
+</span></span><span class="line"><span class="cl">00:41:27 Epoch 3/4 complete; avg_loss=0.0979
+</span></span><span class="line"><span class="cl">00:51:44 Epoch 4/4 complete; avg_loss=0.1023
+</span></span><span class="line"><span class="cl">00:51:47 Running temperature calibration ...
+</span></span><span class="line"><span class="cl">00:52:01 Model saved to ./laya-route
+</span></span><span class="line"><span class="cl">00:52:01 Temperatures: [1.25038480758667, 1.4553054571151733, 1.0085362195968628]</span></span></code></pre></div></div>
+<p>(La ligne « legacy cached items » est normale : quand <code>--items</code> existe déjà, le script saute son propre dataset.) Le script met de côté 10 % des éléments pour l&rsquo;ajustement de la température, ce qui va servir dans une minute.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Apple M4, 16 Go, rien d&rsquo;autre en cours</th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Durée réelle, 4 epochs</td>
+					<td><strong>41,5 minutes</strong>, environ 10,3 minutes par epoch</td>
+			</tr>
+			<tr>
+					<td>Vitesse</td>
+					<td>~0,36 s par élément d&rsquo;entraînement</td>
+			</tr>
+			<tr>
+					<td>Pic d&rsquo;empreinte mémoire</td>
+					<td><strong>15,4 Go</strong> : fermez le navigateur</td>
+			</tr>
+			<tr>
+					<td>Résultat</td>
+					<td>un checkpoint de 1,6 Go</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Combien de temps ça prendrait chez vous ?</strong> Avec des prompts courts comme les miens, comptez environ 0,36 s par élément et par epoch, et quatre éléments par prompt étiqueté : 4 epochs sur <em>N</em> prompts prennent à peu près <em>N</em> × 6 secondes. 500 prompts : moins d&rsquo;une heure. 2 000 prompts : environ 3 heures, une nuit. Pour comparer, j&rsquo;ai aussi lancé la recette officielle sur son propre dataset (6 000 éléments, avec des states plus longs) : elle tournait à 0,58 s par élément, ses 4 epochs prendraient donc environ <strong>3,6 heures</strong> sur ce portable. J&rsquo;ai mesuré les 700 premières étapes et je l&rsquo;ai arrêtée là. Deux choses que j&rsquo;ai essayées et qui n&rsquo;ont pas aidé : des micro-batches de 8 étaient <em>plus lents</em> sur 16 Go, pas plus rapides, et faire tourner quoi que ce soit de lourd en même temps (mon rejeu Home Assistant, plus bas) ralentissait visiblement les deux.</p>
+
+<h3 class="relative group">Étape 4 : est-ce que ça marche ?
+    <div id="étape-4--est-ce-que-ça-marche-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#%c3%a9tape-4--est-ce-que-%c3%a7a-marche-" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le sidecar a gagné une option <code>--checkpoint NAME=DIR</code> pour servir un checkpoint local, et le benchmark un fournisseur <code>laya:NAME</code> correspondant :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sidecar/.venv/bin/python sidecar/laya_server.py --checkpoint laya-route<span class="o">=</span>train/work/laya-route <span class="p">&amp;</span>
+</span></span><span class="line"><span class="cl">go run ./cmd/bench -providers jev,laya,laya:laya-route</span></span></code></pre></div></div>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">                                          jev                   laya        laya:laya-route
+</span></span><span class="line"><span class="cl">topic accuracy                          88.8%                  58.8%                  85.0%
+</span></span><span class="line"><span class="cl">  topic acc · tricky                    42.9%                  28.6%                 100.0%
+</span></span><span class="line"><span class="cl">complexity exact / ±1          72.5% / 100.0%         45.0% /  98.8%         72.5% /  98.8%
+</span></span><span class="line"><span class="cl">risk exact                              61.3%                  31.2%                  68.8%
+</span></span><span class="line"><span class="cl">confident (≥ threshold) share           85.0%                  12.5%                   0.0%
+</span></span><span class="line"><span class="cl">ECE (lower = better calibrated)         0.070                  0.171                  0.311
+</span></span><span class="line"><span class="cl">route = gold-label route                72.5%                  20.0%                  35.0%
+</span></span><span class="line"><span class="cl">under / over-provisioned               3 / 19                 3 / 61                 1 / 51</span></span></code></pre></div></div>
+<p>Le bond en précision est bien réel : le sujet passe de 59 % à 85 %, la complexité de 45 % à <strong>72,5 %, comme Jev</strong>, le risque de 31 % à <strong>69 %, mieux que Jev</strong>. Et puis il y a la ligne de la confiance : <strong>0 %</strong>. Pas une seule décision n&rsquo;a atteint la barre de 0,8 du routeur, qui continue donc à jouer la sécurité et surdimensionne 51 prompts. La même maladie qu&rsquo;avant, dans un modèle plus malin.</p>
+<p>La cause vient en partie de moi : le lissage des étiquettes dit au modèle « ne sois jamais sûr à plus de 90 % », et le routeur lit le champ <code>confidence</code> de Laya, plus strict que la probabilité la plus haute. La solution, c&rsquo;est la <code>temperature</code> de tout à l&rsquo;heure, mais ajustée <strong>honnêtement</strong> : pas sur le benchmark, mais sur les 192 éléments que l&rsquo;entraîneur avait mis de côté. Un petit script pose la question du sujet au checkpoint servi pour ces prompts mis de côté et cherche le <em>T</em> qui minimise la log-loss :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">train/.venv/bin/python train/fit_temperature.py train/data/train_cases.json train/work/route_items.pt
+</span></span><span class="line"><span class="cl"><span class="m">52</span> held-out cases, topic accuracy 79%, log-loss 0.766 at <span class="nv">T</span><span class="o">=</span><span class="m">1</span> -&gt; 0.748 at <span class="nv">T</span><span class="o">=</span>0.87
+</span></span><span class="line"><span class="cl">go run ./cmd/bench -providers laya,laya:laya-route -temperature laya:laya-route<span class="o">=</span>0.87</span></span></code></pre></div></div>
+<p>La colonne Jev vient du run de la même nuit, d&rsquo;où les petites différences avec le tableau du début (0,070 au lieu de 0,068, par exemple).</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th><strong>Jev 1.13</strong></th>
+					<th>Laya zero-shot</th>
+					<th>Laya fine-tuné</th>
+					<th><strong>Laya fine-tuné, T = 0,87</strong></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Sujet correct</td>
+					<td><strong>89 %</strong></td>
+					<td>59 %</td>
+					<td>85 %</td>
+					<td>85 %</td>
+			</tr>
+			<tr>
+					<td>Complexité exacte</td>
+					<td><strong>72,5 %</strong></td>
+					<td>45 %</td>
+					<td><strong>72,5 %</strong></td>
+					<td><strong>72,5 %</strong></td>
+			</tr>
+			<tr>
+					<td>Risque exact</td>
+					<td>61 %</td>
+					<td>31 %</td>
+					<td><strong>69 %</strong></td>
+					<td><strong>69 %</strong></td>
+			</tr>
+			<tr>
+					<td>Réponses confiantes (≥ 0,8)</td>
+					<td>85 % (dont 94 % justes)</td>
+					<td>12,5 %</td>
+					<td>0 %</td>
+					<td>86 % (dont 90 % justes)</td>
+			</tr>
+			<tr>
+					<td>Erreur de calibration</td>
+					<td><strong>0,070</strong></td>
+					<td>0,171</td>
+					<td>0,311</td>
+					<td>0,082</td>
+			</tr>
+			<tr>
+					<td>Même route que la référence</td>
+					<td><strong>72,5 %</strong></td>
+					<td>20 %</td>
+					<td>35 %</td>
+					<td>64 %</td>
+			</tr>
+			<tr>
+					<td>Modèle moins cher / plus cher que la référence</td>
+					<td>3 / 19</td>
+					<td>3 / 61</td>
+					<td>1 / 51</td>
+					<td>9 / 20</td>
+			</tr>
+			<tr>
+					<td>Coût modèle estimé (référence 1,18 $)</td>
+					<td>1,35 $</td>
+					<td>1,74 $</td>
+					<td>1,80 $</td>
+					<td><strong>1,28 $</strong></td>
+			</tr>
+			<tr>
+					<td>Latence de décision p50 (GPU M4)</td>
+					<td>250 ms</td>
+					<td>283 ms</td>
+					<td>308 ms</td>
+					<td>319 ms</td>
+			</tr>
+			<tr>
+					<td>Coût de la décision</td>
+					<td>0,04 $ / 1k</td>
+					<td>0 $</td>
+					<td>0 $</td>
+					<td>0 $</td>
+			</tr>
+	</tbody>
+</table>
+<p>De 20 % à <strong>64 %</strong> de routes identiques à la référence, avec une calibration presque aussi bonne que celle de Jev, et un coût routé légèrement <em>inférieur</em> à celui de Jev. Pour 41 minutes sur un portable et 480 prompts étiquetés, c&rsquo;est bien plus que ce que j&rsquo;attendais. De tous les modèles ouverts que j&rsquo;ai testés, c&rsquo;est le premier que j&rsquo;envisagerais vraiment de brancher sur la passerelle.</p>
+<p>Maintenant les réserves, parce qu&rsquo;elles comptent :</p>
+<ul>
+<li><strong>L&rsquo;étiqueteur est le même.</strong> Les 480 prompts d&rsquo;entraînement et les 80 étiquettes de référence ont été écrits par le même genre d&rsquo;étiqueteur (un agent LLM qui suit les mêmes conventions). Une partie du gain vient du fait que le modèle apprend l&rsquo;idée que <em>cet</em> étiqueteur se fait de la complexité et du risque. C&rsquo;est tout l&rsquo;intérêt du fine-tuning (c&rsquo;est l&rsquo;idée de ma configuration, pas une idée générique), mais c&rsquo;est aussi pour ça qu&rsquo;il peut battre Jev sur le risque. Sur les étiquettes de quelqu&rsquo;un d&rsquo;autre, l&rsquo;écart serait plus faible.</li>
+<li><strong>Les groupes sont minuscules.</strong> 100 % sur le groupe « piégeux », ça sonne bien, mais ça fait 7 prompts.</li>
+<li><strong>Il est moins prudent que Jev.</strong> 9 prompts partent vers un modèle plus faible que la référence, contre 3 pour Jev. C&rsquo;est le sens d&rsquo;erreur que j&rsquo;aime le moins. Un <code>confidence_threshold</code> ou une température plus élevés échangeraient un peu d&rsquo;économies contre de la sécurité.</li>
+<li><strong>Jev gagne toujours sur la partie difficile</strong> : quand il est sûr, il a raison 94 % du temps, et il le fait en zero-shot, sur n&rsquo;importe quelle question que vous inventerez demain. Mon Laya est bon sur <em>ces quatre questions-là</em>. Posez-lui autre chose, et vous retrouvez le modèle de base.</li>
+</ul>
+<p>La recette, les scripts et les prompts étiquetés sont dans le dépôt : <a href="https://github.com/mmornati/system-one-router/blob/main/docs/fine-tuning.md"  target="_blank" rel="noreferrer">docs/fine-tuning.md</a>.</p>
+
+<h2 class="relative group">Retour à la maison : Laya peut-il juger mes automatisations ?
+    <div id="retour-à-la-maison--laya-peut-il-juger-mes-automatisations-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#retour-%c3%a0-la-maison--laya-peut-il-juger-mes-automatisations-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le routeur est un cas d&rsquo;usage. L&rsquo;autre, celui qui tourne 24 h/24, c&rsquo;est ma maison : depuis <a href="https://blog.mornati.net/fr/jev-home-assistant-un-modele-de-decision-pour-mes-automatisations/" >le premier article sur Home Assistant</a>, Jev répond aux questions « est-ce que c&rsquo;est normal ? » que mes règles à seuils ne savent pas trancher, toujours à côté de la règle, d&rsquo;abord en mode shadow. Dans le <a href="https://blog.mornati.net/fr/jev-home-assistant-historique-retour-et-la-question-du-modele-local/" >deuxième</a>, un lecteur sur Mastodon demandait pourquoi ne pas utiliser un petit modèle local, et j&rsquo;avais expliqué pourquoi je n&rsquo;étais pas passé en local sur un mini PC N100. C&rsquo;était le bon moment pour vérifier cette réponse avec des chiffres plutôt qu&rsquo;avec des arguments.</p>
+
+<h3 class="relative group">D&rsquo;abord, comment Jev s&rsquo;en sort dans la maison
+    <div id="dabord-comment-jev-sen-sort-dans-la-maison" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#dabord-comment-jev-sen-sort-dans-la-maison" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le tableau de bord a été remis à zéro le dimanche 27 septembre, voici donc une semaine des nouveaux prompts (avec l&rsquo;historique compact et la ligne de base d&rsquo;humidité du deuxième article), tirée directement de l&rsquo;instance en production :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Décision</th>
+					<th>Interrogée</th>
+					<th>En désaccord avec la règle</th>
+					<th>Retour « qui avait raison ? »</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>VMC (choix de la vitesse)</td>
+					<td>265</td>
+					<td><strong>17</strong> (6 %)</td>
+					<td>Jev 3, règle 0</td>
+			</tr>
+			<tr>
+					<td>Volets contre chaleur (oui/non par volet)</td>
+					<td>198</td>
+					<td>6 (3 %)</td>
+					<td>—</td>
+			</tr>
+			<tr>
+					<td>Arrosage ce soir ?</td>
+					<td>5</td>
+					<td>0</td>
+					<td>—</td>
+			</tr>
+			<tr>
+					<td>Simulation de présence (choix de la pièce)</td>
+					<td>4</td>
+					<td>4</td>
+					<td>—</td>
+			</tr>
+			<tr>
+					<td>Lessive, eau, chute de température, chauffe-eau</td>
+					<td>6</td>
+					<td>0</td>
+					<td>—</td>
+			</tr>
+	</tbody>
+</table>
+<p>La VMC, c&rsquo;est la ligne intéressante. Dans le deuxième article, elle était en désaccord avec la règle à <strong>chaque appel</strong>, toujours avec une confiance trop basse pour agir. Avec l&rsquo;historique dans le prompt, elle n&rsquo;est plus en désaccord que 6 % du temps, et sur les trois désaccords auxquels j&rsquo;ai répondu depuis la notification du téléphone, Jev avait raison les trois fois (l&rsquo;un d&rsquo;eux, une douche vendredi soir, fait partie des exemples plus bas). La simulation de présence est nouvelle et encore dans sa phase « Jev et la règle choisissent des pièces différentes », ce qui est normal : la règle y fait un tirage aléatoire pondéré, un désaccord est donc attendu.</p>
+<p>Côté coût, rien n&rsquo;a changé : hier, 84 appels, 118k tokens en entrée, <strong>un demi-centime</strong>.</p>
+
+<h3 class="relative group">Rejouer 80 vraies décisions de la maison à travers Laya
+    <div id="rejouer-80-vraies-décisions-de-la-maison-à-travers-laya" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#rejouer-80-vraies-d%c3%a9cisions-de-la-maison-%c3%a0-travers-laya" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Pour comparer Laya à Jev sur des questions <em>de la maison</em> plutôt que sur des prompts de routage, il me fallait les vraies requêtes. Home Assistant ne journalise que le résultat de chaque décision (« jev=True (p=0.71) rule=False »), pas les faits envoyés, alors j&rsquo;ai demandé à Claude Code de les reconstruire, en lecture seule :</p>
+<ul>
+<li>les définitions des questions (instructions, options, seuils) viennent directement du dépôt de ma configuration ;</li>
+<li>les faits actuels ont été rendus sur l&rsquo;instance en production avec les vrais templates ;</li>
+<li>les moments passés, en particulier les désaccords journalisés, ont été reconstruits à partir du logbook, du capteur de timeline et des relevés du recorder. Pour 11 des 19 moments journalisés, un nouvel appel à Jev a reproduit la probabilité journalisée à ±0,1 près : la plupart des reconstructions sont donc fidèles, mais pas toutes ;</li>
+<li>chaque payload est parti vers Jev, vers Laya anglais et vers Laya multilingue, ces deux derniers sur le <strong>CPU avec 4 threads</strong>, pour se rapprocher de mon N100 à 4 cœurs.</li>
+</ul>
+<p>80 payloads au total, 80 appels à Jev, 0,0043 $. Les résultats, avec chaque réponse convertie en oui/non au seuil que l&rsquo;automatisation utilise vraiment (0,6 pour la VMC, 0,7 pour les volets et l&rsquo;arrosage, 0,8 pour l&rsquo;eau) :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Décision</th>
+					<th>n</th>
+					<th>Laya anglais = Jev</th>
+					<th>Laya multilingue = Jev</th>
+					<th>p de Jev</th>
+					<th>p de Laya anglais</th>
+					<th>p de Laya multilingue</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>VMC</td>
+					<td>19</td>
+					<td>15</td>
+					<td>4</td>
+					<td>0,07 – 0,75</td>
+					<td>0,52 – 0,61</td>
+					<td>1,00, toujours</td>
+			</tr>
+			<tr>
+					<td>Volets</td>
+					<td>18</td>
+					<td>15</td>
+					<td>3</td>
+					<td>0,14 – 0,86</td>
+					<td>0,54 – 0,57</td>
+					<td>0,72 – 0,99</td>
+			</tr>
+			<tr>
+					<td>Débit d&rsquo;eau</td>
+					<td>15</td>
+					<td>12</td>
+					<td>4</td>
+					<td>0,09 – 0,85</td>
+					<td>0,46 – 0,54</td>
+					<td>0,85 – 0,98</td>
+			</tr>
+			<tr>
+					<td>Arrosage</td>
+					<td>12</td>
+					<td>12</td>
+					<td>0</td>
+					<td>0,12 – 0,61</td>
+					<td>0,52 – 0,54</td>
+					<td>0,98 – 0,99</td>
+			</tr>
+	</tbody>
+</table>
+<p>Ne vous laissez pas tromper par la colonne « Laya anglais = Jev ». Laya anglais répond <strong>environ 0,5 à tout</strong> : ses probabilités vont de 0,46 à 0,61 sur 64 questions oui/non. Il n&rsquo;est « d&rsquo;accord » avec Jev que parce que 0,5 est sous tous les seuils : il n&rsquo;agit jamais, et Jev non plus, la plupart du temps. Sa corrélation de rang avec les probabilités de Jev est même légèrement négative sur la VMC et les volets. Le checkpoint multilingue a le problème inverse : il dit <strong>oui</strong> à presque tout, avec une grande confiance, y compris à « la lumière de la cuisine est-elle allumée ? » quand l&rsquo;état indique qu&rsquo;elle est éteinte.</p>
+<p>Quatre moments pour rendre ça concret :</p>
+<ul>
+<li><strong>Vendredi 20 h 00, une douche.</strong> L&rsquo;humidité de la salle de bain de l&rsquo;étage passe de 67 % à 82 %, l&rsquo;air extérieur est plus sec que l&rsquo;air intérieur. Jev : 0,75, booster la VMC (et j&rsquo;avais répondu « Jev avait raison » sur mon téléphone ce soir-là). Laya anglais : 0,52, non. Laya multilingue : 1,00.</li>
+<li><strong>Vendredi 19 h 56, 11 L/min d&rsquo;eau</strong> juste après notre retour à la maison. Jev : normal (0,67), cause « douche ou bain » à 0,93. Laya anglais : 0,49, cause « autre » à 0,06. Laya multilingue : 0,96, cause « chasse d&rsquo;eau qui coule ».</li>
+<li><strong>Une fuite nocturne.</strong> 0,8 L/min, plat, pendant des heures, à 4 h 30, aucun changement d&rsquo;humidité nulle part. Jev : 0,11, suspect, cause « fuite ». Laya multilingue : <strong>0,97, normal</strong>. C&rsquo;est au-dessus de la barre de 0,9 pour les fuites : en mode active, il aurait <em>supprimé l&rsquo;alerte de fuite</em>. C&rsquo;est celle-là qui coûterait de l&rsquo;argent.</li>
+<li><strong>Après-midi chaud, salon</strong>, 27,8 °C dehors et plein soleil. Jev : 0,86, baisser les volets. Laya anglais : 0,54. Laya multilingue : 0,99, mais il disait aussi 0,94–0,97 les jours frais et pluvieux.</li>
+</ul>
+<p>Et le côté pratique :</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Jev (réseau)</th>
+					<th>Laya anglais, CPU 4 threads</th>
+					<th>Laya multilingue, CPU 4 threads</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Latence, médiane / p95</td>
+					<td>310 / 479 ms</td>
+					<td>684 / 2 221 ms</td>
+					<td>329 / 1 635 ms</td>
+			</tr>
+			<tr>
+					<td>Eau (3 questions en un appel)</td>
+					<td>315 ms</td>
+					<td>1 487 ms</td>
+					<td>1 435 ms</td>
+			</tr>
+			<tr>
+					<td>Payloads tronqués par la fenêtre de contexte</td>
+					<td>0 / 80 (32k tokens)</td>
+					<td><strong>64 / 80</strong> (512 tokens)</td>
+					<td>34 / 80 (1 024 tokens)</td>
+			</tr>
+	</tbody>
+</table>
+<p>C&rsquo;est un cœur de M4, bien plus rapide qu&rsquo;un cœur de N100 : sur le mini PC, multipliez par « plusieurs ». Une partie du p95 est aussi de ma faute : la première tentative du fine-tuning ci-dessus tournait sur le GPU en même temps.</p>
+
+<h3 class="relative group">Là où je me suis trompé dans les articles précédents
+    <div id="là-où-je-me-suis-trompé-dans-les-articles-précédents" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#l%c3%a0-o%c3%b9-je-me-suis-tromp%c3%a9-dans-les-articles-pr%c3%a9c%c3%a9dents" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Rejouer de vraies requêtes rend humble, alors laissez-moi corriger trois choses que j&rsquo;ai écrites :</p>
+<ol>
+<li><strong>« Mes requêtes font environ 300 tokens de texte utile, ce qui rentre dans 512. »</strong> C&rsquo;était vrai pour la première version. Depuis que le deuxième article a ajouté l&rsquo;historique compact à chaque décision, les requêtes font <strong>1 000 à 1 900 tokens</strong>. La correction de « Jev n&rsquo;a pas de mémoire » est exactement ce qui les rend trop longues pour Laya anglais : il lit moins de la moitié d&rsquo;une requête VMC. Pour Jev, avec 32k tokens, ce n&rsquo;est rien.</li>
+<li><strong>« Je prendrais le checkpoint multilingue, qui lit aussi mieux les noms français de mes entités. »</strong> Les payloads sont en anglais par conception (seuls quelques noms d&rsquo;entités et « Vitesse 2 » sont en français), et le checkpoint multilingue est ici le pire des deux. La langue n&rsquo;a jamais été le problème. Et envoyer une requête plus courte, sans les séries d&rsquo;historique, n&rsquo;a aidé aucun des deux checkpoints.</li>
+<li><strong>« Quand il est confiant, il a raison. »</strong> Vrai sur les prompts de routage. Sur les questions de la maison, Laya anglais n&rsquo;est tout simplement jamais confiant, et le multilingue est confiant et se trompe. Le benchmark de routage ne s&rsquo;est pas transposé, ce qui rappelle utilement qu&rsquo;un benchmark mesure <em>ses</em> questions.</li>
+</ol>
+<p>La conclusion du deuxième article tient, chiffres à l&rsquo;appui désormais : sur mon matériel et avec mes questions, Laya en zero-shot n&rsquo;est pas une option, et ce n&rsquo;est pas une question de CPU. La maison reste sur Jev.</p>
+
+<h3 class="relative group">Les alternatives côté Home Assistant
+    <div id="les-alternatives-côté-home-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-alternatives-c%c3%b4t%c3%a9-home-assistant" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Si vous voulez quand même essayer, l&rsquo;écosystème a lui aussi bougé vite. <a href="https://github.com/AboveColin/HA-Jev"  target="_blank" rel="noreferrer">HA-Jev</a>, l&rsquo;intégration que j&rsquo;utilise (capteurs, actions <code>jev.noul</code> / <code>jev.choice</code> / <code>jev.score</code> / <code>jev.ask</code>, un agent Assist), ne fonctionne toujours qu&rsquo;avec Jev dans le cloud et s&rsquo;installe comme dépôt personnalisé HACS ; il en existe plusieurs forks. Il y a aussi des composants plus ciblés comme <a href="https://github.com/luxus/ha-conversation-jev"  target="_blank" rel="noreferrer">ha-conversation-jev</a> (un chemin rapide Jev pour les lumières, le chauffage et les volets) et « Gut Check », un bilan de santé hebdomadaire de votre installation. Pour les modèles locaux, la passerelle la plus pratique que j&rsquo;ai trouvée est <a href="https://hub.docker.com/r/psyb0t/decidealot"  target="_blank" rel="noreferrer">Decidealot</a>, un service Docker qui sert Laya, Von ou CLM derrière une API REST compatible TypeSafe : en théorie, il suffit de pointer l&rsquo;adresse personnalisée de HA-Jev dessus. Je ne l&rsquo;ai pas essayé, et après le rejeu ci-dessus, je n&rsquo;y brancherais qu&rsquo;un modèle <em>fine-tuné</em>.</p>
+
+<h2 class="relative group">La suite
+    <div id="la-suite" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-suite" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Où en sont les deux projets :</p>
+<ul>
+<li><strong>system-one-router</strong> : le Laya fine-tuné devient une vraie option pour <code>decision.provider: auto</code>, où les prompts privés sont décidés en local. Avant d&rsquo;en faire le fournisseur principal, je veux l&rsquo;entraîner sur du <em>vrai</em> trafic : quelques centaines de requêtes journalisées et étiquetées à la main, plus les résultats de vérification et de retour que la passerelle journalise déjà. Kev, qui fournit son propre <code>kev-finetune</code>, mérite le même traitement, idéalement la version 4B sur une machine plus costaude.</li>
+<li><strong>Home Assistant</strong> : la maison reste sur Jev. Le chemin vers un modèle local est désormais clair, cela dit : les réponses « qui avait raison ? » du tableau de bord et les vérifications automatiques du résultat (la pompe s&rsquo;est vraiment arrêtée, l&rsquo;alerte de fuite était ou n&rsquo;était pas une fuite) sont des étiquettes qui sont <em>les miennes</em>, pas celles de Jev. Quelques semaines de ces données, un fine-tuning avec le checkpoint multilingue et sa fenêtre de 1 024 tokens (ou un payload plus petit, l&rsquo;historique étant la partie longue), et ça devient intéressant. Au rythme actuel des désaccords, cela dit, en collecter assez prendra du temps, ce qui est aussi une bonne nouvelle pour Jev.</li>
+</ul>
+
+<h2 class="relative group">Leçons apprises
+    <div id="leçons-apprises" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le%c3%a7ons-apprises" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li><strong>Une nouvelle version n&rsquo;est pas un nouveau modèle.</strong> 18 versions de Laya, zéro changement dans les chiffres : les poids n&rsquo;avaient pas bougé. Vérifiez ce qui a réellement changé avant de relancer un benchmark, et relancez-le quand même.</li>
+<li><strong>Les modèles de décision zero-shot sont une base, pas un produit.</strong> Le README de Laya le dit lui-même, et le passage de 20 % à 64 % de bonnes routes après 41 minutes d&rsquo;entraînement le montre.</li>
+<li><strong>La calibration, c&rsquo;est la moitié du travail, encore une fois.</strong> Le modèle fine-tuné est passé de « jamais confiant » à « aussi calibré que Jev » avec un seul chiffre, <em>T</em> = 0,87. Ajustez-le sur des données mises de côté, jamais sur votre jeu de test.</li>
+<li><strong>Entraînez sur vos propres étiquettes.</strong> C&rsquo;est ce qu&rsquo;exigent les conditions de TypeSafe, et c&rsquo;est aussi ce que vous voulez vraiment : un modèle qui connaît vos définitions, pas une copie de celles de quelqu&rsquo;un d&rsquo;autre.</li>
+<li><strong>Un portable suffit.</strong> 480 prompts, 41 minutes, 15 Go de mémoire. Ce qui coûte cher, ce sont les étiquettes, pas le GPU.</li>
+<li><strong>Rejouez de vraies requêtes avant de croire un benchmark.</strong> Le benchmark de routage disait « quand Laya est confiant, il a raison ». Ma maison a dit le contraire, et l&rsquo;historique que j&rsquo;ai ajouté pour Jev rendait de toute façon les requêtes trop longues pour Laya.</li>
+</ol>
+<p>Le code, les scripts d&rsquo;entraînement et les 480 prompts étiquetés sont sur GitHub : <a href="https://github.com/mmornati/system-one-router"  target="_blank" rel="noreferrer">mmornati/system-one-router</a>, et le <a href="https://mmornati.github.io/system-one-router/"  target="_blank" rel="noreferrer">rapport de benchmark</a> est en ligne. Si vous fine-tunez un modèle de décision sur vos propres données, en particulier pour Home Assistant, j&rsquo;aimerais vraiment comparer nos notes dans les commentaires.</p>
+
+<h2 class="relative group">Comment il a été construit
+    <div id="comment-il-a-été-construit" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#comment-il-a-%c3%a9t%c3%a9-construit" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Même configuration que pour les articles précédents : une session Claude Code avec Opus 5.5. Une première session avait mis à jour Laya, ajouté Von et Kev au benchmark et ouvert la pull request. Celle-ci a vérifié ce travail, cherché les modèles plus récents, mesuré la recette d&rsquo;entraînement officielle, écrit les 480 prompts étiquetés (avec un sous-agent) et les scripts d&rsquo;entraînement, lancé le fine-tuning et les benchmarks, et rejoué les décisions Home Assistant (avec un autre sous-agent, en lecture seule sur l&rsquo;instance en production). Mon rôle a été de choisir quoi mesurer, de challenger les résultats (la ligne à 0 % de confiance a été le moment de s&rsquo;arrêter pour réfléchir), et de décider quoi garder.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/laya-vs-jev-dix-jours-plus-tard-fine-tuning-sur-un-macbook/cover.jpg"/></item></channel></rss>

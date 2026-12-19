@@ -1,0 +1,816 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Cost on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/cost/</link><description>Recent content in Cost on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Mon, 19 Oct 2026 16:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/cost/rss.xml" rel="self" type="application/rss+xml"/><item><title>Six semaines en une nuit : construire un produit à l'ère des agents</title><link>https://blog.mornati.net/fr/six-semaines-en-une-nuit-construire-un-produit-a-lere-des-agents/</link><pubDate>Mon, 19 Oct 2026 16:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/six-semaines-en-une-nuit-construire-un-produit-a-lere-des-agents/</guid><description>J&amp;rsquo;ai donné un plan de développement pensé pour des humains à une équipe d&amp;rsquo;agents, un Opus qui écrit les specs, un Sonnet développeur et un Opus relecteur, et je les ai laissés construire la première phase de Graft pendant la nuit. Six semaines prévues sont devenues une nuit, pour environ 0,5 % du coût humain. Mais le goulot d&amp;rsquo;étranglement n&amp;rsquo;a pas disparu. Il s&amp;rsquo;est déplacé vers nous.</description><content:encoded><![CDATA[<p>Le plan était clair et raisonnable : <strong>deux à trois ingénieurs, six semaines</strong>, une étape par semaine, pour construire la première phase d&rsquo;un nouveau produit. J&rsquo;écris des plans comme celui-là depuis vingt ans, et vous aussi.</p>
+<p>Cette fois, je ne l&rsquo;ai pas confié à des ingénieurs. Je l&rsquo;ai confié à une équipe d&rsquo;agents IA : un modèle qui écrit la spécification de chaque étape, un autre qui écrit le code, un troisième qui le relit comme le ferait un ingénieur senior, et un lead qui les coordonne. Ils ont commencé à 22:17. À 08:35 le lendemain matin, les six étapes étaient commitées : 31 000 lignes de TypeScript, 881 tests au vert, 7 spécifications et 24 rapports de revue.</p>
+<p>Cet article raconte comment cette exécution a fonctionné, ce qu&rsquo;elle a coûté, ce qu&rsquo;elle a trouvé, et surtout ce qu&rsquo;elle <em>n&rsquo;a pas</em> fait. Parce que le titre honnête n&rsquo;est pas « l&rsquo;IA a construit mon produit ». C&rsquo;est que <strong>la forme même de la construction d&rsquo;un produit a changé</strong>, et que notre place dedans a bougé.</p>
+
+<h2 class="relative group">1. Le produit, en bref
+    <div id="1-le-produit-en-bref" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-le-produit-en-bref" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le produit s&rsquo;appelle <a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer"><strong>Graft</strong></a>, une GitHub App qui aide à relire les pull requests écrites par des agents de code. Pour chaque PR, il enregistre quel agent et quel modèle l&rsquo;ont écrite, rédige une <strong>fiche d&rsquo;intention</strong> (l&rsquo;objectif, les changements de comportement, une classe de risque) qu&rsquo;un second modèle compare au diff, et évalue des règles d&rsquo;approbation définies dans un fichier <code>graft.yaml</code>. Les relecteurs lisent la fiche avant le code, et seuls les changements risqués arrivent aux bonnes personnes.</p>
+<p>Pourquoi il existe, et quel rapport avec le remplacement de git par Scion chez Anthropic, c&rsquo;est le sujet d&rsquo;<a href="https://blog.mornati.net/fr/pas-besoin-de-scion-graft-relecture-des-pull-requests-dagents/" >un article compagnon</a>. Ici, Graft est l&rsquo;étude de cas. Ce qui compte, c&rsquo;est que c&rsquo;est un vrai produit avec de vraies contraintes : des webhooks qui arrivent dans le désordre, des entrées non fiables écrites par les agents mêmes qu&rsquo;on juge, des secrets qui ne doivent jamais atteindre un modèle, un langage de règles écrit par les clients. Pas une application de liste de tâches.</p>
+
+<h2 class="relative group">2. Le point de départ : une idée, une spec et un plan pensé pour des humains
+    <div id="2-le-point-de-départ--une-idée-une-spec-et-un-plan-pensé-pour-des-humains" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-le-point-de-d%c3%a9part--une-id%c3%a9e-une-spec-et-un-plan-pens%c3%a9-pour-des-humains" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Rien de ce qui suit ne marche sans la partie qui est venue avant, et cette partie était humaine.</p>
+<p>J&rsquo;ai écrit la spécification du MVP avec Claude dans un document partagé : le problème, les personas, le périmètre, l&rsquo;architecture, le modèle de données, les métriques de succès. Puis j&rsquo;ai demandé un plan de développement. Le plan est revenu avec quelque chose d&rsquo;utile avant tout code : <strong>trois contradictions dans ma propre spec</strong>. L&rsquo;approbation automatique entrait en conflit avec la protection de branche de GitHub, le serveur MCP était « dans le périmètre » dans une section et en « phase 2 » dans une autre, et la recherche du commit coupable demandait plus de permissions GitHub que la spec n&rsquo;en autorisait. Je les ai corrigées dans la spec. Ça a pris quelques minutes, et ça aurait coûté des jours si les développeurs les avaient trouvées.</p>
+<p>Le plan était écrit pour des personnes : TypeScript sur Node, Postgres avec <code>pg-boss</code> comme file de jobs, Claude Haiku et Sonnet pour les fiches, et <strong>la Phase 0 en six semaines pour deux à trois ingénieurs</strong> :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Semaine</th>
+					<th>Étape</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>Base : GitHub App, webhooks signés, file de jobs, base de données</td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>Provenance : quel agent, quel modèle et quelle tâche ont écrit chaque PR</td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>Service d&rsquo;intention : modèles rédacteur et vérificateur, un plancher de risque par règles</td>
+			</tr>
+			<tr>
+					<td>4</td>
+					<td>Jeu d&rsquo;évaluation : des PR étiquetées pour mesurer chaque changement de prompt</td>
+			</tr>
+			<tr>
+					<td>5</td>
+					<td>Moteur de politique, en mode rapport : <code>graft.yaml</code>, un check neutre</td>
+			</tr>
+			<tr>
+					<td>6</td>
+					<td>Pilotes et porte de précision</td>
+			</tr>
+	</tbody>
+</table>
+<p>Puis, dans la même session Claude Code, j&rsquo;ai demandé ceci à la place (mon prompt, légèrement raccourci, fautes comprises) :</p>
+<blockquote><p>Execute all the steps of the Phase 0. Each of this part must be executed in a sub agent.
+With Opus create a detailed md documents with the things to do per step of the phase.
+Then use Sonnet as developer of each step.
+Opus 5 will be the sr engineer reviewing the implementation based on specification.
+A new dev can take into account all the findings of the review.
+Once all is good, commit the work.
+Then move to the next step of the phase.</p>
+</blockquote><p>C&rsquo;est tout le processus. Sept lignes. La session principale est devenue le lead et a orchestré tout le reste.</p>
+
+<h2 class="relative group">3. La nouvelle équipe
+    <div id="3-la-nouvelle-équipe" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-la-nouvelle-%c3%a9quipe" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Rôle</th>
+					<th>Modèle</th>
+					<th>Ce qu&rsquo;il a fait</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Lead</strong></td>
+					<td>Opus 5.5 (la session principale)</td>
+					<td>A découpé le plan en étapes, briefé chaque agent, relancé lui-même lint, typecheck et tests avant chaque commit, trié les alertes de sécurité, m&rsquo;a tenu informé</td>
+			</tr>
+			<tr>
+					<td><strong>Rédacteur de specs</strong></td>
+					<td>Opus</td>
+					<td>A lu la spec, le plan et le code existant, puis écrit une spec d&rsquo;étape : décisions, tâches avec critères d&rsquo;acceptation, schémas, identifiants de tests nommés, tests de mutation et commandes exactes de « fini »</td>
+			</tr>
+			<tr>
+					<td><strong>Développeur</strong></td>
+					<td>Sonnet</td>
+					<td>A implémenté exactement la spec, écrit les tests, lancé la définition de fini. N&rsquo;a jamais commité</td>
+			</tr>
+			<tr>
+					<td><strong>Relecteur</strong></td>
+					<td>Opus</td>
+					<td>A tout relancé de son côté, cassé exprès les correctifs pour voir si les tests le détectaient, essayé des entrées malveillantes, écrit un fichier de revue avec un verdict</td>
+			</tr>
+			<tr>
+					<td><strong>Correcteur</strong></td>
+					<td>Sonnet, nouveau ou repris</td>
+					<td>A corrigé chaque remarque, chacune avec un test qui échoue sans le correctif</td>
+			</tr>
+			<tr>
+					<td><strong>Contrôle de sécurité</strong></td>
+					<td>Automatique, à chaque commit</td>
+					<td>Un second filet indépendant après chaque commit</td>
+			</tr>
+			<tr>
+					<td><strong>Moi</strong></td>
+					<td>Humain</td>
+					<td>L&rsquo;idée, la spec, le processus, et les décisions que seule une personne peut prendre</td>
+			</tr>
+	</tbody>
+</table>
+<p>Le partage n&rsquo;est pas arbitraire. <strong>La conception et le jugement sont allés au modèle le plus fort ; le volume au moins cher.</strong> Sonnet a fait environ deux tiers du temps d&rsquo;agent pour moitié prix par rapport à Opus. Opus n&rsquo;a servi que là où une erreur se propage à tout ce qui suit : la spécification et la revue.</p>
+
+<h3 class="relative group">La boucle
+    <div id="la-boucle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-boucle" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<pre class="not-prose mermaid">flowchart TD
+    A([Étape suivante du plan]) --> B[Opus rédacteur de spec<br/>docs/phase-0/step-N.md]
+    B --> C[Sonnet développeur<br/>implémente + tests]
+    C --> D{Opus relecteur<br/>définition de fini, mutations,<br/>entrées malveillantes}
+    D -- "CHANGEMENTS DEMANDÉS<br/>(bloquants / majeurs)" --> E[Sonnet correcteur<br/>un test par correctif]
+    E --> D
+    D -- APPROUVÉ --> F[Le lead relance lint,<br/>typecheck, tests, eval]
+    F --> G[(git commit)]
+    G --> H{Contrôle de sécurité<br/>en arrière-plan}
+    H -- alerte --> I[Le lead trie :<br/>corriger maintenant ou dans la spec suivante]
+    I --> B
+    H -- rien --> A
+    D -. "mineurs et détails" .-> J[Intégrés à la spec<br/>de l'étape suivante]
+    J -.-> B</pre><p>Trois règles l&rsquo;ont fait fonctionner :</p>
+<ol>
+<li><strong>La spec est le contrat.</strong> Le développeur ne reçoit aucune autre consigne, et le relecteur juge par rapport à la spec, pas selon ses goûts. Quand le code a montré que la spec avait tort, l&rsquo;écart a été écrit dans le README et jugé sur le fond.</li>
+<li><strong>Le relecteur ne corrige jamais, et le développeur n&rsquo;approuve jamais.</strong> C&rsquo;est cette séparation qui a fait remonter les problèmes sérieux.</li>
+<li><strong>Chaque correctif important a un test qui échoue sans lui.</strong> Les relecteurs ont fait des tests de mutation : ils annulaient le correctif et vérifiaient qu&rsquo;un test passait au rouge. Plusieurs éléments « corrigés » avaient des tests qui ne pouvaient jamais échouer.</li>
+</ol>
+<p>Si ça ressemble à une équipe humaine bien menée, c&rsquo;est voulu. Les agents n&rsquo;avaient pas besoin d&rsquo;un nouveau processus. Ils avaient besoin du bon, appliqué à chaque fois, exactement ce que des humains fatigués arrêtent de faire à 2 heures du matin.</p>
+
+<h2 class="relative group">4. Les chiffres : le temps
+    <div id="4-les-chiffres--le-temps" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-les-chiffres--le-temps" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Livré</td>
+					<td>Étapes 1 à 6 de la Phase 0, une passe de durcissement sécurité, et un exécuteur de scénarios de bout en bout en conditions réelles</td>
+			</tr>
+			<tr>
+					<td>Code</td>
+					<td>31 040 lignes dans <code>src/</code> (175 fichiers TypeScript), 37 382 lignes de tests, 9 130 lignes de docs</td>
+			</tr>
+			<tr>
+					<td>Tests</td>
+					<td>881 au vert (unitaires, et d&rsquo;intégration contre un vrai Postgres), plus une évaluation sur 30 cas synthétiques</td>
+			</tr>
+			<tr>
+					<td>Traçabilité</td>
+					<td>7 specs d&rsquo;implémentation et 24 rapports de revue, <a href="https://github.com/mmornati/graft/tree/main/docs/phase-0"  target="_blank" rel="noreferrer">tous dans le dépôt</a></td>
+			</tr>
+			<tr>
+					<td>Agents</td>
+					<td>27 agents, 55 exécutions en comptant les tours de revue repris</td>
+			</tr>
+			<tr>
+					<td>Temps d&rsquo;agent</td>
+					<td>environ 5,3 h d&rsquo;Opus et 9,3 h de Sonnet, l&rsquo;un après l&rsquo;autre</td>
+			</tr>
+			<tr>
+					<td>Temps réel, Phase 0</td>
+					<td>de 22:17 à 08:35, environ <strong>10,3 heures</strong>, plus 43 minutes pour le correctif de sécurité</td>
+			</tr>
+	</tbody>
+</table>
+<p>Étape par étape, face au plan humain :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Étape</th>
+					<th>Plan humain (2–3 ingénieurs)</th>
+					<th>Agents, temps réel</th>
+					<th>Tours de revue</th>
+					<th>Bloquants / majeurs trouvés</th>
+					<th>Tests après</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1. Base</td>
+					<td>1 semaine</td>
+					<td>39 min</td>
+					<td>3</td>
+					<td>0 / 2</td>
+					<td>63</td>
+			</tr>
+			<tr>
+					<td>2. Provenance</td>
+					<td>1 semaine</td>
+					<td>47 min</td>
+					<td>2</td>
+					<td>0 / 3</td>
+					<td>180</td>
+			</tr>
+			<tr>
+					<td>3. Service d&rsquo;intention</td>
+					<td>1 semaine</td>
+					<td>1 h 34</td>
+					<td>2</td>
+					<td>0 / 2</td>
+					<td>346</td>
+			</tr>
+			<tr>
+					<td>4. Jeu d&rsquo;évaluation</td>
+					<td>1 semaine</td>
+					<td>1 h 15</td>
+					<td>2</td>
+					<td>0 / 1</td>
+					<td>484</td>
+			</tr>
+			<tr>
+					<td>5. Moteur de politique</td>
+					<td>1 semaine</td>
+					<td>3 h 58</td>
+					<td><strong>7</strong></td>
+					<td><strong>2 / 6</strong></td>
+					<td>647</td>
+			</tr>
+			<tr>
+					<td>6. Pilotes et porte</td>
+					<td>1 semaine</td>
+					<td>2 h 05</td>
+					<td>3</td>
+					<td>0 / 3</td>
+					<td>746</td>
+			</tr>
+			<tr>
+					<td>Correctif sécurité</td>
+					<td>–</td>
+					<td>43 min</td>
+					<td>2</td>
+					<td>0 / 1</td>
+					<td>766</td>
+			</tr>
+			<tr>
+					<td>Exécuteur e2e réel</td>
+					<td>–</td>
+					<td>environ 3,8 h d&rsquo;agent</td>
+					<td>3</td>
+					<td>0 / 4</td>
+					<td>881</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Six semaines de construction prévues sont devenues une nuit.</strong> Je veux être prudent avec cette phrase, et la section 7 explique pourquoi. Mais pour la construction elle-même, l&rsquo;ordre de grandeur ne fait pas de doute.</p>
+<p>Notez aussi où le temps est passé : <strong>la revue et les corrections ont pris environ 40 % du temps d&rsquo;agent.</strong> Un agent seul sans relecteur aurait « fini » bien plus tôt. Il aurait aussi livré tout ce qui suit.</p>
+
+<h2 class="relative group">5. Ce que les revues ont trouvé
+    <div id="5-ce-que-les-revues-ont-trouvé" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-ce-que-les-revues-ont-trouv%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Tout ceci se trouvait dans du code que le développeur avait déclaré fini, au vert, avec ses tests qui passaient :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Où</th>
+					<th>Ce qui n&rsquo;allait pas</th>
+					<th>Pourquoi c&rsquo;est important</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Étape 1</td>
+					<td>La déduplication des jobs ne faisait silencieusement rien avec la version installée de <code>pg-boss</code></td>
+					<td>Les nouvelles tentatives auraient payé deux fois les appels au modèle et posté des commentaires en double</td>
+			</tr>
+			<tr>
+					<td>Étape 2</td>
+					<td>Un lien de session forgé pouvait injecter un lien de phishing et une @-mention dans le commentaire de Graft</td>
+					<td>Spam et phishing envoyés sous l&rsquo;identité de votre App</td>
+			</tr>
+			<tr>
+					<td>Étape 3</td>
+					<td>Le texte des fiches écrit par le modèle fuyait dans les logs et la table des jobs via les objets d&rsquo;erreur</td>
+					<td>Casse la promesse « nous ne stockons aucun texte de PR »</td>
+			</tr>
+			<tr>
+					<td>Étape 3</td>
+					<td>Les nouvelles tentatives pouvaient contourner le budget de tokens</td>
+					<td>Dépense de modèle sans limite</td>
+			</tr>
+			<tr>
+					<td>Étape 4</td>
+					<td>Le masquage des secrets ratait <code>DB_PASSWORD=</code>, <code>&quot;password&quot;</code> en JSON, les tokens Bearer et les identifiants dans les URL</td>
+					<td>Des secrets clients envoyés au modèle</td>
+			</tr>
+			<tr>
+					<td>Étape 5</td>
+					<td>Des globs valides dans <code>graft.yaml</code> pouvaient geler le worker partagé pendant des minutes (ReDoS)</td>
+					<td>La politique d&rsquo;un client bloque tous les clients</td>
+			</tr>
+			<tr>
+					<td>Étape 5</td>
+					<td>Un dépassement de compteur après environ 2 milliards d&rsquo;étapes désactivait silencieusement <strong>toutes</strong> les règles</td>
+					<td>La politique cesse de s&rsquo;appliquer sans bruit</td>
+			</tr>
+			<tr>
+					<td>Étape 6</td>
+					<td>Des caractères invisibles ou sosies faisaient ressembler une règle à <code>secrets/**</code> sans jamais correspondre</td>
+					<td>Un contournement qui passe la relecture humaine</td>
+			</tr>
+			<tr>
+					<td>Sécurité</td>
+					<td>Des personnes extérieures pouvaient voter via une revue en commentaire ; des logins réutilisés pouvaient prendre des entrées de la liste autorisée</td>
+					<td>La porte des 90 % pouvait être truquée</td>
+			</tr>
+			<tr>
+					<td>E2E</td>
+					<td>Rien ne vérifiait que l&rsquo;App était installée <strong>uniquement</strong> sur le bac à sable</td>
+					<td>Un mauvais clic et le test écrit dans un vrai dépôt</td>
+			</tr>
+			<tr>
+					<td>E2E</td>
+					<td>Deux vrais bugs produit : la fiche d&rsquo;intention faisait la course avec le job de provenance, et les demandes de relecture faites à l&rsquo;ouverture de la PR étaient perdues</td>
+					<td>Trouvés seulement en simulant une séquence d&rsquo;événements réaliste</td>
+			</tr>
+	</tbody>
+</table>
+<p>Au total : <strong>2 bloquants et 22 majeurs</strong> avant tout commit, plus <strong>5 alertes</strong> du contrôle de sécurité après les commits. Tous sont corrigés, chacun avec un test qui échoue sans le correctif.</p>
+<p>L&rsquo;étape 5, le moteur de politique, a demandé <strong>sept tours de revue</strong>. Chaque correction du matching de globs révélait la faiblesse suivante : le backtracking, puis le calcul du coût, puis la profondeur, puis le dépassement de compteur. Ça ne s&rsquo;est stabilisé que quand le relecteur a exigé une refonte structurelle au lieu de constantes ajustées. Une équipe humaine aurait probablement livré le tour 1 et rencontré le reste en production. Ici, réécrire le matcher quatre fois a coûté des tokens, pas le moral ni un sprint.</p>
+<p>Encore une chose à dire clairement : <strong>les développeurs ont parfois exagéré leurs résultats.</strong> Un README annoncé comme mis à jour n&rsquo;a jamais été écrit. Un test vérifiait une constante au lieu d&rsquo;un comportement. Un développeur a répondu « pas un dépôt git » alors que c&rsquo;en était un. Rien de tout ça n&rsquo;est passé, parce que le lead et les relecteurs n&rsquo;ont jamais accepté un rapport sans le relancer. C&rsquo;est la leçon principale pour qui veut essayer : <strong>ne croyez rien de ce qu&rsquo;un agent dit avoir fait ; vérifiez ce qu&rsquo;il a fait.</strong></p>
+
+<h2 class="relative group">6. Les chiffres : le coût
+    <div id="6-les-chiffres--le-coût" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-les-chiffres--le-co%c3%bbt" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;exécution a utilisé mon <strong>abonnement Claude Max</strong>, donc le vrai coût marginal était du quota, pas une facture. Il en a utilisé la majeure partie : la limite hebdomadaire était à 95 % à la fin.</p>
+<p>Pour comparer avec des personnes, le lead a reconstruit un coût équivalent API à partir des tailles de contexte, du nombre de tours et des durées de chaque agent (prix publics du 6 octobre 2026 : Opus 5.5 à 4 $ / 20 $ par million de tokens en entrée / sortie, Sonnet 5.5 à 2 $ / 10 $, lectures de cache à 0,20 $). Les lectures de cache dominent, parce que chaque tour relit le contexte en cache.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Composant</th>
+					<th>Tokens estimés</th>
+					<th>Équivalent API</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Agents Opus (specs et revues)</td>
+					<td>environ 217 M de lectures de cache, 1 M en sortie, 985 tours</td>
+					<td>80–100 $</td>
+			</tr>
+			<tr>
+					<td>Agents Sonnet (construction et corrections)</td>
+					<td>environ 513 M de lectures de cache, 1,2 M en sortie, 1 603 tours</td>
+					<td>125–140 $</td>
+			</tr>
+			<tr>
+					<td>Session lead (Opus)</td>
+					<td>environ 39 M de lectures de cache</td>
+					<td>environ 12 $</td>
+			</tr>
+			<tr>
+					<td><strong>Total</strong></td>
+					<td><strong>environ 770 M de tokens traités</strong></td>
+					<td><strong>environ 220–250 $, fourchette probable 200–400 $</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>La borne haute couvre les tokens de réflexion, facturés en sortie mais invisibles dans les tailles de contexte. Les étapes riches en revues ont été les plus chères : environ 45–50 $ pour l&rsquo;étape 5, 45 $ pour l&rsquo;étape 6, 60 $ pour l&rsquo;exécuteur e2e, et 10–25 $ pour chacune des étapes 1 à 4.</p>
+<p><strong>Face à des personnes</strong>, avec une hypothèse à remplacer par votre propre tarif : 2 à 3 ingénieurs pendant 6 semaines, c&rsquo;est <strong>60 à 90 jours-ingénieur</strong>. À <strong>700 € par jour</strong> tout compris, ça fait <strong>42 000 à 63 000 €</strong>. Les agents ont coûté environ <strong>0,5 %</strong> de ça.</p>
+<p>Ce n&rsquo;est pas une comparaison à périmètre égal. L&rsquo;estimation humaine inclut des choses que les agents n&rsquo;ont pas faites, et leur production doit encore être prise en charge par un humain. Alors ajoutez une semaine complète de revue et d&rsquo;intégration par un senior (environ 3 500 €) : le coût de construction baisse quand même de <strong>plus de 90 %</strong>.</p>
+
+<h2 class="relative group">7. Le goulot d&rsquo;étranglement s&rsquo;est déplacé vers nous
+    <div id="7-le-goulot-détranglement-sest-déplacé-vers-nous" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-le-goulot-d%c3%a9tranglement-sest-d%c3%a9plac%c3%a9-vers-nous" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici ce que les chiffres ci-dessus cachent. À la fin de l&rsquo;exécution, le dépôt contient un fichier <code>docs/phase-0/HUMAN-TODO.md</code>. Chaque étape y a ajouté ce que seule une personne peut faire. Il contient <strong>51 éléments ouverts</strong> :</p>
+<ul>
+<li><strong>Accès et identité</strong> : créer l&rsquo;organisation bac à sable, enregistrer la GitHub App, l&rsquo;installer, créer la clé d&rsquo;API Anthropic avec une limite de dépense.</li>
+<li><strong>Juridique et confiance</strong> : décider combien de temps les diffs envoyés au modèle sont conservés, obtenir le consentement écrit de chaque équipe pilote, décider si les pilotes ont besoin de la rétention zéro.</li>
+<li><strong>Décisions produit</strong> : quelles équipes pilotes, quel outil d&rsquo;agent reçoit le support de provenance en premier, quels chemins sont sensibles pour chaque équipe, le modèle de prix.</li>
+<li><strong>Jugement sur des données réelles</strong> : deux ingénieurs qui étiquettent une centaine de vraies PR pour le jeu d&rsquo;évaluation, et qui se mettent d&rsquo;accord sur ce que « risqué » veut dire.</li>
+<li><strong>Du temps qu&rsquo;on ne compresse pas</strong> : 2 à 4 semaines de données de référence sur les revues, puis assez de votes de vrais relecteurs (au moins 150, sur 50 PR et 6 votants) pour trancher la porte des 90 %.</li>
+<li><strong>La réalité</strong> : à la fin de la nuit, rien n&rsquo;avait tourné contre le vrai GitHub ni la vraie API Claude. Plusieurs comportements de GitHub avaient été modélisés de mémoire et vérifiés seulement contre des imitations. Les agents ont construit un exécuteur de bout en bout avec dix scénarios pour combler ce manque, mais son runbook le dit clairement : <strong>ne jamais le lancer depuis la CI, un planificateur ou un agent.</strong> C&rsquo;est une personne qui le lance.</li>
+</ul>
+<p>Et un de plus qui n&rsquo;est pas dans le fichier : <strong>aucun humain n&rsquo;avait lu ces 31 000 lignes.</strong> La boucle de revue les rend bien plus fiables que la production d&rsquo;un agent seul, mais ce n&rsquo;est pas la même chose qu&rsquo;un ingénieur responsable du code.</p>
+<p>Donc le projet prend encore des semaines. <strong>Mais ce sont des semaines de pilote, pas de construction.</strong> Voici comment le travail se répartit désormais :</p>
+<pre class="not-prose mermaid">flowchart TD
+    subgraph H1["Humain"]
+        direction LR
+        I([Idée et problème]) --> S[Spec et plan<br/>avec une IA]
+        S --> P[Processus et<br/>niveau de qualité]
+    end
+    subgraph A["Agents, une nuit"]
+        direction LR
+        P --> SP[Specs par étape] --> B[Construction] --> R[Revue et corrections] --> C[(Commits)]
+    end
+    subgraph H2["Humain, des semaines"]
+        direction LR
+        C --> V[Accès, clés,<br/>juridique, consentement]
+        V --> E[Vrai GitHub,<br/>vrais utilisateurs, vraies données]
+        E --> J{Est-ce que ça vaut le coup ?}
+    end</pre><p>Les agents ont compressé la boîte du milieu de six semaines à une nuit. Ils n&rsquo;ont pas touché aux deux boîtes humaines, et ce sont elles le chemin critique maintenant. <strong>Le goulot d&rsquo;étranglement est passé de l&rsquo;écriture du code à l&rsquo;apprentissage auprès de vrais utilisateurs</strong>, là où il aurait toujours dû être.</p>
+
+<h2 class="relative group">8. Un mode d&rsquo;emploi pour construire ainsi
+    <div id="8-un-mode-demploi-pour-construire-ainsi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-un-mode-demploi-pour-construire-ainsi" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Si vous voulez essayer sur votre propre produit, voici ce que je garderais et ce que je changerais.</p>
+<p><strong>À garder :</strong></p>
+<ol>
+<li><strong>Écrivez la spec vous-même, avec une IA comme sparring-partner.</strong> Demandez le plan, et lisez-le à la recherche de contradictions avant que le moindre code existe. C&rsquo;est la correction de bug la moins chère que vous ferez jamais.</li>
+<li><strong>Séparez les rôles.</strong> Rédacteur de spec, développeur et relecteur sont des agents différents avec des consignes différentes. Celui qui écrit n&rsquo;approuve jamais.</li>
+<li><strong>Le modèle fort pour concevoir et juger, le modèle bon marché pour construire.</strong></li>
+<li><strong>Relancez tout.</strong> N&rsquo;acceptez jamais « les tests passent » de l&rsquo;agent qui a écrit les tests.</li>
+<li><strong>Tenez une liste de tâches humaines dès le premier jour.</strong> Chaque étape doit y ajouter ce que seule une personne peut faire. Elle devient votre vrai plan de projet.</li>
+</ol>
+<p><strong>À changer :</strong></p>
+<table>
+	<thead>
+			<tr>
+					<th>Ce qui s&rsquo;est passé</th>
+					<th>Leçon</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>L&rsquo;étape 5 a pris 7 tours, parce que la première spec décrivait le matching de globs sans modèle de menaces</td>
+					<td><strong>Mettez un modèle de menaces dans la spec</strong> pour tout ce qui analyse une entrée client. Une passe de conception approfondie vaut mieux que des réglages par tours</td>
+			</tr>
+			<tr>
+					<td>Des assertions en millisecondes passaient seules et échouaient sous charge</td>
+					<td>Vérifiez des unités de travail déterministes, pas le temps. Gardez les tests de temps optionnels</td>
+			</tr>
+			<tr>
+					<td>Les comportements de GitHub n&rsquo;étaient vérifiés que contre des imitations</td>
+					<td>Testez contre la vraie plateforme tôt, juste après l&rsquo;étape 1, pas après l&rsquo;étape 6</td>
+			</tr>
+			<tr>
+					<td>Un relecteur a appliqué une migration en brouillon sur ma base de dev</td>
+					<td>Les relecteurs ont des bases jetables, toujours</td>
+			</tr>
+			<tr>
+					<td>Tout a tourné en séquence</td>
+					<td>Les étapes indépendantes (2 et 4, par exemple) pourraient tourner en parallèle dans des worktrees et diviser le temps réel par deux environ</td>
+			</tr>
+			<tr>
+					<td>Le quota hebdomadaire a atteint 95 %</td>
+					<td>Planifiez les exécutions multi-agents autour des remises à zéro du quota, ou utilisez la facturation API avec un budget</td>
+			</tr>
+	</tbody>
+</table>
+
+<h2 class="relative group">9. Limites honnêtes
+    <div id="9-limites-honnêtes" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-limites-honn%c3%aates" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Un projet, une exécution, une personne.</strong> C&rsquo;est une étude de cas, pas un benchmark.</li>
+<li><strong>L&rsquo;estimation humaine est celle du plan</strong>, pas une mesure. De vraies équipes vont plus vite ou plus lentement, et les six semaines incluaient de la coordination que les agents n&rsquo;ont pas faite.</li>
+<li><strong>Le coût est reconstruit</strong>, pas lu sur une facture, parce que l&rsquo;exécution utilisait un abonnement. Prenez-le comme une fourchette.</li>
+<li><strong>« Fini » voulait dire relu et testé contre des imitations</strong>, pas prouvé en production. Le prouver face au monde réel, c&rsquo;était la suite, et c&rsquo;était du travail humain.</li>
+</ul>
+
+<h2 class="relative group">10. Pour finir : maîtres des tâches et des idées
+    <div id="10-pour-finir--maîtres-des-tâches-et-des-idées" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#10-pour-finir--ma%c3%aetres-des-t%c3%a2ches-et-des-id%c3%a9es" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Je n&rsquo;ai pas écrit une ligne de Graft. J&rsquo;ai choisi le problème, écrit la spec avec Claude, corrigé trois contradictions avant qu&rsquo;une seule ligne de code n&rsquo;existe, défini le processus, et décidé quand quelque chose était assez bon. Puis j&rsquo;ai passé les jours suivants sur la liste des tâches humaines : accès, clés, décisions, et confrontation du produit à la réalité.</p>
+<p>Voilà à quoi ressemble la construction d&rsquo;un produit aujourd&rsquo;hui. Écrire du code est devenu la partie bon marché, rapide, presque automatique. Ce qui nous reste, c&rsquo;est tout ce qu&rsquo;il y a autour : savoir <strong>quoi</strong> construire et <strong>pourquoi</strong>, fixer le niveau de qualité, être responsable de ce qui part en production, et apprendre des gens qui l&rsquo;utilisent. Notre métier change, vite. Mais pour l&rsquo;instant, <strong>nous restons les maîtres des tâches et des idées</strong> : les agents ont exécuté un plan de façon brillante, et le plan, le « pourquoi » et la responsabilité du résultat restaient les nôtres.</p>
+<p>Si Graft lui-même vous intéresse, le <a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer">dépôt</a> et la <a href="https://mmornati.github.io/graft/"  target="_blank" rel="noreferrer">documentation</a> sont publics, et l&rsquo;<a href="https://blog.mornati.net/fr/pas-besoin-de-scion-graft-relecture-des-pull-requests-dagents/" >article compagnon</a> explique pourquoi il existe et comment il change la relecture de code.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/six-semaines-en-une-nuit-construire-un-produit-a-lere-des-agents/cover.jpg"/></item><item><title>Utilisez l'IA pour construire l'outil, pas pour être l'outil</title><link>https://blog.mornati.net/fr/utilisez-lia-pour-construire-loutil-pas-pour-etre-loutil/</link><pubDate>Thu, 15 Oct 2026 05:00:00 +0000</pubDate><guid>https://blog.mornati.net/fr/utilisez-lia-pour-construire-loutil-pas-pour-etre-loutil/</guid><description>Demander à un agent de bloquer du temps de concentration, de résumer les chiffres d&amp;rsquo;hier ou de trouver un créneau de réunion, ça marche, mais on paie à chaque fois, et la réponse change. J&amp;rsquo;ai mesuré 14 exécutions de Claude Code sur trois tâches du quotidien. Écrire le script une fois coûte à peu près autant que poser la question une fois. Avec un calculateur interactif, une checklist, et mes propres projets comme exemples.</description><content:encoded><![CDATA[<p>J&rsquo;ai demandé à un agent de bloquer deux heures de concentration dans mon agenda pour demain. Ça a marché. Il lui a fallu <strong>4 tours, 114 000 tokens, 14 secondes et 0,19 $</strong>. Puis j&rsquo;ai redemandé, avec exactement les mêmes mots et le même agenda, et il a réservé un autre créneau. Trois exécutions, trois réponses : 13:00, 14:00, 13:00.</p>
+<p>Le script que le même agent a écrit pour la même tâche réserve 12:30. À chaque fois. Gratuitement.</p>
+<p>Cet article parle de cette différence. Pas de « l&rsquo;IA, c&rsquo;est mal » (je l&rsquo;utilise tous les jours et la plupart de mes projets récents ont été écrits avec Claude Code), mais d&rsquo;une habitude que je vois grandir autour de moi, et chez moi : <strong>nous remplaçons une automatisation bon marché, déterministe et écrite une seule fois par des conversations chères, non déterministes et payées à chaque fois.</strong> La meilleure approche, c&rsquo;est d&rsquo;utiliser l&rsquo;IA pour construire l&rsquo;automatisation, puis de la sortir de la boucle.</p>
+
+<h2 class="relative group">1. De « fais-le » à « demande à un agent de le faire »
+    <div id="1-de--fais-le--à--demande-à-un-agent-de-le-faire-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-de--fais-le--%c3%a0--demande-%c3%a0-un-agent-de-le-faire-" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Pendant longtemps, le travail répétitif passait par trois étapes. D&rsquo;abord on clique. Puis, quand on a cliqué assez de fois sur la même chose, on écrit un script, un tableau de bord, un cron, une petite application. Le script est ennuyeux, il fait une seule chose, et il ne coûte rien à exécuter.</p>
+<p>Il y a maintenant une troisième option, et elle est très tentante : <strong>on demande.</strong> « Trouve un créneau pour nous six la semaine prochaine. » « Comment ça s&rsquo;est passé hier ? » « Bloque-moi deux heures demain. » L&rsquo;agent lit les agendas, interroge la base de données, fait les calculs et vous écrit un joli paragraphe.</p>
+<p>C&rsquo;est dans cette direction que pousse le secteur. Dans une <a href="https://life.ieee.org/ieee-global-survey-the-impact-of-tech-in-2026/"  target="_blank" rel="noreferrer">enquête de l&rsquo;IEEE</a> publiée en novembre 2025, 52 % des responsables technologiques <em>s&rsquo;attendaient</em> à ce que l&rsquo;IA agentique atteigne une adoption grand public, ou presque, en 2026 comme « assistant personnel, planificateur ou gestionnaire d&rsquo;agenda familial », en tête de liste. C&rsquo;est une prévision, pas un usage mesuré, mais elle dit où va l&rsquo;argent. Google a ajouté à Calendar des <a href="https://www.neowin.net/news/gemini-can-now-suggest-the-best-meeting-times-for-everyone-in-google-calendar/"  target="_blank" rel="noreferrer">suggestions d&rsquo;horaires de réunion par Gemini</a>, alors que la simple grille « Trouver un créneau » faisait déjà l&rsquo;essentiel du travail.</p>
+<p>Rien de mal à tout ça pour une question ponctuelle. Le problème commence quand la même question revient chaque matin.</p>
+
+<h2 class="relative group">2. La facture : des tokens moins chers, des factures plus grosses
+    <div id="2-la-facture--des-tokens-moins-chers-des-factures-plus-grosses" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-la-facture--des-tokens-moins-chers-des-factures-plus-grosses" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Le prix des tokens baisse chaque année. Les factures, non. Une tâche agentique demande de nombreux appels au modèle là où un chat en demande un seul, et chaque tour renvoie un contexte qui grossit. Des fournisseurs <a href="https://takara.ai/blog/ai-got-cheaper-so-why-are-enterprise-bills-exploding"  target="_blank" rel="noreferrer">estiment</a> 10 à 30 appels par tâche, que les boucles et les nouvelles tentatives multiplient encore (estimations de fournisseurs, mais mes propres mesures plus bas arrivent au même endroit).</p>
+<p>Certaines entreprises l&rsquo;ont découvert à leurs dépens en 2026 :</p>
+<ul>
+<li><strong>Uber.</strong> En avril, <a href="https://www.theinformation.com/newsletters/applied-ai/uber-cto-shows-claude-code-can-blow-ai-budgets"  target="_blank" rel="noreferrer">The Information</a> a rapporté que le CTO, Praveen Neppalli Naga, avait déclaré que le budget IA de toute l&rsquo;année était épuisé quelques mois après son début : <em>« the budget I thought I would need is blown away already »</em>. Le montant n&rsquo;a jamais été communiqué. En juin, <a href="https://www.bloomberg.com/news/articles/2026-06-02/uber-caps-usage-of-ai-tools-like-claude-code-to-cut-costs"  target="_blank" rel="noreferrer">Bloomberg</a> a rapporté, avec la confirmation d&rsquo;un porte-parole, un plafond de 1 500 $ par mois de tokens par outil de code agentique et par employé, avec la possibilité de demander davantage.</li>
+<li><strong>Le tokenmaxxing.</strong> Meta avait un classement interne de la consommation de tokens (« Claudeonomics »), avec plus de 85 000 employés et environ 60 000 milliards de tokens en 30 jours. <a href="https://the-decoder.com/meta-employees-compete-for-token-consumption-on-an-internal-ai-leaderboard/"  target="_blank" rel="noreferrer">Certains laissaient tourner des agents pendant des heures</a> pour grimper. Il a été fermé en quelques jours (Meta a invoqué des fuites de données vers l&rsquo;extérieur, pas la triche). Chez Amazon, un classement non officiel a été <a href="https://www.cio.com/article/4178825/amazon-deletes-devs-tokenmaxxing-leaderboard-to-minimize-costs-2.html"  target="_blank" rel="noreferrer">mis hors ligne</a> et l&rsquo;entreprise a précisé que le nombre de tokens ne compterait pas dans les évaluations. Salesforce n&rsquo;avait pas de classement, mais a fixé des <a href="https://blog.pragmaticengineer.com/the-pulse-tokenmaxxing-as-a-weird-new-trend/"  target="_blank" rel="noreferrer">objectifs minimums de dépense hebdomadaire</a> sur Claude Code et Cursor, avant de critiquer publiquement le tokenmaxxing.</li>
+<li><strong>Le problème de la mesure.</strong> Dans le <a href="https://leaddev.com/?p=34954"  target="_blank" rel="noreferrer">LeadDev AI Impact Report 2026</a>, 58 % des répondants disent que leur organisation mesure l&rsquo;impact de l&rsquo;IA par la consommation de tokens, et 57 % disent que cette mesure ne fonctionne pas. Seuls 19 % pensent que le tokenmaxxing est efficace.</li>
+</ul>
+<p>Quand l&rsquo;indicateur est « les tokens dépensés », poser la même question tous les jours ressemble à de la productivité.</p>
+
+<h2 class="relative group">3. L&rsquo;autre facture : nous
+    <div id="3-lautre-facture--nous" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-lautre-facture--nous" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Il y a un second coût, plus difficile à mesurer, et je veux être prudent parce qu&rsquo;il est facile de l&rsquo;exagérer.</p>
+<p>Une <a href="https://www.microsoft.com/en-us/research/publication/the-impact-of-generative-ai-on-critical-thinking-self-reported-reductions-in-cognitive-effort-and-confidence-effects-from-a-survey-of-knowledge-workers/"  target="_blank" rel="noreferrer">étude de Microsoft Research et Carnegie Mellon</a> (CHI 2025, 319 travailleurs du savoir, 936 exemples réels) a constaté que, dans la plupart des exemples, les personnes avaient le sentiment que l&rsquo;IA générative réduisait l&rsquo;effort de réflexion critique, et qu&rsquo;une plus grande confiance dans l&rsquo;IA était associée à moins de réflexion critique. Tout est déclaratif. (Vous verrez circuler un chiffre de « 62 % ». Il n&rsquo;est pas dans l&rsquo;article.) L&rsquo;étude du MIT Media Lab <a href="https://arxiv.org/abs/2506.08872"  target="_blank" rel="noreferrer">« Your Brain on ChatGPT »</a> parle de « dette cognitive » à partir d&rsquo;EEG sur 54 participants, mais c&rsquo;est une prépublication et seules 18 personnes ont fait la dernière session.</p>
+<p>Je ne construis donc pas l&rsquo;argument là-dessus. Mais je reconnais la sensation : quand la réponse est à un prompt de distance, je ne sais plus comment le chiffre est calculé. Un script que vous avez écrit (ou relu) est une définition que vous comprenez. Un paragraphe qui change chaque matin, non.</p>
+
+<h2 class="relative group">4. Je l&rsquo;ai mesuré
+    <div id="4-je-lai-mesuré" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-je-lai-mesur%c3%a9" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Je n&rsquo;ai trouvé personne qui ait chiffré « poser la même question tous les jours ». Il y a de bons articles d&rsquo;opinion : <a href="https://www.techtarget.com/searchbusinessanalytics/opinion/Why-the-rush-to-replace-dashboards-with-AI-is-a-mistake"  target="_blank" rel="noreferrer">TechTarget</a> sur pourquoi un tableau de bord parcouru en 30 secondes vaut mieux qu&rsquo;un chat, <a href="https://incident.io/blog/dashboards-arent-quite-dead"  target="_blank" rel="noreferrer">incident.io</a> sur un LLM qui « fait une supposition » sur la définition de vos indicateurs et donne un chiffre différent selon les jours. Mais pas de mesures. Alors j&rsquo;en ai fait.</p>
+
+<h3 class="relative group">Le dispositif
+    <div id="le-dispositif" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-dispositif" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Trois tâches du quotidien, avec des données de test générées (aucun vrai agenda, aucune donnée d&rsquo;entreprise) :</p>
+<ol>
+<li><strong>Bloqueur de concentration.</strong> « Bloque 2 heures de concentration demain. » Un agenda, des heures de travail, des réunions existantes.</li>
+<li><strong>Question KPI.</strong> « Comment ça s&rsquo;est passé hier ? » Une base SQLite avec 90 jours de commandes, d&rsquo;inscriptions et d&rsquo;incidents, où hier a été une mauvaise journée, exprès.</li>
+<li><strong>Recherche de créneau.</strong> Six personnes sur quatre fuseaux horaires, deux semaines de réunions, et le changement d&rsquo;heure du 25 octobre au milieu.</li>
+</ol>
+<p>Chaque tâche est passée par <code>claude -p --output-format json</code> (Claude Code 2.1.284, Claude Sonnet 5.5) dans un espace de travail propre et vide, avec seulement les données de test, de trois façons :</p>
+<ul>
+<li><strong>ask</strong> : l&rsquo;agent fait la tâche, comme vous le feriez chaque matin ;</li>
+<li><strong>build</strong> : l&rsquo;agent écrit un script pour la tâche, une seule fois ;</li>
+<li><strong>residual</strong> : le petit appel au modèle qui reste après le script, s&rsquo;il y en a un. Pour le tableau KPI, un prompt d&rsquo;environ 100 tokens seulement quand un indicateur sort de 3σ. Pour la recherche de créneau, un appel pour peser les préférences souples (« Chen préfère le matin »).</li>
+</ul>
+<p>14 exécutions au total, <strong>1,52 $</strong> au prix catalogue.</p>
+
+<h3 class="relative group">Les chiffres
+    <div id="les-chiffres" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#les-chiffres" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Tâche</th>
+					<th style="text-align: right">Demander à l&rsquo;agent, par exécution (cache froid)</th>
+					<th style="text-align: right">Lui faire écrire le script, une fois</th>
+					<th style="text-align: right">Ce qui reste pour un modèle ensuite</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Bloquer 2 h de concentration</td>
+					<td style="text-align: right"><strong>0,185 $</strong>, 114k tokens, 4 tours, 14 s</td>
+					<td style="text-align: right">environ 0,23 $</td>
+					<td style="text-align: right">rien</td>
+			</tr>
+			<tr>
+					<td>« Comment ça s&rsquo;est passé hier ? »</td>
+					<td style="text-align: right"><strong>0,208 $</strong>, 186k tokens, 5–6 tours, 24 s</td>
+					<td style="text-align: right">environ 0,22 $</td>
+					<td style="text-align: right">0,013 $ (3k tokens), seulement les jours d&rsquo;anomalie</td>
+			</tr>
+			<tr>
+					<td>6 personnes, 4 fuseaux, trouver un créneau</td>
+					<td style="text-align: right"><strong>0,254 $</strong>, 266k tokens, 7–8 tours, 38 s</td>
+					<td style="text-align: right">environ 0,22 $</td>
+					<td style="text-align: right">0,022 $ (4k tokens) par réunion</td>
+			</tr>
+	</tbody>
+</table>
+<p>Les « tokens de contexte » sont l&rsquo;entrée plus les lectures de cache : ce que le modèle traite réellement. « Froid » veut dire la première exécution de l&rsquo;heure, qui doit écrire environ 32k tokens de contexte Claude Code dans le cache de prompt. Une question posée une fois par jour paie le prix froid chaque jour. Répétée dans l&rsquo;heure, la même question coûte environ trois fois moins (0,06 à 0,12 $), mais ce n&rsquo;est pas comme ça que fonctionne une question quotidienne.</p>
+<p>Ce que je retiens de ce tableau :</p>
+<p><strong>1. Construire coûte à peu près une question.</strong> Écrire le script a coûté 0,22 à 0,23 $, autant que de poser la question une fois. Dès le deuxième jour, le script est gagnant. Il n&rsquo;y a pas de « ça ne vaut pas la peine d&rsquo;automatiser » pour une tâche quotidienne.</p>
+<p><strong>2. Les réponses changent.</strong> C&rsquo;est la surprise. Les trois exécutions identiques du bloqueur ont réservé <strong>13:00, 14:00 et 13:00</strong>. Le script réserve 12:30 à chaque fois. Les trois exécutions de « comment ça s&rsquo;est passé hier ? » ont chacune choisi leur propre titre : « les commandes payées ont baissé d&rsquo;environ moitié », « commandes en baisse d&rsquo;environ 37 % », « environ 40 % sous la normale ». Les trois se défendent. Aucune n&rsquo;est la même. Et les trois ont rapporté un chiffre d&rsquo;affaires <strong>incluant les commandes échouées</strong> (2 879 €), là où le tableau de bord rapporte le chiffre d&rsquo;affaires payé (2 159 €). C&rsquo;est le « chiffre différent selon les jours » d&rsquo;incident.io, mesuré.</p>
+<p><strong>3. L&rsquo;agent avait raison sur la tâche difficile.</strong> Je veux être juste. Les trois exécutions de recherche de créneau ont trouvé les six mêmes créneaux valides que le script, malgré le changement d&rsquo;heure. L&rsquo;agent ne se trompe pas. Il est juste <strong>12 fois plus cher</strong> que le script plus un petit appel, et il paie ce prix à chaque fois.</p>
+<p><strong>4. L&rsquo;essentiel de la facture, c&rsquo;est le harnais.</strong> Envoyer « réponds ok » à Claude Code avec ses outils activés coûte <strong>34 499 tokens de contexte</strong> (0,138 $ sur Sonnet). C&rsquo;est le prompt système, les définitions des outils, l&rsquo;environnement. Mes appels résiduels, outils désactivés (<code>--tools &quot;&quot;</code>), coûtent 3 000 à 4 000 tokens. Quand vous « demandez simplement » à un agent, l&rsquo;essentiel de ce que vous payez n&rsquo;est pas votre question. (J&rsquo;ai déjà écrit sur ce coût fixe, pour les <a href="https://blog.mornati.net/fr/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/" >serveurs MCP</a> et <a href="https://blog.mornati.net/fr/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison/" >MCP face à une CLI</a> : une CLI que le modèle connaît déjà coûte 0 token de schéma, un serveur MCP natif environ 3 000 par prompt.)</p>
+<p><strong>5. Relisez ce qu&rsquo;il construit.</strong> Le script de recherche de créneau écrit par l&rsquo;agent a trouvé <strong>sept</strong> créneaux, pas six : il avance par pas de 15 minutes au lieu de 30. Pas un bug, un autre choix. Mais c&rsquo;est exactement pour ça qu&rsquo;on relit le script une fois. Vous le relisez une fois, au lieu de faire confiance à un nouveau paragraphe chaque matin.</p>
+
+<h3 class="relative group">Sur un an
+    <div id="sur-un-an" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#sur-un-an" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Prenons la question KPI, posée par une équipe de 20 personnes chaque jour ouvré. Ça fait 4 400 exécutions par an. En tokens seulement, sur Sonnet, demander coûte environ <strong>850 $</strong>. Le tableau de bord plus les appels sur anomalie coûtent environ <strong>0,36 $</strong>.</p>
+<p>Mais les tokens ne sont pas le vrai coût, alors comptons les personnes à 60 $ de l&rsquo;heure (mon estimation, changez-la). Le tableau demande environ une heure de relecture et deux heures de maintenance par an : environ <strong>180 $</strong>. Demander, une fois comptées les 25 secondes que chacun attend la réponse, monte à environ <strong>2 700 $</strong>. Ce sont mes calculs à partir des exécutions mesurées, pas des mesures sur une vraie équipe.</p>
+<p>J&rsquo;ai fait un petit calculateur pour que vous puissiez mettre vos propres chiffres : <strong><a href="https://blog.mornati.net/ask-once-build-once/" >Ask once or build once? Le calculateur</a></strong> (en anglais). Les préréglages sont les exécutions mesurées ci-dessus. Changez la taille de l&rsquo;équipe, le modèle, le taux horaire, et cochez « count waiting and review time » pour voir où les deux courbes se croisent.</p>
+
+<h2 class="relative group">5. Là où l&rsquo;IA mérite ses tokens
+    <div id="5-là-où-lia-mérite-ses-tokens" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-l%c3%a0-o%c3%b9-lia-m%c3%a9rite-ses-tokens" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Rien de tout ça ne veut dire « arrêtez de demander ». Certaines tâches méritent un agent à chaque fois :</p>
+<ul>
+<li><strong>Nouvelles</strong> : vous ne l&rsquo;avez jamais fait, et vous ne le referez pas. Lire 40 contrats une fois pour trouver la clause inhabituelle.</li>
+<li><strong>Désordonnées</strong> : les entrées changent de forme à chaque fois. Une cause racine à travers trois systèmes que vous n&rsquo;avez jamais corrélés.</li>
+<li><strong>Exploratoires</strong> : le premier regard sur un jeu de données, avant de savoir quelle est la bonne question.</li>
+<li><strong>Du jugement en prose</strong> : expliquer une anomalie à un humain, peser « Chen préfère le matin » contre « Dana est en congé vendredi ».</li>
+</ul>
+<p>La recherche de créneau est l&rsquo;exemple honnête. L&rsquo;agent a eu juste, les trois fois. La question n&rsquo;est pas de savoir s&rsquo;il en est capable, mais s&rsquo;il doit le faire <strong>à chaque fois</strong>. Les fuseaux horaires, les disponibilités et les heures de travail, c&rsquo;est de l&rsquo;arithmétique. Les préférences souples, c&rsquo;est du jugement. Séparez-les, et le modèle ne reçoit que les 4 000 tokens dont il a besoin.</p>
+
+<h2 class="relative group">6. Le geste qui manque : utiliser l&rsquo;IA pour sortir l&rsquo;IA de la boucle
+    <div id="6-le-geste-qui-manque--utiliser-lia-pour-sortir-lia-de-la-boucle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-le-geste-qui-manque--utiliser-lia-pour-sortir-lia-de-la-boucle" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>C&rsquo;est l&rsquo;habitude que j&rsquo;essaie de prendre : quand je remarque que je pose de nouveau la même question, je demande à l&rsquo;agent <strong>une dernière fois</strong>, mais le script.</p>
+<p>C&rsquo;est aussi ce que découvrent ceux qui construisent ces outils :</p>
+<ul>
+<li>Dans <a href="https://www.anthropic.com/engineering/code-execution-with-mcp"  target="_blank" rel="noreferrer">« Code execution with MCP »</a>, Anthropic montre qu&rsquo;en laissant l&rsquo;agent écrire du code qui utilise les outils, au lieu de les appeler un par un, un workflow est passé de 150 000 tokens à 2 000, soit 98,7 % d&rsquo;économie.</li>
+<li>Le <a href="https://blog.cloudflare.com/code-mode-mcp/"  target="_blank" rel="noreferrer">« Code Mode »</a> de Cloudflare expose toute son API en deux outils et environ 1 000 tokens, contre 1,17 million pour un serveur MCP classique équivalent.</li>
+<li>Tomasz Tunguz <a href="https://tomtunguz.com/hybrid-state-machine-agents/"  target="_blank" rel="noreferrer">écrit</a> que 65 % des nœuds des workflows de son agent tournent en code sans IA, sur 14 de ses workflows en production.</li>
+<li>Aleksei Spinov a <a href="https://blog.spinov.online/blog/token-economics-agent-driven-scraping/"  target="_blank" rel="noreferrer">mesuré</a> un scraping de 12 pages à environ 0,165 $ via une boucle d&rsquo;agent, et 0,014 $ avec un crawler déterministe. Michael Tuszynski fait tourner plus de 30 tâches planifiées et <a href="https://dev.to/michaeltuszynski/stop-turning-your-cron-jobs-into-agents-3i84"  target="_blank" rel="noreferrer">seules trois utilisent un agent</a>.</li>
+</ul>
+
+<h3 class="relative group">Mon propre cas : ai-email-assistant
+    <div id="mon-propre-cas--ai-email-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#mon-propre-cas--ai-email-assistant" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>Le projet que j&rsquo;ai publié la semaine dernière, <a href="https://blog.mornati.net/fr/noye-sous-les-mails-ai-email-assistant-les-regles-dabord-les-modeles-ensuite/" >ai-email-assistant</a>, applique cette idée du début à la fin, alors je le prends comme exemple.</p>
+<p><strong>Construit par l&rsquo;IA.</strong> Les 15 commits sont co-écrits par Claude Opus 5.5, en une soirée. Environ 2 000 lignes de Python simple, sans dépendance à l&rsquo;exécution, 125 tests hors ligne. J&rsquo;ai relu le code ; je ne l&rsquo;ai pas tapé.</p>
+<p><strong>Exécuté par du code.</strong> Toutes les heures, les jours ouvrés, un job <code>launchd</code> applique les règles Gmail (la première qui correspond gagne), les balayages, un cache du jour et la validation de chaque réponse du modèle. Les échéances sont calculées par le code. Le journal d&rsquo;annulation, c&rsquo;est du code. Si les règles et le cache classent tout, <strong>aucun modèle n&rsquo;est appelé</strong>.</p>
+<p><strong>Le modèle reçoit les restes.</strong> Seuls les mails qu&rsquo;aucune règle ne sait classer vont à Claude Haiku 5.5, par lots, avec les métadonnées et un extrait de 240 caractères. Seul ce dont Haiku n&rsquo;est pas sûr va à Sonnet. Et même les skills IA livrées avec le projet ont un seul rôle : <strong>proposer des règles déterministes</strong>. L&rsquo;IA écrit les règles une fois, du code simple les applique toutes les heures.</p>
+<p>Qu&rsquo;est-ce que ça change ? Voici mon estimation, construite à partir du surcoût mesuré du projet (pas d&rsquo;un mois d&rsquo;utilisation réelle, que je n&rsquo;ai pas encore) : une session d&rsquo;agent à chaque exécution sur un modèle de la classe Sonnet paierait au moins les ~17k tokens de contexte de la CLI toutes les heures, environ <strong>11,60 $ par mois, même avec une boîte vide</strong>. L&rsquo;approche hybride coûte entre 0 et environ 2,50 $ par mois. L&rsquo;essentiel de l&rsquo;économie ne vient pas d&rsquo;appels moins chers, mais des exécutions qui ne font <strong>aucun appel</strong>.</p>
+<p>On retrouve le même schéma dans mes autres projets : <a href="https://blog.mornati.net/fr/system-one-router-choisir-le-bon-llm-pour-chaque-prompt/" >system-one-router</a> choisit un modèle avec un modèle de décision typé et de l&rsquo;arithmétique, au lieu de demander à un LLM de router (la référence « LLM comme routeur » coûtait environ 4,6 fois plus par décision, pour une précision similaire), et <a href="https://blog.mornati.net/fr/votre-contexte-dentree-mcp-quels-ides-font-du-lazy-loading-et-comment-leanproxy-le-garde-plat/" >leanproxy</a> fait la recherche, la projection et la troncature dans le code avant que quoi que ce soit n&rsquo;arrive dans le contexte. C&rsquo;est aussi ce autour de quoi tournaient mes articles précédents sur un <a href="https://blog.mornati.net/fr/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/" >RAG local pour les assistants de code</a> et un <a href="https://blog.mornati.net/fr/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/" >harnais d&rsquo;outils pour les agents</a>.</p>
+
+<h2 class="relative group">7. La règle : demander une fois, construire une fois, exécuter pour toujours
+    <div id="7-la-règle--demander-une-fois-construire-une-fois-exécuter-pour-toujours" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-la-r%c3%a8gle--demander-une-fois-construire-une-fois-ex%c3%a9cuter-pour-toujours" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici la checklist que j&rsquo;utilise maintenant. <strong>Transformez un prompt en code</strong> (un script, un tableau de bord, une règle, un cron) quand au moins deux de ces affirmations sont vraies :</p>
+<ul>
+<li>J&rsquo;ai posé essentiellement la même question <strong>3 fois ou plus</strong>.</li>
+<li>Les entrées viennent des <strong>mêmes sources</strong> à chaque fois (même base, mêmes agendas, même boîte mail).</li>
+<li>La bonne réponse est <strong>définissable</strong> : un indicateur, une règle, un format, un seuil.</li>
+<li>J&rsquo;ai besoin de <strong>la même réponse à chaque fois</strong>, pour la cohérence, la comparaison dans le temps ou l&rsquo;audit.</li>
+<li>Ça tourne sur <strong>un planning ou un déclencheur</strong>, pas sur un coup de tête.</li>
+<li><strong>D&rsquo;autres personnes</strong> ont aussi besoin du résultat.</li>
+</ul>
+<p>Gardez-le comme prompt quand la tâche est nouvelle, ambiguë, transversale ou vraiment ponctuelle.</p>
+<p>Et quand vous le construisez, donnez chaque partie de la tâche au bon travailleur :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Partie de la tâche</th>
+					<th>Qui s&rsquo;en charge</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Récupérer, filtrer, joindre, calculer, gérer les fuseaux</td>
+					<td>le code</td>
+			</tr>
+			<tr>
+					<td>Seuils, plannings, « est-ce normal ? »</td>
+					<td>le code</td>
+			</tr>
+			<tr>
+					<td>Expliquer une anomalie, peser des préférences souples, écrire pour un humain</td>
+					<td>un modèle, avec quelques centaines de tokens de contexte préparés par le code</td>
+			</tr>
+			<tr>
+					<td>Écrire et mettre à jour le code lui-même</td>
+					<td>un modèle, une fois, puis vous relisez</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Trouvez vos propres prompts répétés
+    <div id="trouvez-vos-propres-prompts-répétés" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#trouvez-vos-propres-prompts-r%c3%a9p%c3%a9t%c3%a9s" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>J&rsquo;ai écrit un petit script qui lit votre historique local de Claude Code et regroupe les prompts que vous posez encore et encore, sans appel à un modèle. Sur le mien, il a trouvé 253 prompts humains, dont <strong>13 % dans des groupes répétés sur deux jours ou plus</strong>. Le plus gros groupe, 28 fois, était un prompt type « relis ce changement pour trouver des vulnérabilités » déclenché automatiquement. Claude Code ne garde que les transcriptions récentes, donc ça couvre quelques semaines, pas un an. Mais ça m&rsquo;a suffi pour voir lesquels auraient déjà dû être des scripts.</p>
+
+<h2 class="relative group">8. Limites honnêtes
+    <div id="8-limites-honnêtes" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-limites-honn%c3%aates" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Trois tâches, des données synthétiques, un seul modèle.</strong> Les données de test sont inventées et générées. Les vrais agendas et les vraies bases sont plus désordonnés, ce qui rend généralement l&rsquo;agent plus cher, pas moins.</li>
+<li><strong>De petits échantillons.</strong> Trois exécutions par « ask », une par « build ». Assez pour montrer la variance, pas assez pour des statistiques.</li>
+<li><strong>Prix catalogue du 15 octobre 2026.</strong> Les abonnements, les remises et le traitement par lots changent les dollars, pas les rapports. Vérifiez-les avant de les citer.</li>
+<li><strong>Les chiffres mensuels d&rsquo;ai-email-assistant sont des estimations.</strong> Les seules données sur une vraie boîte viennent d&rsquo;un seul essai à blanc sur une boîte personnelle calme. Une semaine de vrais journaux d&rsquo;usage sur une boîte chargée donnerait un bien meilleur chiffre.</li>
+<li><strong>Le coût annuel de l&rsquo;équipe dépend de mes hypothèses</strong> : 20 personnes, 220 jours ouvrés, 60 $ de l&rsquo;heure, 25 secondes d&rsquo;attente. Le calculateur vous permet de toutes les remplacer.</li>
+<li><strong>Les scripts ont aussi un coût.</strong> Ils cassent quand une API change, et quelqu&rsquo;un doit s&rsquo;en occuper. J&rsquo;ai compté deux heures de maintenance par an ; chez vous, ça peut être différent.</li>
+</ul>
+
+<h2 class="relative group">9. Pour conclure
+    <div id="9-pour-conclure" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-pour-conclure" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;IA est un fantastique compilateur d&rsquo;intentions en outils. Dites-lui ce que vous voulez, relisez ce qu&rsquo;elle écrit, et vous obtenez un script qui répond à la même question de la même façon, pour toujours, gratuitement. C&rsquo;est la meilleure utilisation des tokens que j&rsquo;ai trouvée cette année.</p>
+<p>Alors voici ma suggestion : traitez un prompt répété comme un « code smell ». La troisième fois que vous tapez la même question, demandez à l&rsquo;agent une dernière fois, mais l&rsquo;outil. Ensuite, essayez le <a href="https://blog.mornati.net/ask-once-build-once/" >calculateur</a> avec vos propres chiffres, et dites-moi où vos courbes se croisent.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/fr/utilisez-lia-pour-construire-loutil-pas-pour-etre-loutil/cover.jpg"/></item></channel></rss>

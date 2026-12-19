@@ -1,0 +1,567 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Reverse-Engineering on Mornati Blog</title><link>https://blog.mornati.net/fr/tags/reverse-engineering/</link><description>Recent content in Reverse-Engineering on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>fr-FR</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Wed, 25 Feb 2026 12:30:56 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/fr/tags/reverse-engineering/rss.xml" rel="self" type="application/rss+xml"/><item><title>Reverse-Engineering de l'API Cloud Hitachi avec l'IA : Des DevTools du navigateur à une intégration Home Assistant complète</title><link>https://blog.mornati.net/fr/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/</link><pubDate>Wed, 25 Feb 2026 12:30:56 +0000</pubDate><guid>https://blog.mornati.net/fr/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/</guid><description/><content:encoded><![CDATA[
+<h1 class="relative group">Reverse-Engineering de l&rsquo;API Cloud Hitachi avec l&rsquo;IA : Des DevTools du navigateur à une intégration Home Assistant complète
+    <div id="reverse-engineering-de-lapi-cloud-hitachi-avec-lia--des-devtools-du-navigateur-à-une-intégration-home-assistant-complète" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#reverse-engineering-de-lapi-cloud-hitachi-avec-lia--des-devtools-du-navigateur-%c3%a0-une-int%c3%a9gration-home-assistant-compl%c3%a8te" aria-label="Ancre">#</a>
+    </span>
+    
+</h1>
+<p>Quand Hitachi a remplacé son ancien système Hi-Kumo par le <a href="https://device.report/manual/12211094"  target="_blank" rel="noreferrer">module ATW-IOT-01</a>, il a cassé chaque intégration Home Assistant existante pour leurs pompes à chaleur. Le nouveau système route tout à travers un service cloud appelé <a href="https://www.csnetmanager.com"  target="_blank" rel="noreferrer">CSNet Manager</a> — et il n&rsquo;y a pas d&rsquo;API publique, pas de documentation, pas de SDK. Juste une web app.</p>
+<p>J&rsquo;ai décidé de reverse-engineer et de construire une <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">intégration Home Assistant complète</a> from scratch. Pas en passant des semaines à lire manuellement du JavaScript et cartographier les appels HTTP, mais en utilisant l&rsquo;IA comme outil principal. Voici comment j&rsquo;ai fait — et comment vous pouvez appliquer la même approche à n&rsquo;importe quel service web non documenté.</p>
+<hr>
+
+<h2 class="relative group">Étape 1 : Inspecter l&rsquo;application Web
+    <div id="étape-1--inspecter-lapplication-web" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#%c3%a9tape-1--inspecter-lapplication-web" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La première chose que j&rsquo;ai faite était d&rsquo;ouvrir le site CSNet Manager et de lancer les DevTools du navigateur. L&rsquo;<strong>onglet Réseau</strong> est votre meilleur ami quand vous faites du reverse-engineering sur n&rsquo;importe quelle application web.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="CSNet Manager Login Page"
+    src="csnet_login_page.png"
+    ></figure>
+<p>Après connexion, le dashboard montre une interface propre avec vos zones de chauffage — dans mon cas, deux zones (&ldquo;Bibliothèque&rdquo; et &ldquo;Salon&rdquo;) avec leurs températures cibles et actuelles :</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="CSNet Manager Dashboard"
+    src="csnet_dashboard.png"
+    ></figure>
+<p>Mais le vrai trésor est dans ce qui se passe en coulisses. En filtrant par requêtes XHR/Fetch dans l&rsquo;onglet Réseau, j&rsquo;ai rapidement trouvé que l&rsquo;app web appelle plusieurs endpoints REST, tous retournant du JSON :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Endpoint</th>
+					<th>Objectif</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>/login</code></td>
+					<td>Authentification avec token XSRF</td>
+			</tr>
+			<tr>
+					<td><code>/data/elements</code></td>
+					<td><strong>Le principal</strong> — températures, modes, alarmes, pour toutes les zones</td>
+			</tr>
+			<tr>
+					<td><code>/data/installationdevices</code></td>
+					<td>Détails appareil, état du chauffage, paramètres, limites de température</td>
+			</tr>
+			<tr>
+					<td><code>/data/installationalarms</code></td>
+					<td>Données d&rsquo;alarme actives et historiques</td>
+			</tr>
+			<tr>
+					<td><code>/data/indoor/heat_setting</code></td>
+					<td>Endpoint POST pour changer les paramètres (température, mode, etc.)</td>
+			</tr>
+			<tr>
+					<td><code>/data/rooms</code></td>
+					<td>Configuration des pièces</td>
+			</tr>
+			<tr>
+					<td><code>/data/installations</code></td>
+					<td>Métadonnées d&rsquo;installation</td>
+			</tr>
+			<tr>
+					<td><code>/data/user</code></td>
+					<td>Données du profil utilisateur</td>
+			</tr>
+	</tbody>
+</table>
+<p>En naviguant directement vers <code>/data/elements</code>, je pouvais voir la réponse JSON brute :</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Raw JSON API Response"
+    src="csnet_api_json_response.png"
+    ></figure>
+<blockquote><p><strong>💡 Astuce :</strong> Si vous faites du reverse-engineering sur un service web, commencez par l&rsquo;onglet Réseau. Si l&rsquo;API retourne du JSON (et pas un format binaire propriétaire), vous avez de la chance — le travail de backporting sera beaucoup plus simple.</p>
+</blockquote><p>C&rsquo;était la première &ldquo;bonne nouvelle&rdquo; : l&rsquo;API est simple — des appels HTTP straightforward avec des réponses JSON. Pas de WebSockets, pas de GraphQL, pas de protocole binaire obfusqué. Juste du bon vieux REST.</p>
+<hr>
+
+<h2 class="relative group">Étape 2 : Comprendre les données — La partie difficile
+    <div id="étape-2--comprendre-les-données--la-partie-difficile" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#%c3%a9tape-2--comprendre-les-donn%c3%a9es--la-partie-difficile" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici un exemple de ce à quoi ressemble la réponse <code>/data/elements</code> (expurgée) :</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;status&#34;</span><span class="p">:</span> <span class="s2">&#34;success&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;data&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;name&#34;</span><span class="p">:</span> <span class="s2">&#34;Maison de Marco&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;weatherTemperature&#34;</span><span class="p">:</span> <span class="mi">11</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;elements&#34;</span><span class="p">:</span> <span class="p">[</span>
+</span></span><span class="line"><span class="cl">      <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;deviceName&#34;</span><span class="p">:</span> <span class="s2">&#34;Hitachi PAC&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;parentName&#34;</span><span class="p">:</span> <span class="s2">&#34;Salon&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;elementType&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;mode&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;realMode&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;onOff&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;operationStatus&#34;</span><span class="p">:</span> <span class="mi">5</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;settingTemperature&#34;</span><span class="p">:</span> <span class="mf">18.5</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;currentTemperature&#34;</span><span class="p">:</span> <span class="mf">23.0</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;ecocomfort&#34;</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;alarmCode&#34;</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;c1Demand&#34;</span><span class="p">:</span> <span class="kc">false</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;c2Demand&#34;</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;silentMode&#34;</span><span class="p">:</span> <span class="mi">-1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;fanSpeed&#34;</span><span class="p">:</span> <span class="mi">-1</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;doingBoost&#34;</span><span class="p">:</span> <span class="kc">false</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&#34;yutaki&#34;</span><span class="p">:</span> <span class="kc">true</span>
+</span></span><span class="line"><span class="cl">      <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">]</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>Les noms de champs sont quelque peu descriptifs, mais que signifient les <strong>valeurs</strong> ? Qu&rsquo;est-ce que <code>elementType: 1</code> vs <code>elementType: 5</code> ? C&rsquo;est quoi <code>operationStatus: 5</code> ? À quoi correspond <code>ecocomfort: 1</code> ?</p>
+<p>Et voici le vrai défi : <strong>Je n&rsquo;ai qu&rsquo;un seul appareil avec une configuration spécifique</strong> — deux circuits d&rsquo;air, pas de chauffe-eau, pas de piscine, pas de ventilo-convecteurs. Pour rendre cette intégration utile pour tout le monde, je devais supporter des configurations que je n&rsquo;ai pas. Comment comprendre des données que vous n&rsquo;avez jamais vues ?</p>
+<hr>
+
+<h2 class="relative group">Étape 3 : Lire le code source JavaScript — Bingo
+    <div id="étape-3--lire-le-code-source-javascript--bingo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#%c3%a9tape-3--lire-le-code-source-javascript--bingo" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>La réponse était là, sous mes yeux, dans l&rsquo;onglet Sources du navigateur. Les fichiers JavaScript alimentant l&rsquo;app web CSNet Manager contiennent <strong>toute la logique</strong> pour interpréter les données de l&rsquo;API. Etfortunately, ils ne sont pas heavily obfusqués.</p>
+<p>Dans un fichier comme <code>csnet.js</code>, j&rsquo;ai trouvé exactement ce dont j&rsquo;avais besoin :</p>
+<p><strong>Codes d&rsquo;état d&rsquo;opération :</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-javascript" data-lang="javascript"><span class="line"><span class="cl"><span class="c1">// Du code source JavaScript du CSNet Manager
+</span></span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_OFF</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_COOL_D_OFF</span> <span class="o">=</span> <span class="mi">1</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_COOL_T_OFF</span> <span class="o">=</span> <span class="mi">2</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_COOL_T_ON</span> <span class="o">=</span> <span class="mi">3</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_HEAT_D_OFF</span> <span class="o">=</span> <span class="mi">4</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_HEAT_T_OFF</span> <span class="o">=</span> <span class="mi">5</span><span class="p">;</span>  <span class="c1">// ← Mon &#34;Salon&#34; a cette valeur !
+</span></span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_HEAT_T_ON</span> <span class="o">=</span> <span class="mi">6</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_DHW_OFF</span> <span class="o">=</span> <span class="mi">7</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_DHW_ON</span> <span class="o">=</span> <span class="mi">8</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_SWP_OFF</span> <span class="o">=</span> <span class="mi">9</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_SWP_ON</span> <span class="o">=</span> <span class="mi">10</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">OPST_ALARM</span> <span class="o">=</span> <span class="mi">11</span><span class="p">;</span></span></span></code></pre></div></div>
+<p><strong>Validation des limites de température :</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-javascript" data-lang="javascript"><span class="line"><span class="cl"><span class="kd">function</span> <span class="nx">validateValue</span><span class="p">(</span><span class="nx">v</span><span class="p">,</span> <span class="nx">def</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="p">(</span><span class="nx">v</span> <span class="o">!=</span> <span class="kc">null</span> <span class="o">&amp;&amp;</span> <span class="nx">v</span> <span class="o">!=</span> <span class="kc">undefined</span> <span class="o">&amp;&amp;</span> <span class="nx">v</span> <span class="o">!=</span> <span class="mi">0</span> <span class="o">&amp;&amp;</span> <span class="nx">v</span> <span class="o">!=</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">        <span class="k">return</span> <span class="nx">v</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">    <span class="k">return</span> <span class="nx">def</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p><strong>Mapping des types d&rsquo;éléments :</strong></p>
+<ul>
+<li><code>elementType 1</code> = Circuit d&rsquo;air C1 (pompe à chaleur standard, plage 8-35°C)</li>
+<li><code>elementType 2</code> = Circuit d&rsquo;air C2</li>
+<li><code>elementType 3</code> = DHW (Eau Chaude Sanitaire)</li>
+<li><code>elementType 4</code> = SWP (Piscine)</li>
+<li><code>elementType 5</code> = Circuit d&rsquo;eau C1 (Yutaki/Hydro, plage 20-80°C)</li>
+<li><code>elementType 6</code> = Circuit d&rsquo;eau C2</li>
+</ul>
+<p><strong>Cartes d&rsquo;origine d&rsquo;alarme</strong>, <strong>constantes de vitesse de ventilateur</strong>, <strong>types OTC (Outdoor Temperature Compensation)</strong> — tout était là, clairement écrit en JavaScript, attendant d&rsquo;être traduit en Python.</p>
+<blockquote><p><strong>💡 Idée clé :</strong> Quand un service web n&rsquo;a pas de documentation API, le code source JavaScript <em>est</em> la documentation. Le navigateur a besoin de comprendre les données pour les afficher, donc le code est effectivement une implémentation de référence.</p>
+</blockquote><hr>
+
+<h2 class="relative group">Étape 4 : Faire intervenir l&rsquo;IA
+    <div id="étape-4--faire-intervenir-lia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#%c3%a9tape-4--faire-intervenir-lia" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Maintenant venait la partie amusante. Au lieu de lire manuellement des milliers de lignes de JavaScript et de cartographier chaque constante, chaque condition, chaque cas limite en Python — j&rsquo;ai tout donné à une IA.</p>
+
+<h3 class="relative group">L&rsquo;architecte : Claude Opus
+    <div id="larchitecte--claude-opus" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#larchitecte--claude-opus" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<p>J&rsquo;ai utilisé <strong>Claude Opus</strong> (disponible dans des outils comme Antigravity et GitHub Copilot) comme mon <strong>architecte</strong>. Voici ce que je lui ai demandé de faire :</p>
+<ol>
+<li><strong>Analyser les fichiers source JavaScript</strong> — comprendre le modèle de données, les constantes, la logique métier</li>
+<li><strong>Croiser avec les réponses JSON de l&rsquo;API</strong> — mapper chaque champ à sa signification</li>
+<li><strong>Concevoir l&rsquo;architecture de l&rsquo;intégration Home Assistant</strong> — entités, capteurs, coordinateurs, config flows</li>
+<li><strong>Créer des issues GitHub détaillées</strong> — chacune étant une user story avec des critères d&rsquo;acceptation, des notes techniques et des détails d&rsquo;implémentation</li>
+</ol>
+<p>L&rsquo;IA a produit une décomposition structurée organisée en jalons :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Jalon</th>
+					<th>Focus</th>
+					<th>Exemples d&rsquo;issues</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Phase 1</strong></td>
+					<td>Fonctionnalités HVAC core</td>
+					<td>Entités climate, contrôle de température, commutation de mode, limites de température dynamiques</td>
+			</tr>
+			<tr>
+					<td><strong>Phase 2</strong></td>
+					<td>Capteurs &amp; Monitoring</td>
+					<td>Capteurs de température, monitoring d&rsquo;alarme, état de l&rsquo;appareil, état d&rsquo;opération</td>
+			</tr>
+			<tr>
+					<td><strong>Phase 3</strong></td>
+					<td>Fonctionnalités avancées</td>
+					<td>Mode silencieux, contrôle de vitesse de ventilateur, monitoring OTC, chauffe-eau, piscine</td>
+			</tr>
+	</tbody>
+</table>
+<p>Chaque issue ressemblait à quelque chose comme :</p>
+<blockquote><p><strong>[Enhancement] Ajouter le support du mode silencieux/quiet</strong> (#64)</p>
+<p><strong>Quoi :</strong> Ajouter le contrôle du mode silencieux basé sur le champ <code>silentMode</code> de l&rsquo;API elements</p>
+<p><strong>Notes techniques :</strong> Le JavaScript utilise <code>silentMode: 0</code> pour off et <code>silentMode: 1</code> pour on. La valeur <code>-1</code> signifie que la fonctionnalité n&rsquo;est pas disponible pour cet appareil.</p>
+<p><strong>Critères d&rsquo;acceptation :</strong></p>
+<ul>
+<li>Entité Switch qui toggle le mode silencieux</li>
+<li>L&rsquo;entité est créée seulement quand silentMode ≠ -1</li>
+<li>Le toggle envoie un POST vers <code>/data/indoor/heat_setting</code> avec le paramètre <code>silentMode</code></li>
+</ul>
+</blockquote><p>Vous pouvez voir toutes ces issues sur la <a href="https://github.com/mmornati/home-assistant-csnet-home/issues?q=is%3Aissue&#43;state%3Aclosed"  target="_blank" rel="noreferrer">page des issues GitHub</a>.</p>
+<hr>
+
+<h2 class="relative group">Étape 5 : Le workflow de développement piloté par l&rsquo;IA
+    <div id="étape-5--le-workflow-de-développement-piloté-par-lia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#%c3%a9tape-5--le-workflow-de-d%c3%a9veloppement-pilot%c3%a9-par-lia" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Avec l&rsquo;architecture définie et les issues créées, je suis entré dans la <strong>phase d&rsquo;implémentation</strong>. Voici le workflow que j&rsquo;ai utilisé consistent throughout the project :</p>
+
+<h3 class="relative group">Le modèle Architecte + Codeur
+    <div id="le-modèle-architecte--codeur" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-mod%c3%a8le-architecte--codeur" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">┌──────────────────────────────────────────────────────────┐
+</span></span><span class="line"><span class="cl">│  Claude Opus (Architect)                                 │
+</span></span><span class="line"><span class="cl">│  • Analyse les fichiers source JS + réponses JSON        │
+</span></span><span class="line"><span class="cl">│  • Conception de l&#39;architecture                          │
+</span></span><span class="line"><span class="cl">│  • Crée des issues GitHub détaillées avec critères d&#39;acceptation│
+</span></span><span class="line"><span class="cl">└──────────────────────┬───────────────────────────────────┘
+</span></span><span class="line"><span class="cl">                       │ Issues détaillées
+</span></span><span class="line"><span class="cl">                       ▼
+</span></span><span class="line"><span class="cl">┌──────────────────────────────────────────────────────────┐
+</span></span><span class="line"><span class="cl">│  Claude Sonnet / Copilot (Développeur)                   │
+</span></span><span class="line"><span class="cl">│  • Implémente chaque issue comme une PR                 │
+</span></span><span class="line"><span class="cl">│  • Écrit les tests unitaires                            │
+</span></span><span class="line"><span class="cl">│  • Suit les décisions d&#39;architecture d&#39;en haut          │
+</span></span><span class="line"><span class="cl">└──────────────────────┬───────────────────────────────────┘
+</span></span><span class="line"><span class="cl">                       │ Pull Request
+</span></span><span class="line"><span class="cl">                       ▼
+</span></span><span class="line"><span class="cl">┌──────────────────────────────────────────────────────────┐
+</span></span><span class="line"><span class="cl">│  Moi (Code Review + Tests)                              │
+</span></span><span class="line"><span class="cl">│  • Review chaque PR                                     │
+</span></span><span class="line"><span class="cl">│  • Teste sur vrai matériel Hitachi                      │
+</span></span><span class="line"><span class="cl">│  • Valide contre l&#39;app web CSNet Manager                │
+</span></span><span class="line"><span class="cl">│  • Merge ou demande des changements                     │
+</span></span><span class="line"><span class="cl">└──────────────────────────────────────────────────────────┘</span></span></code></pre></div></div>
+<p><strong>Pourquoi deux modèles ?</strong> Utiliser un modèle très capable (Claude Opus) pour l&rsquo;architecture et un modèle plus rapide/moins cher (Claude Sonnet, GitHub Copilot) pour l&rsquo;implémentation garde les coûts razonables tout en maintenant la qualité. Le modèle architecte produit des spécifications assez détaillées pour qu&rsquo;un modèle moins puissant puisse les implémenter avec précision.</p>
+<p>Pour chaque issue :</p>
+<ol>
+<li>L&rsquo;IA de codage crée une feature branch</li>
+<li>Elle implémente le code en suivant les spécifications de l&rsquo;issue</li>
+<li>Elle écrit les tests unitaires</li>
+<li>Elle crée une PR avec une description de tous les changements</li>
+<li>Je review le code, teste sur ma vraie pompe à chaleur Hitachi, et merge</li>
+</ol>
+<p>Vous pouvez voir l&rsquo;historique complet de ce processus dans les <a href="https://github.com/mmornati/home-assistant-csnet-home/pulls?q=is%3Apr&#43;is%3Aclosed"  target="_blank" rel="noreferrer">pull requests</a> — chaque PR est une feature ou un bug fix unique, avec une description claire de ce qui a été implémenté et pourquoi.</p>
+<hr>
+
+<h2 class="relative group">Étape 6 : Raffinement guidé par la communauté — L&rsquo;arme secrète
+    <div id="étape-6--raffinement-guidé-par-la-communauté--larme-secrète" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#%c3%a9tape-6--raffinement-guid%c3%a9-par-la-communaut%c3%a9--larme-secr%c3%a8te" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Voici où le projet a vraiment pris vie. Construire l&rsquo;intégration initiale était une chose — la faire fonctionner pour <strong>tout le monde</strong> était une autre.</p>
+<p>Vous souvenez-vous de mon défi précédent ? Je n&rsquo;ai qu&rsquo;une configuration d&rsquo;appareil (deux circuits d&rsquo;air, pas de chauffe-eau, pas de piscine). Comment supporter du matériel que vous ne possédez pas ?</p>
+<p><strong>La réponse : la communauté.</strong></p>
+<p>En quelques semaines après la sortie de la première version sur <a href="https://hacs.xyz/"  target="_blank" rel="noreferrer">HACS</a>, 4-5 utilisateurs avec différentes configurations Hitachi ont commencé à tester régulièrement et remonter du feedback. Chaque nouveau testeur était comme trouver une pièce de puzzle que je ne pouvais pas acheter :</p>
+<ul>
+<li>🔥 <strong>Un utilisateur avait un chauffe-eau DHW (Eau Chaude Sanitaire)</strong> → Nous avons découvert <code>elementType: 3</code> et le champ <code>settingTempDHW</code>, puis construit l&rsquo;entité chauffe-eau</li>
+<li>🏊 <strong>Un autre avait un chauffage de piscine</strong> → Nous avons trouvé <code>elementType: 4</code> avec sa plage de température 24-33°C</li>
+<li>🌡️ <strong>Un utilisateur avec un Yutaki S2 + Yutampo waterboiler</strong> (<a href="https://github.com/mmornati/home-assistant-csnet-home/issues/52"  target="_blank" rel="noreferrer">#52</a>) → Confirmé que l&rsquo;intégration fonctionne avec les circuits d&rsquo;eau (<code>elementType: 5</code> et <code>6</code>)</li>
+<li>💨 <strong>Quelqu&rsquo;un avec des ventilo-convecteurs</strong> a rapporté un mapping de vitesse différent (<a href="https://github.com/mmornati/home-assistant-csnet-home/issues/127"  target="_blank" rel="noreferrer">#127</a>) → Nous avons ajouté les modèles de vitesse de ventilateur legacy vs standard</li>
+<li>📊 <strong>Les utilisateurs ont demandé plus de capteurs</strong> — stats du compresseur, températures extérieures, vitesses de pompe → Nous avons exposé plus de données depuis l&rsquo;endpoint <code>installationdevices</code></li>
+</ul>
+<p>Chaque fois que quelqu&rsquo;un reportait &ldquo;J&rsquo;ai cette configuration et voici mon JSON d&rsquo;elements&rdquo;, je savais que nous pouvions étendre le support. La réponse JSON de <code>/data/elements</code> est devenue notre <strong>langage commun de debugging</strong> — n&rsquo;importe quel utilisateur pouvait la capturer depuis son navigateur et la partager (en redactant les données privées) pour aider à identifier les champs non cartographiés.</p>
+<blockquote><p><strong>Le vrai &ldquo;moment ah-ha&rdquo; :</strong> Chaque fois que quelqu&rsquo;un disait &ldquo;J&rsquo;ai cette configuration spécifique et je peux tester&rdquo;, ça ressemblait à débloquer un nouveau niveau. Nous n&rsquo;aurions jamais pu tester le support de piscine ou de ventilo-convecteurs sans ces volontaires.</p>
+</blockquote><p>Les testeurs communautaires ont aussi aidé à attraper des bugs subtils : mauvaises lectures de température (<a href="https://github.com/mmornati/home-assistant-csnet-home/issues/137"  target="_blank" rel="noreferrer">#137</a>), mapping d&rsquo;état d&rsquo;opération incorrect (<a href="https://github.com/mmornati/home-assistant-csnet-home/issues/122"  target="_blank" rel="noreferrer">#122</a>), problèmes de gestion des identifiants (<a href="https://github.com/mmornati/home-assistant-csnet-home/issues/153"  target="_blank" rel="noreferrer">#153</a>).</p>
+<hr>
+
+<h2 class="relative group">Le résultat
+    <div id="le-résultat" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-r%c3%a9sultat" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Aujourd&rsquo;hui, l&rsquo;<a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">intégration Hitachi CSNet Home</a> est un composant personnalisé Home Assistant complet avec :</p>
+<ul>
+<li><strong>Entités Climate</strong> par zone avec modes HVAC (chauffage/refroidissement/off), presets (confort/éco), et contrôle de température cible</li>
+<li><strong>Entité chauffe-eau</strong> avec modes eco/performance</li>
+<li><strong>40+ capteurs</strong> pour températures, état d&rsquo;opération, monitoring d&rsquo;alarme, stats du compresseur, et plus</li>
+<li><strong>Fonctionnalités avancées</strong> : mode silencieux, contrôle de vitesse de ventilateur, monitoring OTC (Outdoor Temperature Compensation)</li>
+<li><strong>Système d&rsquo;alarme</strong> avec notifications persistantes et suivi historique des alarmes</li>
+<li><strong>Support multi-zones</strong> pour circuits d&rsquo;air/eau C1/C2</li>
+</ul>
+<p>Des chiffres qui racontent l&rsquo;histoire :</p>
+<table>
+	<thead>
+			<tr>
+					<th>Métrique</th>
+					<th>Valeur</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Issues fermées</td>
+					<td>166+</td>
+			</tr>
+			<tr>
+					<td>Releases</td>
+					<td>29</td>
+			</tr>
+			<tr>
+					<td>Contributeurs</td>
+					<td>11</td>
+			</tr>
+			<tr>
+					<td>Codebase Python</td>
+					<td>~5 000 lignes (intégration + tests)</td>
+			</tr>
+			<tr>
+					<td>CI/CD</td>
+					<td>32+ combinaisons de tests à travers 7+ versions HA</td>
+			</tr>
+			<tr>
+					<td>HACS</td>
+					<td>✅ Disponible</td>
+			</tr>
+	</tbody>
+</table>
+<hr>
+
+<h2 class="relative group">IA vs Manuel : Le facteur temps
+    <div id="ia-vs-manuel--le-facteur-temps" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ia-vs-manuel--le-facteur-temps" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Soyons honnêtes sur ce que l&rsquo;IA a fait et n&rsquo;a pas fait dans ce projet.</p>
+
+<h3 class="relative group">Ce que l&rsquo;IA a excellé à faire :
+    <div id="ce-que-lia-a-excellé-à-faire-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-lia-a-excell%c3%a9-%c3%a0-faire-" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>Traduction de code (JS → Python) :</strong> L&rsquo;IA pouvait lire le code source JavaScript, comprendre la logique, et produire du Python équivalent en minutes — le travail qui prendrait des heures manuellement</li>
+<li><strong>Reconnaissance de patterns :</strong> Mapper des noms de champs cryptiques à des constantes significatives à travers des milliers de lignes de JS</li>
+<li><strong>Génération de boilerplate :</strong> Structure d&rsquo;intégration Home Assistant, config flows, entity platforms — tout le squelette qui prend du temps à écrire mais suit des patterns clairs</li>
+<li><strong>Décomposition en issues :</strong> Décomposer un projet complexe en user stories bien structurées et implémentables</li>
+</ul>
+
+<h3 class="relative group">Ce que l&rsquo;IA ne pouvait pas faire :
+    <div id="ce-que-lia-ne-pouvait-pas-faire-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ce-que-lia-ne-pouvait-pas-faire-" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>Tester avec du vrai matériel.</strong> Seulement les vrais appareils connectés au cloud CSNet peuvent valider que l&rsquo;intégration fonctionne</li>
+<li><strong>Comprendre les cas limites depuis un seul point de données.</strong> L&rsquo;IA pouvait mapper <code>elementType: 1</code> à &ldquo;circuit d&rsquo;air&rdquo;, mais elle ne pouvait pas savoir que <code>elementType: 5</code> encode la température différemment (multipliée par 10) sans voir la logique JS</li>
+<li><strong>Remplacer l&rsquo;interaction communautaire.</strong> Comprendre que certains utilisateurs ont des ventilo-convecteurs legacy avec un mapping de vitesse différent nécessitait une conversation humaine et du debugging</li>
+</ul>
+
+<h3 class="relative group">La comparaison de temps :
+    <div id="la-comparaison-de-temps-" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-comparaison-de-temps-" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>Avec IA :</strong> Intégration core en <strong>2-3 jours</strong>. Avec fonctionnalités complètes et raffinement communautaire en <strong>quelques semaines</strong></li>
+<li><strong>Sans IA (estimé) :</strong> L&rsquo;intégration core prendrait <strong>2-3 semaines</strong> de lecture de JavaScript, compréhension des protocoles, écriture de Python manuellement. Avec toutes les fonctionnalités ? <strong>Des mois.</strong></li>
+</ul>
+<p>L&rsquo;IA n&rsquo;a pas économisé 80% de la <em>pensée</em> — elle a économisé 80% de la * frappe et traduction*. Le travail humain est resté essentiel : prendre des décisions architecturales, reviewer le code, tester sur vrai matériel, et travailler avec la communauté.</p>
+<hr>
+
+<h2 class="relative group">Votre tour : Une recette pour reverse-engineering n&rsquo;importe quel service web
+    <div id="votre-tour--une-recette-pour-reverse-engineering-nimporte-quel-service-web" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#votre-tour--une-recette-pour-reverse-engineering-nimporte-quel-service-web" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Si vous voulez appliquer cette approche à un autre service web non documenté, voici le pas-à-pas :</p>
+
+<h3 class="relative group">1. 🔍 Inspecter le trafic réseau
+    <div id="1--inspecter-le-trafic-réseau" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1--inspecter-le-trafic-r%c3%a9seau" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Ouvrir DevTools → onglet Réseau</li>
+<li>Interagir avec l&rsquo;app web et identifier les appels API</li>
+<li>Chercher des réponses JSON — c&rsquo;est votre meilleur scénario</li>
+</ul>
+
+<h3 class="relative group">2. 📖 Lire le code source JavaScript
+    <div id="2--lire-le-code-source-javascript" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2--lire-le-code-source-javascript" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Vérifier l&rsquo;onglet Sources pour du JS non minifié</li>
+<li>Utiliser <code>prettier</code> ou votre IDE pour formater le code minifié</li>
+<li>Chercher des constantes, enums, fonctions de mapping</li>
+</ul>
+
+<h3 class="relative group">3. 🤖 Tout donner à une IA
+    <div id="3--tout-donner-à-une-ia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3--tout-donner-%c3%a0-une-ia" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Donner à l&rsquo;IA : code source JavaScript + exemples de réponses JSON + contexte sur ce que fait l&rsquo;app web</li>
+<li>Lui demander : mapper chaque champ, identifier le modèle de données, créer une spécification technique</li>
+<li>Utiliser un modèle capable (Claude Opus, GPT-4) pour cette analyse architecturale</li>
+</ul>
+
+<h3 class="relative group">4. 📋 Créer des issues structurées
+    <div id="4--créer-des-issues-structurées" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4--cr%c3%a9er-des-issues-structur%c3%a9es" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Demander à l&rsquo;IA de produire des issues GitHub détaillées depuis la spec</li>
+<li>Chaque issue = une feature, avec critères d&rsquo;acceptation et notes techniques</li>
+<li>Organiser en jalons (features core d&rsquo;abord, puis les enhancements)</li>
+</ul>
+
+<h3 class="relative group">5. 💻 Implémenter avec assistance IA
+    <div id="5--implémenter-avec-assistance-ia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5--impl%c3%a9menter-avec-assistance-ia" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Utiliser une IA de codage (Claude Sonnet, Copilot) pour implémenter chaque issue</li>
+<li>Garder les PRs focus et petites</li>
+<li><strong>Toujours reviewer le code vous-même</strong> — l&rsquo;IA fait des erreurs subtiles</li>
+</ul>
+
+<h3 class="relative group">6. 👥 Sortir tôt, obtenir du feedback communautaire
+    <div id="6--sortir-tôt-obtenir-du-feedback-communautaire" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6--sortir-t%c3%b4t-obtenir-du-feedback-communautaire" aria-label="Ancre">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Ne pas attendre la perfection</li>
+<li>Les utilisateurs avec différentes configurations trouveront des choses que vous n&rsquo;auriez jamais pu</li>
+<li>Rendre facile pour eux de partager des données (réponses JSON, logs de debug)</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Réflexions finales
+    <div id="réflexions-finales" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#r%c3%a9flexions-finales" aria-label="Ancre">#</a>
+    </span>
+    
+</h2>
+<p>Ce que j&rsquo;ai construit ici avec l&rsquo;IA aurait pu être fait manuellement sans problème. Le processus d&rsquo;inspection des appels réseau, de lecture du JavaScript, de compréhension des formats de données — c&rsquo;est tout du reverse-engineering standard. Les développeurs le font depuis des décennies.</p>
+<p>Mais le délai est complètement différent. Ce qui a pris des jours avec l&rsquo;IA aurait pris des semaines sans. L&rsquo;IA a géré le travail de traduction fastidieux — lire des milliers de lignes de JavaScript, mapper des constantes, générer du boilerplate — pendant que je me concentrais sur ce que les humains font de mieux : architecture, testing, et collaboration communautaire.</p>
+<p>La vraie magie n&rsquo;était pas juste l&rsquo;IA. C&rsquo;était la combinaison du développement accéléré par l&rsquo;IA et une communauté de 4-5 utilisateurs dédiés, chacun avec une configuration Hitachi unique, qui ont donné du feedback régulier, testé des fonctionnalités dont ils avaient besoin, et ont aidé l&rsquo;intégration à passer d&rsquo;une preuve de concept à quelque chose qui fonctionne véritablement pour tout le monde.</p>
+<hr>
+<p><strong>Liens :</strong></p>
+<ul>
+<li>📦 <strong>Dépôt :</strong> <a href="https://github.com/mmornati/home-assistant-csnet-home"  target="_blank" rel="noreferrer">github.com/mmornati/home-assistant-csnet-home</a></li>
+<li>📚 <strong>Documentation :</strong> <a href="https://mmornati.github.io/home-assistant-csnet-home"  target="_blank" rel="noreferrer">mmornati.github.io/home-assistant-csnet-home</a></li>
+<li>💬 <strong>Discussions :</strong> <a href="https://github.com/mmornati/home-assistant-csnet-home/discussions"  target="_blank" rel="noreferrer">GitHub Discussions</a></li>
+<li>🛒 <strong>HACS :</strong> Recherchez &ldquo;csnet home&rdquo; ou &ldquo;Hitachi&rdquo;</li>
+</ul>
+<p><em>Vous avez reverse-engineered un service web avec l&rsquo;IA ? Trouvé un appareil IoT cloud-only qui avait besoin d&rsquo;une intégration locale ? J&rsquo;adorerais entendre votre expérience — laissez un commentaire ou ouvrez une discussion sur le repo !</em></p>
+]]></content:encoded></item></channel></rss>

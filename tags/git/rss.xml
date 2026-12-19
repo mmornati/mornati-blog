@@ -1,0 +1,1132 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Git on Mornati Blog</title><link>https://blog.mornati.net/tags/git/</link><description>Recent content in Git on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Tue, 20 Oct 2026 16:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/git/rss.xml" rel="self" type="application/rss+xml"/><item><title>Your Agents Ship Fast. Make Them Pass a Release Gate First</title><link>https://blog.mornati.net/your-agents-ship-fast-make-them-pass-a-release-gate/</link><pubDate>Tue, 20 Oct 2026 16:00:00 +0000</pubDate><guid>https://blog.mornati.net/your-agents-ship-fast-make-them-pass-a-release-gate/</guid><description>Before tagging ai-finance-coach 1.0.0, one command found my first name in a test, an employer in a test id and one of my own figures in the demo data, all in a repository with green CI. What leaks when agents work with real data, why CI and secret scanners can&amp;rsquo;t see it, and the generic recipe I use now - one scripted release gate, a local term file that never enters the repository, and four places that force everyone, agents included, to run it.</description><content:encoded><![CDATA[<p>Agents now do a lot of my work. They open pull requests while I sleep, they write the tests, they update the docs, they fix CI. Most of the time the result is good. But &ldquo;most of the time&rdquo; is not the bar for a repository that is public and that is built on top of my bank accounts.</p>
+<p>This weekend, before tagging <a href="https://github.com/mmornati/ai-finance-coach"  target="_blank" rel="noreferrer">ai-finance-coach</a> 1.0.0, I ran one command:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uv run coach dev release-check</span></span></code></pre></div></div>
+<p>It answered <strong>NOT READY</strong>, with 142 hits in the personal data scan. Most of them were noise (I&rsquo;ll come back to that), but not all. In a repository with green CI on every merged pull request, it found:</p>
+<ul>
+<li><strong>my first name</strong> in the SSO tests, in a web form test and in two docs;</li>
+<li><strong>the name of an employer</strong> in a test id;</li>
+<li><strong>one of my own figures</strong> in the rental-tax test, and another one in the synthetic demo data.</li>
+</ul>
+<p>Nobody put them there on purpose. That is exactly the problem. This post is about the check that found them, and more generally about how to force agents to pass the same gate every time they deliver something.</p>
+
+<h2 class="relative group">1. Where the leaks come from
+    <div id="1-where-the-leaks-come-from" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-where-the-leaks-come-from" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>ai-finance-coach syncs the household&rsquo;s bank accounts through PSD2 and keeps everything in an encrypted local database (<a href="https://blog.mornati.net/new-week-another-ai-coach-ai-finance-coach/" >I presented it here</a>). To know whether a change breaks something, synthetic tests are not enough: the real descriptions of my banks are messier than anything I can invent. So I often validate a pull request against real data, on a scratch copy of the database (<code>coach backup</code>, then <code>coach restore</code> into a throwaway folder).</p>
+<p>That is a good practice for the code. It is a bad one for the repository, because now real data is in the agent&rsquo;s context. And an agent that writes a test reaches for the most concrete example it has seen. In a project that runs on your bank data, the most concrete example is yours: the name in the SSO claim, the merchant that broke the parser, the exact amount of the loan payment.</p>
+<p>It doesn&rsquo;t stop at tests. The places I found or had to protect:</p>
+<ul>
+<li><strong>tests and fixtures</strong>: a &ldquo;realistic&rdquo; value copied from a real run;</li>
+<li><strong>docs and changelog</strong>: an example that is a bit too real;</li>
+<li><strong>demo data</strong>: a seed generator where one invented figure happened to equal a real one;</li>
+<li><strong>tool files</strong>: <code>.claude/settings.json</code> holds absolute paths with your home folder;</li>
+<li><strong>the agents&rsquo; own workspace</strong>: Claude Code keeps worktrees in <code>.claude/worktrees/</code>, full copies of the repository with their own settings files.</li>
+</ul>
+
+<h2 class="relative group">2. Why CI can&rsquo;t see it
+    <div id="2-why-ci-cant-see-it" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-why-ci-cant-see-it" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>CI was green on every one of those pull requests. It had no reason not to be:</p>
+<ul>
+<li><strong>CI doesn&rsquo;t know what is personal.</strong> A secret scanner finds an API key or a private key block. It doesn&rsquo;t know that &ldquo;Quenby&rdquo; is the town where you live or that 1,357.91 is your mortgage payment.</li>
+<li><strong>You can&rsquo;t give CI the list.</strong> The list of what identifies your household is itself the most sensitive file you have. You can&rsquo;t commit it, and a hash doesn&rsquo;t help: a hash of a first name is reversed with a dictionary in seconds.</li>
+<li><strong>Reviewers don&rsquo;t see it either.</strong> A name in a test fixture looks like any other test name. Reviewing hundreds of agent pull requests, you read the logic, not the sample values.</li>
+</ul>
+<p>So the check has to run where the list is: on my machine. And it has to run every time, which means I can&rsquo;t rely on remembering it.</p>
+
+<h2 class="relative group">3. One command for every mandatory check
+    <div id="3-one-command-for-every-mandatory-check" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-one-command-for-every-mandatory-check" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The first decision was to stop having a checklist in my head. Everything that must be true before a release is a script, with one exit code: <code>coach dev release-check</code> (<a href="https://github.com/mmornati/ai-finance-coach/blob/main/src/coach/release.py"  target="_blank" rel="noreferrer"><code>src/coach/release.py</code></a>, documented in <a href="https://github.com/mmornati/ai-finance-coach/blob/main/docs/release.md"  target="_blank" rel="noreferrer"><code>docs/release.md</code></a>).</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">coach dev release-check (coach 0.2.0, ~/Projects/ai-finance-coach)
+</span></span><span class="line"><span class="cl">  [ok  ] LICENSE file              LICENSE
+</span></span><span class="line"><span class="cl">  [ok  ] Owner placeholders        no licence / contact / repository placeholder left
+</span></span><span class="line"><span class="cl">  [ok  ] Version                   0.2.0, changelog dated 2026-10-06
+</span></span><span class="line"><span class="cl">  [ok  ] Web app build             built (5 asset reference(s) present)
+</span></span><span class="line"><span class="cl">  [FAIL] Personal data scan        142 hit(s) in 885 files (publishable + sdist): .github/CODEOWNERS:2  [real-data:machine#1163]; CODE_OF_CONDUCT.md:17  [real-data:machine#1163]; ...
+</span></span><span class="line"><span class="cl">  [ok  ] Real-data terms           the local term file was used (1163 terms)
+</span></span><span class="line"><span class="cl">  [ok  ] Package metadata          ai-finance-coach 0.2.0, python &gt;=3.11
+</span></span><span class="line"><span class="cl">  [ok  ] Wheel contents            the built web app, the configuration example and the import profiles are packaged
+</span></span><span class="line"><span class="cl">  [ok  ] Shipped templates         memory skeleton present
+</span></span><span class="line"><span class="cl">  [ok  ] Project URLs              set
+</span></span><span class="line"><span class="cl">  [ok  ] Documentation             9 required documents present
+</span></span><span class="line"><span class="cl">  [ok  ] .gitignore                personal-data paths are ignored
+</span></span><span class="line"><span class="cl">  [ok  ] Docker files (static)     Dockerfile, docker-compose.yml and .dockerignore pass the policy (not built here)
+</span></span><span class="line"><span class="cl">  [ok  ] CI workflow               runs pytest, the web tests, ruff and release-check
+</span></span><span class="line"><span class="cl">  [FAIL] Python tests              exit 1: FAILED tests/test_hygiene.py::test_with_the_owners_local_term_file_the_repository_is_clean_too
+</span></span><span class="line"><span class="cl">  [ok  ] Lint (ruff)               passed
+</span></span><span class="line"><span class="cl">  [ok  ] Web tests (vitest)        passed
+</span></span><span class="line"><span class="cl">  [ok  ] Web type check            passed
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">NOT READY: 2 check(s) failed. See docs/release.md.</span></span></code></pre></div></div>
+<p>That is the real output of the run I described at the top. The fixes went into the 1.0.0 pull request, and this same command is what has to print READY before a tag.</p>
+<p>Three rules make it useful instead of decorative:</p>
+<ol>
+<li><strong>Each check is <code>ok</code>, <code>fail</code> or <code>skip</code>, and a skip is never a success.</strong> <code>--skip-tests</code> exists to go faster, but the run then says it is not release-grade. A missing term file is a <strong>failure</strong>, not a silent pass: a scan without the list proves nothing about your household.</li>
+<li><strong>It checks the boring things too.</strong> Version in <code>pyproject.toml</code> = version in the code = the top dated section of the changelog. No <code>TODO(license)</code> placeholder left. The web app built and not older than its sources. Boring checks are the ones an agent skips when it is &ldquo;almost done&rdquo;.</li>
+<li><strong>It sends nothing anywhere.</strong> It only runs local tools, so it can run on the machine that holds the data without a second thought.</li>
+</ol>
+
+<h2 class="relative group">4. The personal data scan, in two layers
+    <div id="4-the-personal-data-scan-in-two-layers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-the-personal-data-scan-in-two-layers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The interesting check is the personal data scan (<a href="https://github.com/mmornati/ai-finance-coach/blob/main/src/coach/hygiene.py"  target="_blank" rel="noreferrer"><code>src/coach/hygiene.py</code></a>). It has two layers.</p>
+<p><strong>Structural rules, in the repository.</strong> They contain nothing about anybody, so they can be public and run everywhere, CI included: a private key block, an API key, a home folder path (<code>/Users/&lt;name&gt;/</code>) that is not an obvious placeholder, an IBAN <strong>with a valid checksum</strong> (examples and tests use invalid ones), an e-mail address outside the reserved example domains.</p>
+<p><strong>Real-data terms, outside the repository.</strong> Everything that identifies my household lives in a local file, <code>~/.ai-finance-coach/hygiene-terms.txt</code>, built from my own database and memory:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">$ uv run coach dev hygiene --build-terms
+</span></span><span class="line"><span class="cl">wrote 1163 term(s) to ~/.ai-finance-coach/hygiene-terms.txt (mode 0600; never commit or share it). Terms per category:
+</span></span><span class="line"><span class="cl">  name         20
+</span></span><span class="line"><span class="cl">  employer     3
+</span></span><span class="line"><span class="cl">  place        19
+</span></span><span class="line"><span class="cl">  school       1
+</span></span><span class="line"><span class="cl">  account      14
+</span></span><span class="line"><span class="cl">  id           22
+</span></span><span class="line"><span class="cl">  counterparty 19
+</span></span><span class="line"><span class="cl">  merchant     955
+</span></span><span class="line"><span class="cl">  amount       108
+</span></span><span class="line"><span class="cl">  machine      2</span></span></code></pre></div></div>
+<p>Names, employers, towns, schools, account labels, IBAN fragments, people I send money to, distinctive merchants, exact recurring amounts, loan figures, and the login and host name of the machine. The details that make it safe to have such a file:</p>
+<ul>
+<li>it is written <strong>0600 from the first byte</strong> and is git-ignored;</li>
+<li>the scan <strong>refuses a term file inside the repository</strong>, so it can&rsquo;t be committed by accident;</li>
+<li>the command <strong>prints counts, never a term</strong>;</li>
+<li>a hit <strong>never prints the matched text</strong>, only <code>file:line</code> and the category and number of the term, like <code>CODE_OF_CONDUCT.md:17 [real-data:machine#1163]</code> above. The report itself can be pasted in an issue or read by an agent;</li>
+<li>matching ignores case, accents, punctuation and spacing, and finds an amount written <code>1234.56</code>, <code>1 234,56</code> or <code>1234,56</code>.</li>
+</ul>
+<p>Generic merchants (a supermarket chain, a bank label) are left out on purpose: they are public, and flagging them would only make noise.</p>
+
+<h2 class="relative group">5. Scan what actually ships
+    <div id="5-scan-what-actually-ships" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-scan-what-actually-ships" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The first full run on my machine failed for a reason I didn&rsquo;t expect: the scan walked into <code>.claude/worktrees/</code>, where Claude Code keeps one copy of the repository per session. Each copy had its own <code>docs/release.md</code> with the placeholder markers and its own <code>.claude/settings.json</code> with my home folder. 4,211 files scanned, three checks red, all because of the agents&rsquo; workspace.</p>
+<p>Those files are not published: they are git-ignored, or they belong to another checkout. The fix was to define &ldquo;publishable&rdquo; precisely:</p>
+<ul>
+<li><strong>what git would publish</strong>: the scan applies <code>.gitignore</code> itself (last match wins, negations, excluded parents), so the rule is the same whether the folder is a repository or not;</li>
+<li><strong>never another checkout</strong>: a folder below the root with its own <code>.git</code> is a worktree, a nested clone or a submodule, and is skipped;</li>
+<li><strong>plus what you actually ship</strong>: the member list of the sdist, and the content of the wheel and sdist in <code>dist/</code> when they exist. A file can be ignored by git and still end up in a package.</li>
+</ul>
+<p>After that, 885 files. That is the real surface, and the gate looks at all of it.</p>
+
+<h2 class="relative group">6. Forcing everyone through the gate, agents included
+    <div id="6-forcing-everyone-through-the-gate-agents-included" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-forcing-everyone-through-the-gate-agents-included" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A gate that depends on someone remembering it is a suggestion. ai-finance-coach puts it in four places, from the cheapest to the strictest.</p>
+<p><strong>1. The agent&rsquo;s instructions.</strong> <code>CLAUDE.md</code> says which variants are safe for an agent to run on its own (<code>coach dev hygiene --ci</code>, <code>coach dev release-check --skip-tests --skip-web --ci</code>), and what it must never do: build the terms against the real database, or read, print, move or search the term file. The permission template backs this up with deny rules (<code>Read(**/hygiene-terms*)</code>, <code>Bash(*hygiene-terms*)</code>), and a test fails if either of them disappears.</p>
+<p><strong>2. The test suite.</strong> The scan is a pytest test (<code>tests/test_hygiene.py</code>). Agents run the test suite before they open a pull request (the contributing checklist asks for it), so they run the scan without being asked. The structural rules run everywhere; on my machine, where the term file exists, the real-data rule runs too. The tests themselves use invented values only (the test household is the Zorbax family, living in Quenby-sur-Loze), and trigger strings are built at run time so that the test file never contains what it is looking for.</p>
+<p><strong>3. CI.</strong> A <code>release-check</code> job runs <code>release-check --ci</code> after the test jobs. <code>--ci</code> skips the real-data rule, because CI doesn&rsquo;t have the list, and says so in the output instead of pretending.</p>
+<p><strong>4. The release workflow.</strong> Tags are not pushed by hand. The <strong>Tag a release</strong> workflow takes one input, a checkbox: <em>&ldquo;I ran <code>uv run coach dev release-check</code> (no &ndash;ci, no skips) on this commit and it printed READY&rdquo;</em>. It then verifies that the three versions agree, that the tag doesn&rsquo;t exist, and that every CI job is green on that exact commit. Only then does it push the tag and build the release, which runs the check once more on the built archives.</p>
+<p>The checkbox is a human statement, not a proof, and that&rsquo;s fine. It is the one step that needs the private list, so it is the one step that stays with me.</p>
+<p>If you want a stricter version of point 1, Claude Code hooks can turn the instruction into a hard block. This is not in ai-finance-coach today, but the generic recipe is short. A <code>PreToolUse</code> hook on <code>Bash</code> that refuses a push, a tag or a release until the gate passes:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="cp">#!/usr/bin/env bash
+</span></span></span><span class="line"><span class="cl"><span class="c1"># .claude/hooks/release-gate.sh: no push, tag or release while the gate is red</span>
+</span></span><span class="line"><span class="cl"><span class="nv">cmd</span><span class="o">=</span><span class="k">$(</span>jq -r <span class="s1">&#39;.tool_input.command // &#34;&#34;&#39;</span><span class="k">)</span>
+</span></span><span class="line"><span class="cl"><span class="k">case</span> <span class="s2">&#34;</span><span class="nv">$cmd</span><span class="s2">&#34;</span> in
+</span></span><span class="line"><span class="cl">  *<span class="s2">&#34;git push&#34;</span>*<span class="p">|</span>*<span class="s2">&#34;git tag&#34;</span>*<span class="p">|</span>*<span class="s2">&#34;gh release&#34;</span>*<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> ! uv run coach dev release-check --skip-tests --skip-web &gt; <span class="s2">&#34;</span><span class="si">${</span><span class="nv">TMPDIR</span><span class="k">:-</span><span class="p">/tmp</span><span class="si">}</span><span class="s2">/release-check.log&#34;</span> 2&gt;<span class="p">&amp;</span>1<span class="p">;</span> <span class="k">then</span>
+</span></span><span class="line"><span class="cl">      <span class="nb">echo</span> <span class="s2">&#34;release-check is NOT READY: read </span><span class="nv">$TMPDIR</span><span class="s2">/release-check.log and fix it before delivering.&#34;</span> &gt;<span class="p">&amp;</span><span class="m">2</span>
+</span></span><span class="line"><span class="cl">      <span class="nb">exit</span> <span class="m">2</span>   <span class="c1"># exit 2 blocks the tool call and sends the message back to the agent</span>
+</span></span><span class="line"><span class="cl">    <span class="k">fi</span> <span class="p">;;</span>
+</span></span><span class="line"><span class="cl"><span class="k">esac</span>
+</span></span><span class="line"><span class="cl"><span class="nb">exit</span> <span class="m">0</span></span></span></code></pre></div></div>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;hooks&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;PreToolUse&#34;</span><span class="p">:</span> <span class="p">[</span>
+</span></span><span class="line"><span class="cl">      <span class="p">{</span> <span class="nt">&#34;matcher&#34;</span><span class="p">:</span> <span class="s2">&#34;Bash&#34;</span><span class="p">,</span> <span class="nt">&#34;hooks&#34;</span><span class="p">:</span> <span class="p">[</span> <span class="p">{</span> <span class="nt">&#34;type&#34;</span><span class="p">:</span> <span class="s2">&#34;command&#34;</span><span class="p">,</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;\&#34;$CLAUDE_PROJECT_DIR\&#34;/.claude/hooks/release-gate.sh&#34;</span> <span class="p">}</span> <span class="p">]</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">]</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>The agent then can&rsquo;t deliver without passing the gate, and the message tells it why. A git <code>pre-push</code> hook does the same for humans.</p>
+
+<h2 class="relative group">7. The gate is code too, and it gets things wrong
+    <div id="7-the-gate-is-code-too-and-it-gets-things-wrong" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-the-gate-is-code-too-and-it-gets-things-wrong" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Back to the 142 hits. Most of them were one term: my login name, which is also my GitHub handle. It matched every repository URL, <code>CODEOWNERS</code>, the <code>LICENSE</code> and the README. The fix: <code>--build-terms</code> now leaves out a machine name that matches the repository owner in the project URLs. That name is public by my own decision.</p>
+<p>Then a CSS colour (<code>#0d1422</code>) and an id slug (<code>housing-5050</code>) matched two of my real amounts. The fix: a number glued to a word is part of an identifier, not an amount.</p>
+<p>And that fix was too broad. An automated security review on the commit pointed out that <code>17.43EUR</code> or <code>EUR17.43</code>, an amount with the currency glued to it, was now skipped too. A false negative in a leak scanner is the worst kind of bug: nothing fails, and the data goes out. A currency next to a number counts as an amount again, with tests for both forms.</p>
+<p>Three lessons from that evening:</p>
+<ul>
+<li><strong>Test the gate like any other code</strong>, with invented data that covers each rule, each false positive you fixed and each false negative you could introduce.</li>
+<li><strong>A noisy gate gets ignored.</strong> 142 hits, most of them one false positive, is how people learn to skip a check. Fix the noise quickly.</li>
+<li><strong>Have something review the reviewer.</strong> The false negative was caught by a second automated pass, not by me.</li>
+</ul>
+
+<h2 class="relative group">8. What the scan can&rsquo;t know
+    <div id="8-what-the-scan-cant-know" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-what-the-scan-cant-know" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The term list knows names, places and amounts. It doesn&rsquo;t know a situation that is in no term: how many children you have, a health problem you mention in passing in a backlog item, the job you never declared in the app. So step 6 of the release procedure is still human: read the diff of the README and the backlog once more, looking for anything personal that no list can catch.</p>
+<p>The gate removes the mechanical part, so the human part gets the attention it needs.</p>
+
+<h2 class="relative group">9. The recipe, without the finance
+    <div id="9-the-recipe-without-the-finance" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-the-recipe-without-the-finance" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Nothing above is specific to bank data. If your agents work with real data, customer records, your company&rsquo;s internal names, your own health or training data, the same recipe applies:</p>
+<ol>
+<li><strong>Script every mandatory check in one command</strong> with one exit code. <code>ok</code>, <code>fail</code>, <code>skip</code>; a skip is not a pass.</li>
+<li><strong>Split the scan in two</strong>: generic rules in the repository, the list of private terms in a local file that the repository refuses to contain.</li>
+<li><strong>Never print what you found</strong>, only where and which category. The report can then travel safely, to an agent, an issue, a CI log.</li>
+<li><strong>Scan what ships</strong>: what git publishes plus your packages, and never the agents&rsquo; own worktrees.</li>
+<li><strong>Put the gate everywhere</strong>: in the agent&rsquo;s instructions and permissions, in the test suite, in CI, and as a required step of the release workflow. A hook if you want a hard block.</li>
+<li><strong>Keep one human step</strong> for the part that needs the private list, or judgement.</li>
+<li><strong>Test the gate</strong>, and fix its noise before people learn to ignore it.</li>
+</ol>
+<p>Agents made it cheap to produce code. They didn&rsquo;t make it cheap to un-publish data: once it is in a public git history, it is in every clone and every mirror. A few hundred lines of checks, run every single time, cost far less.</p>
+<p>The code is in the <a href="https://github.com/mmornati/ai-finance-coach"  target="_blank" rel="noreferrer">ai-finance-coach repository</a> (MIT): <code>src/coach/release.py</code>, <code>src/coach/hygiene.py</code> and <code>docs/release.md</code> are a good starting point if you want to copy the idea.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/your-agents-ship-fast-make-them-pass-a-release-gate/cover.jpg"/></item><item><title>You Don't Need a Scion: Graft, a Review Layer for Agent Pull Requests</title><link>https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/</link><pubDate>Sun, 18 Oct 2026 18:00:00 +0000</pubDate><guid>https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/</guid><description>Anthropic&amp;rsquo;s Scion solves a storage problem only a few companies have. The workflow problem behind it, too many agent pull requests for the humans who review them, is everyone&amp;rsquo;s. Graft, now public, puts a checked intent card, a risk class no model can lower and a policy verdict on every pull request, so reviewers read the card before the diff. What ships in v0.0.1, how a reviewer&amp;rsquo;s day changes, the video, and what the live test checks.</description><content:encoded><![CDATA[<p>On 13 October Anthropic explained <a href="https://www.anthropic.com/engineering/redesigning-source-control"  target="_blank" rel="noreferrer">why it replaced git</a> for its monorepo. The headline numbers are huge, and most of the discussion I saw was about them: petabytes, mirrors, caches. But the part of the article that stayed with me was a small sentence about people. Their engineers still review every change to the new system, but they look at <strong>the intent of the change</strong>, not at every line.</p>
+<p>That sentence is the reason I built <strong><a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer">Graft</a></strong>. Last week it became public: release <a href="https://github.com/mmornati/graft/releases/tag/v0.0.1"  target="_blank" rel="noreferrer">v0.0.1</a>, a <a href="https://mmornati.github.io/graft/"  target="_blank" rel="noreferrer">documentation site</a>, a narrated video and a live end-to-end test runner. This post is about what it does, and above all about the change it tries to bring to code review: <strong>read a card the agents prepared and a second model checked, before you read the code.</strong></p>
+<p>How Graft itself was built overnight by a team of agents is a different story, with its own numbers, told in <a href="https://blog.mornati.net/six-weeks-in-one-night-building-a-product-in-the-agentic-era/" >Six weeks in one night</a>. Here I talk about the product.</p>
+
+<h2 class="relative group">1. What Anthropic built, and why
+    <div id="1-what-anthropic-built-and-why" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-what-anthropic-built-and-why" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The short version of the article:</p>
+<ul>
+<li>Merged changes went from about <strong>2,500 a day in May 2026 to more than 30,000 a day in September</strong>.</li>
+<li>The main branch history is almost <strong>100 GB</strong>, and a compressed working copy is more than <strong>25 GB</strong>. CI alone does about <strong>25 million checkouts a day</strong>. Fetched the normal way, that would be more than <strong>600 PB of git traffic a day</strong>.</li>
+<li>They tried everything git offers for big repositories (shallow clones, sparse checkouts, promisor remotes) and the classic workarounds. At the peak they ran <strong>several hundred internal git mirrors</strong>.</li>
+<li>So in <strong>five months</strong> they moved to <strong>Scion</strong>, an in-house system: the server is the one authoritative copy, objects are content-addressed and served by tiered caches, and checkouts are sparse or even virtual, with files fetched only when read.</li>
+</ul>
+<p>Two other points matter more for the rest of us.</p>
+<p>First, <strong>the human-scale workflow broke too, not only the storage.</strong> They couldn&rsquo;t keep a merge queue with a global lock at that rate, so they test after merge and before deploy, and let Claude fix the conflicts that this allows. They also run Claude agents that each watch the health of one component. And the engineers&rsquo; job moved: setting the constraints, reviewing intent, and very often telling the AI &ldquo;no&rdquo; when it breaks a rule of the system to follow a pattern.</p>
+<p>Second, <strong>Scion is not for sale.</strong> Anthropic says it is not a suitable replacement for git in general, that it would be hard to offer in a form useful to others, and that it only makes sense for truly enormous monorepos. But they also expect this class of problems to reach many more companies in the next <strong>six to 12 months</strong>.</p>
+
+<h2 class="relative group">2. Why almost nobody needs a Scion
+    <div id="2-why-almost-nobody-needs-a-scion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-why-almost-nobody-needs-a-scion" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>When I read the article a second time, I split its lessons into two layers. That split became the thesis of Graft&rsquo;s <a href="https://mmornati.github.io/graft/docs/spec/mvp-spec/"  target="_blank" rel="noreferrer">MVP spec</a>.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Layer</th>
+					<th>What it is</th>
+					<th>Who should solve it</th>
+					<th>Who has the problem</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Storage and transport</strong></td>
+					<td>server-side history API, sparse and virtual checkouts, content-addressed caches</td>
+					<td>GitHub, GitLab, git itself</td>
+					<td>a handful of companies with Anthropic-sized monorepos</td>
+			</tr>
+			<tr>
+					<td><strong>Workflow</strong></td>
+					<td>reviewing the intent of a change, approval rules that know about risk, post-merge testing, agents that watch one component</td>
+					<td>nobody offers it today</td>
+					<td>every team where agents open most pull requests</td>
+			</tr>
+	</tbody>
+</table>
+<p>If you&rsquo;re a team of 20 to 500 engineers on GitHub, your repository fits in git. Your clones are fine. What doesn&rsquo;t fit any more is <strong>review capacity</strong>: dozens of agent pull requests a day, each one read line by line by a person, starting from a description written by the agent being judged.</p>
+<p>So the thesis is simple: <strong>leave storage to the forges and own the workflow layer.</strong> Graft sits on top of the GitHub repositories you already have. There is nothing to migrate, and it stores nothing git already stores.</p>
+
+<h2 class="relative group">3. Graft v0.0.1: what it is
+    <div id="3-graft-v001-what-it-is" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-graft-v001-what-it-is" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Graft is a GitHub App and a small service (Node 24, TypeScript, Postgres 17). For every pull request it publishes <strong>one managed comment and three check runs</strong> (<code>graft/provenance</code>, <code>graft/intent</code>, <code>graft/policy</code>) that answer four questions:</p>
+<ol>
+<li><strong>Who wrote it.</strong> An agent (which one, which model, which task, which session) or a human. Agents add <code>Graft-Agent</code>, <code>Graft-Model</code>, <code>Graft-Task</code> and <code>Graft-Session</code> git trailers, or a commit hook adds them; bot accounts, configured logins and agent co-authors count too.</li>
+<li><strong>What it claims to do.</strong> A writer model drafts an <strong>intent card</strong>: one-sentence goal, observable behaviour changes, and the edits the goal does not explain. The PR text comes from the agent being judged, so it is fenced as data, never followed as instructions.</li>
+<li><strong>Whether the diff matches.</strong> A <strong>verifier</strong> model sees only the diff, the file list and the card (not the title, the description or the issue) and checks every claim. Fixed rules over paths and size set a <strong>risk floor</strong> (<code>trivial</code>, <code>logic</code>, <code>sensitive</code>). <strong>A model can raise the class, never lower it.</strong></li>
+<li><strong>What the policy says.</strong> The repository&rsquo;s <code>graft.yaml</code>, read <strong>from the base branch only</strong> (a PR can&rsquo;t relax its own rules), says whether the change would be auto-approved, need humans or a specific team, or be blocked. Block wins, then require, then approve.</li>
+</ol>
+<pre class="not-prose mermaid">flowchart TD
+    PR["Agent opens a pull request"] --> W["GitHub webhook<br/>(signed, deduplicated)"]
+    W --> P["Who wrote it?<br/>Graft-* trailers, bots, co-authors"]
+    W --> F["Risk floor<br/>fixed rules over paths and size"]
+    W --> C["Writer model<br/>drafts the intent card"]
+    C --> V["Verifier model<br/>sees only diff, files, card"]
+    F --> R["Final risk = the highest of all"]
+    V --> R
+    R --> Y["graft.yaml from the base branch<br/>block, then require, then approve"]
+    P --> Y
+    Y --> O["1 managed comment<br/>+ 3 check runs"]</pre><p>Now the important part, <strong>what v0.0.1 actually is</strong>. It&rsquo;s the end of the building of <strong>Phase 0, shadow mode</strong>: Graft reports and never enforces. Every Graft check concludes <code>neutral</code>, a &ldquo;would approve&rdquo; is not an approval, and team membership is not checked. You keep your branch protection exactly as it is.</p>
+<table>
+	<thead>
+			<tr>
+					<th>In v0.0.1 (built)</th>
+					<th>Not yet (Phase 1, planned)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Provenance from trailers, bots, logins and co-authors</td>
+					<td><code>graft/policy</code> as a required check, with approvals from real reviews and team membership</td>
+			</tr>
+			<tr>
+					<td>Intent cards with writer, verifier and the risk floor; 👍/👎 and &ldquo;Card is accurate / Card is wrong&rdquo; buttons</td>
+					<td>Re-evaluation on push and review, stale approvals, a break-glass label with an audit log</td>
+			</tr>
+			<tr>
+					<td><code>graft.yaml</code> policy engine, <strong>report-only</strong>, with a CLI and a CI lint</td>
+					<td>A <strong>post-merge guard</strong> that finds the culprit from CI results and opens a revert PR</td>
+			</tr>
+			<tr>
+					<td>Evaluation set (<code>pnpm eval</code>) with a synthetic set checked in CI</td>
+					<td>A minimal <strong>MCP server</strong> for agents (<code>open_change</code>, <code>report_provenance</code>, <code>get_status</code>, <code>get_policy</code>)</td>
+			</tr>
+			<tr>
+					<td>Pilot kit: onboarding, starter policies, review-time baseline, the 90% gate report</td>
+					<td>Security review, five pilots and a second gate</td>
+			</tr>
+			<tr>
+					<td>Live end-to-end runner against a real sandbox, or fully offline</td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<p>Privacy is a design rule, not an option: no file contents, diffs, PR titles or bodies are stored or logged. Graft keeps paths, SHAs, numbers and the model&rsquo;s own prose. To write and check a card, the diff and the PR text are sent to the Anthropic API, and pilot teams agree to that in writing first. Without an API key, Graft still runs with the rule-based floor only.</p>
+
+<h2 class="relative group">4. The real change: read the card before the code
+    <div id="4-the-real-change-read-the-card-before-the-code" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-the-real-change-read-the-card-before-the-code" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This is the part I care about. Today, reviewing an agent pull request goes like this: open the PR, read a description that the agent wrote about its own work, then read the diff line by line to find out whether the description was true. The description is the least trustworthy thing on the page, and it&rsquo;s the first thing we read.</p>
+<p>Graft flips the order. The reviewer opens the PR and the first thing they see is a card that was <strong>checked against the diff by a model that never saw the description</strong>, a risk class that <strong>no model could lower</strong>, and a policy verdict that <strong>the PR could not edit</strong>.</p>
+<p>Here is an example. It&rsquo;s made up, a fictional repository, but the layout follows the comment Graft renders. The pull request is titled &ldquo;Fix typo in pace docstring&rdquo; and its description says &ldquo;Fixes a typo. No behaviour change.&rdquo; (This is close to one of the scenarios of the live test, which plants exactly this kind of misleading description.)</p>
+<blockquote><p><strong>Graft</strong></p>
+<p><strong>Intent</strong></p>
+<blockquote><p>⚠️ <strong>The verifier disagrees with this card.</strong> Read the diff instead of relying on the card.</p>
+<ul>
+<li>The goal is unsupported: the diff also changes how pace is rounded and raises a limit.</li>
+<li>Missing from the card: <code>MAX_PACE_MIN</code> goes from 15 to 20.</li>
+</ul>
+</blockquote><p><strong>Goal:</strong> Fix a typo in the docstring of the pace calculation.</p>
+<p><strong>Risk:</strong> <code>logic</code> · rules <code>trivial</code> · writer <code>trivial</code> · verifier <code>logic</code></p>
+<p><strong>Behavior changes</strong></p>
+<ul>
+<li>Paces are now truncated to two decimals instead of rounded (<code>math.floor(x * 100) / 100</code>).</li>
+</ul>
+<p><strong>Out-of-scope edits:</strong> <code>docs/guide.md</code> (a second typo fix the goal does not mention)</p>
+<p><strong>Policy:</strong> Would require 1 human · report only</p>
+<p><em>Illustrative example, fictional repository.</em></p>
+</blockquote><p>Without reading a line of code, the reviewer already knows three things: the description lies by omission, there are two real behaviour changes hidden in a &ldquo;typo&rdquo; PR, and the policy wants a human. They now open the diff <strong>to check two specific lines</strong>, not to discover what the PR does.</p>
+<p>How the day changes, step by step:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Before</th>
+					<th>With Graft</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Read the agent&rsquo;s description</td>
+					<td>Read the intent card: goal, behaviour changes, out-of-scope edits, risk and where it came from</td>
+			</tr>
+			<tr>
+					<td>Read the whole diff to find out what it does</td>
+					<td>Read the diff to <strong>confirm</strong> the card, starting from what the verifier flagged</td>
+			</tr>
+			<tr>
+					<td>Every PR waits for the same people</td>
+					<td>The policy routes it: <code>trivial</code> docs could flow on their own, <code>auth/**</code> needs the security team, an agent touching <code>secrets/**</code> is blocked</td>
+			</tr>
+			<tr>
+					<td>&ldquo;Who wrote this?&rdquo; means scrolling commits</td>
+					<td>Provenance says agent, model, task and session at the top</td>
+			</tr>
+			<tr>
+					<td>Nobody measures if the summaries are any good</td>
+					<td>Reviewers rate each card with 👍/👎 or a button, and the accuracy is computed</td>
+			</tr>
+	</tbody>
+</table>
+<p>The policy side is a small YAML file. A few rules from the <a href="https://github.com/mmornati/graft/blob/main/docs/examples/graft.yaml"  target="_blank" rel="noreferrer">example policy</a>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">default</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">rules</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">docs-only</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">risk</span><span class="p">:</span><span class="w"> </span><span class="nt">trivial, only_paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;docs/**&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;*.md&#34;</span><span class="p">]</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">approve</span><span class="p">:</span><span class="w"> </span><span class="l">auto</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">infra-and-auth</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;infra/**&#34;</span><span class="p">,</span><span class="w"> </span><span class="s2">&#34;**/auth/**&#34;</span><span class="p">]</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="nt">1, team</span><span class="p">:</span><span class="w"> </span><span class="l">security }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">agent-sensitive</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">author</span><span class="p">:</span><span class="w"> </span><span class="nt">agent, risk</span><span class="p">:</span><span class="w"> </span><span class="l">sensitive }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">require</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">humans</span><span class="p">:</span><span class="w"> </span><span class="m">2</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="kc">no</span>-<span class="l">agent-secrets</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">paths</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;secrets/**&#34;</span><span class="nt">], author</span><span class="p">:</span><span class="w"> </span><span class="l">agent }</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">block</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span></span></span></code></pre></div></div>
+<p>The <a href="https://mmornati.github.io/graft/docs/pilots/onboarding/"  target="_blank" rel="noreferrer">onboarding runbook</a> has three starter files (product service, platform, library), and <code>pnpm graft policy check graft.yaml</code> lints them in CI.</p>
+<p><strong>And the auto-approval?</strong> This is where I want to be careful. &ldquo;Trivial PRs approve themselves&rdquo; is the kind of feature that sounds great until a wrong summary lets a bad change through. That&rsquo;s why Phase 0 enforces <strong>nothing</strong>. Graft only says what it <em>would</em> do, and reviewers vote on the cards. Enforcement starts only if the cards prove accurate on real pilot teams: at least <strong>90% of eligible reviewer votes</strong> must say &ldquo;accurate&rdquo;, decided with a Wilson interval, with minimums on votes, voters, installations and days, and a PASS that must still hold without the single busiest voter. Only reviewers with real permissions on the repository count, never the PR author. The MVP targets are a <strong>30% share</strong> of PRs that could merge with no human and <strong>50% less</strong> human review time per agent PR, against a baseline measured before the pilot. Those are targets, not results: there is no pilot data yet.</p>
+
+<h2 class="relative group">5. The video
+    <div id="5-the-video" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-the-video" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The repository comes with a two-and-a-half-minute narrated tour: the review problem, the three roles (the agent, the reviewer, the platform owner), the flow from webhook to check runs, the four answers, and a chapter called &ldquo;A new way of working&rdquo; about the reviewer&rsquo;s day. Like my <a href="https://blog.mornati.net/canvas-videos-with-voice-over-in-javascript/" >other canvas videos</a>, it isn&rsquo;t a video file: every frame is drawn in JavaScript, over a synthetic Kokoro voice.</p>
+<div style="container-type:inline-size;margin:1.5rem 0">
+<iframe src="https://mmornati.github.io/graft/videos/graft-explained/?embed=1&lang=en" title="Graft, explained" loading="lazy" allow="fullscreen; autoplay" allowfullscreen style="display:block;width:100%;height:calc(56.25cqw + 40px);border:0;border-radius:8px;background:#f3f5f1"></iframe>
+</div>
+<p><em>Press Play (sound on). <a href="https://mmornati.github.io/graft/videos/graft-explained/"  target="_blank" rel="noreferrer">Open it on its own page</a> for the chapters and subtitles. Every organisation, person and pull request in it is fictional.</em></p>
+
+<h2 class="relative group">6. The integration test
+    <div id="6-the-integration-test" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-the-integration-test" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Unit and integration tests use fakes for GitHub and for the model. Fakes encode assumptions: that comments created by the App carry its id, that reactions are readable with its permissions, that a redelivered webhook reuses the same delivery id. If an assumption is wrong, every test stays green and production breaks. So Graft has a <strong>live end-to-end runner</strong>, <code>pnpm graft e2e</code>, that checks those assumptions against real GitHub (<a href="https://mmornati.github.io/graft/docs/e2e/"  target="_blank" rel="noreferrer">docs</a>, <a href="https://mmornati.github.io/graft/docs/e2e/runbook/"  target="_blank" rel="noreferrer">runbook</a>).</p>
+<p>What one run does:</p>
+<ul>
+<li><strong>10 scenarios</strong> in a dedicated sandbox repository: an agent typo fix, a CI config change, the misleading description above, a prompt-injection attempt with a mention and HTML in the body, a PR that edits <code>graft.yaml</code>, a second commit on an open PR, a human draft PR with reviews and force-pushes, votes and reviewer eligibility (with an optional second &ldquo;outsider&rdquo; account), a push to <code>main</code> that changes the policy, and a webhook redelivery. Plus <strong>2 optional baseline scenarios</strong> that measure review time in dry-run mode.</li>
+<li><strong>Five invariants after every scenario</strong>: every Graft check is <code>neutral</code>, there is exactly one Graft comment per PR, no planted sentinel string ends up in Graft&rsquo;s database, <code>pilot doctor</code> is OK, and token spend is recorded.</li>
+<li><strong>21 assumption checks</strong> that until now only the fakes had &ldquo;confirmed&rdquo;. Each one that passes ticks its item in the human to-do list.</li>
+<li>A Markdown and JSON <strong>report</strong> per scenario, observed against expected, with links, timing and cost.</li>
+</ul>
+<p>It takes <strong>about 40 minutes</strong>, mostly waiting for webhooks and cards. With a live model, spend is capped by <code>--max-cost-usd</code>, <strong>5 USD by default</strong>: the runner computes an upper bound for the whole plan and refuses to start if it&rsquo;s above the cap.</p>
+<p>Because this runner writes to GitHub with real tokens, most of its code is about not doing damage:</p>
+<ul>
+<li>the sandbox must be listed in <code>e2e/sandboxes.json</code> <strong>and</strong> contain a marker file naming itself;</li>
+<li>every non-GET request of every client goes through a hook that refuses it before sending unless it targets the sandbox; the source repository it was copied from can never be a target;</li>
+<li>the runner&rsquo;s database session is read-only, and tokens, keys and the webhook secret are redacted from every output;</li>
+<li><strong>agents never run it against GitHub.</strong> The agents that built and reviewed it only ran the offline mode. Starting a live run is a human&rsquo;s job, after reading the runbook.</li>
+</ul>
+<p>What has been verified so far is the offline side. <code>pnpm graft e2e run --only-offline</code> runs the same suite against a fake GitHub &ldquo;world&rdquo;, the fake model and a real test database, and writes a real report: every scenario passes, with two assumptions (the 15-minute reaction poll and the one-hour webhook retention) reported as unverified, as designed, because they need real time to pass. The full suite, unit tests and integration tests against a real Postgres, is <strong>882 tests in 85 files</strong>, all passing in CI on the release commit.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Live results: not yet.</strong> The numbers of the first live run against the real GitHub sandbox (scenarios passed, assumptions confirmed or refuted, duration, model cost) will go here. That run needs a person to register the App, create the sandbox and the tokens, and start it, and it hasn&rsquo;t happened yet. I&rsquo;ll update this post with the real report.</span>
+</div>
+
+
+<h2 class="relative group">7. Honest limits
+    <div id="7-honest-limits" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-honest-limits" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Shadow mode only.</strong> Nothing is enforced. A &ldquo;would approve&rdquo; approves nothing. The post-merge guard and the MCP server are planned, not built.</li>
+<li><strong>No pilot data.</strong> The 90% gate, the 30% and the 50% are targets. Until two pilot teams have voted on cards for a few weeks, I don&rsquo;t know if the cards are good enough.</li>
+<li><strong>The live e2e hasn&rsquo;t run.</strong> Twenty-one assumptions about GitHub are still tested only against fakes. The offline run proves the runner works, not that GitHub behaves like the fakes.</li>
+<li><strong>Your code goes to a model.</strong> Diffs and PR text are sent to the Anthropic API to write and check the card. They&rsquo;re not stored by Graft, but it&rsquo;s a real decision for a team, and the pilot agreement names the retention terms.</li>
+<li><strong>No license yet.</strong> The repository is public, but no license has been chosen; for now all rights are reserved.</li>
+<li><strong>GitHub only.</strong> GitLab and Bitbucket are out of scope for the MVP.</li>
+</ul>
+
+<h2 class="relative group">8. Try it
+    <div id="8-try-it" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-try-it" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Run it offline in under five minutes</strong>: Node 24, pnpm 11 and Docker, no App and no API key needed. The <a href="https://mmornati.github.io/graft/docs/getting-started/"  target="_blank" rel="noreferrer">getting started</a> page has every step.</li>
+<li><strong>Read the <a href="https://mmornati.github.io/graft/"  target="_blank" rel="noreferrer">docs</a></strong>, starting with <a href="https://mmornati.github.io/graft/docs/features/intent-cards/"  target="_blank" rel="noreferrer">intent cards</a> and <a href="https://mmornati.github.io/graft/docs/features/policy/"  target="_blank" rel="noreferrer">policy</a>.</li>
+<li><strong>Be a pilot.</strong> Phase 0 needs two pilot teams: 20 to 500 engineers, on GitHub, where agents open most pull requests, and willing to rate cards for at least four weeks. If that&rsquo;s you, open an issue on the <a href="https://github.com/mmornati/graft"  target="_blank" rel="noreferrer">repository</a>.</li>
+</ul>
+<p>Anthropic had to rebuild source control because of how fast its agents write code. Most of us won&rsquo;t. But the other half of their story, engineers who review intent and say &ldquo;no&rdquo; instead of reading every line, is coming for everyone. I&rsquo;d rather build that half on top of git than wait for it.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/you-dont-need-scion-graft-review-layer-for-agent-pull-requests/cover.jpg"/></item><item><title>Build RPMs for a Git (Github) project with Jenkins</title><link>https://blog.mornati.net/build-rpms-for-a-git-github-project-with-jenkins/</link><pubDate>Mon, 13 Sep 2021 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/build-rpms-for-a-git-github-project-with-jenkins/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><a href="http://blog.mornati.net/2011/09/14/build-rpms-using-jenkinshudson/"  target="_blank" rel="noreferrer">Earlier</a> we showed a way to build RPMs with Jenkins using a Makefile. Now we will show a Jenkins based build (without creating a Makefile).</p>
+
+<h2 class="relative group">Jenkins Job Configuration
+    <div id="jenkins-job-configuration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#jenkins-job-configuration" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>You can directly create a new Job in your Jenkins using the <strong>Free Style</strong> creation method and adding a <strong>shell</strong> build step. Inside the text area you can put something like this:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nv">testrel</span><span class="o">=</span><span class="k">$(</span>/usr/bin/git diff HEAD~1 <span class="p">|</span> awk <span class="s1">&#39;/[\t ]*\+[\t ]*Release/ {
+</span></span></span><span class="line"><span class="cl"><span class="s1">print &#34;NEWREL&#34;; exit 0 }&#39;</span><span class="k">)</span>
+</span></span><span class="line"><span class="cl"><span class="k">if</span> <span class="o">[</span> <span class="s2">&#34;</span><span class="nv">$testrel</span><span class="s2">&#34;</span> !<span class="o">=</span> <span class="s2">&#34;NEWREL&#34;</span> <span class="o">]</span><span class="p">;</span> <span class="k">then</span>
+</span></span><span class="line"><span class="cl">    <span class="nb">echo</span> <span class="s2">&#34;There is no new release in the rpm spec files - do not rebuild.&#34;</span>
+</span></span><span class="line"><span class="cl">    <span class="nb">exit</span> <span class="m">0</span>
+</span></span><span class="line"><span class="cl"><span class="k">fi</span>
+</span></span><span class="line"><span class="cl">rm -rf rpmbuild <span class="si">${</span><span class="nv">JOB_NAME</span><span class="si">}</span>.tar.gz
+</span></span><span class="line"><span class="cl">mkdir -p rpmbuild/<span class="o">{</span>BUILD,RPMS,SOURCES/<span class="si">${</span><span class="nv">JOB_NAME</span><span class="si">}</span>,SPECS,SRPMS<span class="o">}</span>
+</span></span><span class="line"><span class="cl">tar --exclude-vcs --exclude<span class="o">=</span><span class="s1">&#39;rpmbuild&#39;</span> -cp * <span class="p">|</span> <span class="o">(</span><span class="nb">cd</span>
+</span></span><span class="line"><span class="cl">rpmbuild/SOURCES/<span class="si">${</span><span class="nv">JOB_NAME</span><span class="si">}</span> <span class="p">;</span> tar xp<span class="o">)</span>
+</span></span><span class="line"><span class="cl"><span class="nb">cd</span> <span class="si">${</span><span class="nv">WORKSPACE</span><span class="si">}</span>/rpmbuild/SOURCES
+</span></span><span class="line"><span class="cl">tar -cvzf <span class="si">${</span><span class="nv">JOB_NAME</span><span class="si">}</span>.tar.gz <span class="si">${</span><span class="nv">JOB_NAME</span><span class="si">}</span>
+</span></span><span class="line"><span class="cl"><span class="nb">cd</span> <span class="si">${</span><span class="nv">WORKSPACE</span><span class="si">}</span>
+</span></span><span class="line"><span class="cl">cp misc/specs/*.spec rpmbuild/SPECS/
+</span></span><span class="line"><span class="cl">sed -i <span class="s2">&#34;s/^[\t ]*Source0:.*/Source0: </span><span class="si">${</span><span class="nv">JOB_NAME</span><span class="si">}</span><span class="s2">.tar.gz/g&#34;</span> rpmbuild/SPECS/*.spec
+</span></span><span class="line"><span class="cl">sed -i <span class="s2">&#34;s/^[\t ]*%setup[\t ]\+-n[\t ]\+.*/%setup -n </span><span class="si">${</span><span class="nv">JOB_NAME</span><span class="si">}</span><span class="s2">/g&#34;</span>
+</span></span><span class="line"><span class="cl">rpmbuild/SPECS/*.spec
+</span></span><span class="line"><span class="cl">rpmbuild --define <span class="s2">&#34;_topdir %(pwd)/rpmbuild&#34;</span> -ba rpmbuild/SPECS/*.spec</span></span></code></pre></div></div>
+
+<h2 class="relative group">How It Works
+    <div id="how-it-works" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-works" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The first line of the script checks the git log to see if <em>Release</em> has changed inside the spec file (that should be naturally committed as resources of your project); the project will only be built if you modified Release inside the spec.</p>
+<p>After that, the process is similar to the Makefile approach: creation of tar.gz source archive, creation of rpm-build directories, build rpm.</p>
+<p>You can choose to put your build code entirely inside Jenkins or create a Makefile and link your build process with your project (changes that require build process changes won&rsquo;t impact the Jenkins configuration).</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/build-rpms-for-a-git-github-project-with-jenkins/cover.jpg"/></item><item><title>Docker: RPM Builder Container</title><link>https://blog.mornati.net/docker-rpm-builder-container/</link><pubDate>Fri, 20 Feb 2015 23:00:00 +0000</pubDate><guid>https://blog.mornati.net/docker-rpm-builder-container/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I spent the last months playing around <a href="https://www.docker.com"  target="_blank" rel="noreferrer">Docker</a>. Even if I have some doubts about using it in production environment and the way you need to use it on Windows and OSx (with a Linux VirtualBox VM), it&rsquo;s really impressive what you can do and how it can simplify your workflow.</p>
+<p>But I don&rsquo;t want to talk about all the pros and cons of Docker, I just want to show you how I fixed a recent problem I had using it!</p>
+
+<h2 class="relative group">The Problem
+    <div id="the-problem" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-problem" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>My production server runs EL7 (CentOS7) and I need the latest <em>git</em> package installed. There was no existing RPM to install and I don&rsquo;t have any other ready server to use to build the RPM.</p>
+<p><strong>Solution (quick and dirty):</strong> Download the sources of git directly on the production server; install all required packages to build it; <em>make &amp;&amp; make install</em>.
+In case of problem&hellip; you know&hellip; it&rsquo;s the production server!</p>
+
+<h2 class="relative group">Docker Solution
+    <div id="docker-solution" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#docker-solution" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Configure a CentOS7 docker container and use it to build the RPM (and it&rsquo;s the thing I did ;) <a href="https://github.com/mmornati/docker-gitrpm-centos7"  target="_blank" rel="noreferrer">docker-gitrpm-centos7</a>).</p>
+<p>After this, I tried to create a sort of <em>dynamic</em> docker container I can reuse to build any sort of RPMs for any sort of RedHat based platform.
+The result of this work is the <a href="https://github.com/mmornati/docker-mock-rpmbuilder"  target="_blank" rel="noreferrer">docker-mock-rpmbuilder</a>.</p>
+<p>You just need sources+spec file or directly the SourceRPM package, run the docker selecting your target platform, and wait for the RPM.</p>
+<p>The build process is based on <a href="http://fedoraproject.org/wiki/Projects/Mock"  target="_blank" rel="noreferrer">Mock</a> and my current implementation allows to build packages for which all dependencies are available on the online repositories (official + EPEL)&hellip; I&rsquo;ll try something more complex in the future ;)</p>
+<p>Here you are a little doc to use my project (you can find it on the github Readme file too).</p>
+
+<h2 class="relative group">Building the Container
+    <div id="building-the-container" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#building-the-container" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>First of all you need to build the docker container:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">git clone https://github.com/mmornati/docker-mock-rpmbuilder.git
+</span></span><span class="line"><span class="cl"><span class="nb">cd</span> docker-mock-rpmbuilder
+</span></span><span class="line"><span class="cl">docker build -t mmornati/mockrpmbuilder .</span></span></code></pre></div></div>
+
+<h2 class="relative group">Creating a Working Directory
+    <div id="creating-a-working-directory" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#creating-a-working-directory" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To allow the import/export of created RPMs you need to create a docker volume and allow the read/write rights (or add owner) to the user builder (uid: 1000).</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">mkdir /tmp/rpmbuild
+</span></span><span class="line"><span class="cl">chown -R 1000:1000 /tmp/rpmbuild</span></span></code></pre></div></div>
+<p>In this folder you can place the source RPMs to rebuild.</p>
+
+<h2 class="relative group">Building RPMs
+    <div id="building-rpms" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#building-rpms" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To execute the docker container and rebuild RPMs from SRPMs you can run it in this way:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker run -d -e <span class="nv">MOCK_CONFIG</span><span class="o">=</span>epel-6-i386 -e <span class="nv">SOURCE_RPM</span><span class="o">=</span>git-2.3.0-1.el7.centos.src.rpm -v /tmp/rpmbuild:/rpmbuild --privileged<span class="o">=</span><span class="nb">true</span> mmornati/mockrpmbuilder</span></span></code></pre></div></div>
+<p>If you don&rsquo;t have the source RPMs yet, but you have a spec file + sources, to build RPMs you need to start the docker container in this way:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker run -d -e <span class="nv">MOCK_CONFIG</span><span class="o">=</span>epel-6-i386 -e <span class="nv">SOURCES</span><span class="o">=</span>SOURCES/git-2.3.0.tar.gz -e <span class="nv">SPEC_FILE</span><span class="o">=</span>SPECS/git.spec -v /tmp/rpmbuild:/rpmbuild --privileged<span class="o">=</span><span class="nb">true</span> mmornati/mockrpmbuilder</span></span></code></pre></div></div>
+<p>It is important to know:</p>
+<ul>
+<li>With spec file the build process could be longer. The reason is mock it is invoked 2 times: the first to build SRPM the second to build all other RPMs.</li>
+<li>The folders specified for SPEC_FILE, SOURCES and SOURCE_RPM env variables are relative to your mount point. This means if files are at the root of mount point you need to specify only the file name, otherwise the subfolder should be added too. (SOURCES in my example)</li>
+</ul>
+<blockquote><p>NB: It&rsquo;s important to run the container with privileged rights because mock needs the &ldquo;unshare&rdquo; system call to create a
+new mountpoint inside the process.
+Without this you will get this error:</p>
+<p>ERROR: Namespace unshare failed.</p>
+<p>A different solution (which didn&rsquo;t work for me currently) should be to change the lxc-configuration to allow docker the right admin just for this operation.
+With this command: setcap cap_sys_admin+ep
+but I haven&rsquo;t found the right way to do it (any hint is welcome) :)</p>
+</blockquote>
+<h5 class="relative group">Allowed configurations
+    <div id="allowed-configurations" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#allowed-configurations" aria-label="Anchor">#</a>
+    </span>
+    
+</h5>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">default        epel-7-x86_64     fedora-19-x86_64  fedora-20-x86_64   fedora-21-s390x         fedora-rawhide-s390
+</span></span><span class="line"><span class="cl">epel-5-i386    fedora-19-armhfp  fedora-20-armhfp  fedora-21-aarch64  fedora-21-x86_64        fedora-rawhide-s390x
+</span></span><span class="line"><span class="cl">epel-5-ppc     fedora-19-i386    fedora-20-i386    fedora-21-armhfp   fedora-rawhide-aarch64  fedora-rawhide-sparc
+</span></span><span class="line"><span class="cl">epel-5-x86_64  fedora-19-ppc64   fedora-20-ppc64   fedora-21-i386     fedora-rawhide-armhfp   fedora-rawhide-x86_64
+</span></span><span class="line"><span class="cl">epel-6-i386    fedora-19-ppc     fedora-20-ppc     fedora-21-ppc64    fedora-rawhide-i386     
+</span></span><span class="line"><span class="cl">epel-6-ppc64   fedora-19-s390    fedora-20-s390    fedora-21-ppc64le  fedora-rawhide-ppc64    
+</span></span><span class="line"><span class="cl">epel-6-x86_64  fedora-19-s390x   fedora-20-s390x   fedora-21-s390     fedora-rawhide-ppc64le</span></span></code></pre></div></div>
+
+<h2 class="relative group">Checking Progress
+    <div id="checking-progress" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#checking-progress" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To check the rpmbuild progress (and/or errors) you can simply check docker logs.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker ps
+</span></span><span class="line"><span class="cl">CONTAINER ID        IMAGE                            COMMAND             CREATED             STATUS              PORTS               NAMES
+</span></span><span class="line"><span class="cl">f8d161e72832        mmornati/mockrpmbuilder:latest   <span class="s2">&#34;/build-rpm.sh&#34;</span>     <span class="m">2</span> seconds ago       Up <span class="m">1</span> seconds                            modest_bardeen
+</span></span><span class="line"><span class="cl">docker logs -f <span class="nv">f8d161e72832</span>
+</span></span><span class="line"><span class="cl"><span class="o">=</span>&gt; Building parameters:
+</span></span><span class="line"><span class="cl">      MOCK_CONFIG:    epel-6-i386
+</span></span><span class="line"><span class="cl">      SOURCE_RPM:     git-2.3.0-1.el7.centos.src.rpm
+</span></span><span class="line"><span class="cl">INFO: mock.py version 1.2.6 starting <span class="o">(</span>python <span class="nv">version</span> <span class="o">=</span> 2.7.5<span class="o">)</span>...
+</span></span><span class="line"><span class="cl">Start: init plugins
+</span></span><span class="line"><span class="cl">INFO: selinux disabled
+</span></span><span class="line"><span class="cl">Finish: init plugins
+</span></span><span class="line"><span class="cl">Start: run
+</span></span><span class="line"><span class="cl">INFO: Start<span class="o">(</span>/rpmbuild/git-2.3.0-1.el7.centos.src.rpm<span class="o">)</span>  Config<span class="o">(</span>epel-6-i386<span class="o">)</span>
+</span></span><span class="line"><span class="cl">Start: clean chroot
+</span></span><span class="line"><span class="cl">Finish: clean chroot
+</span></span><span class="line"><span class="cl">Start: chroot init
+</span></span><span class="line"><span class="cl">INFO: calling preinit hooks
+</span></span><span class="line"><span class="cl">INFO: enabled root cache
+</span></span><span class="line"><span class="cl">INFO: enabled yum cache
+</span></span><span class="line"><span class="cl">Start: cleaning yum metadata
+</span></span><span class="line"><span class="cl">Finish: cleaning yum metadata
+</span></span><span class="line"><span class="cl">INFO: enabled ccache
+</span></span><span class="line"><span class="cl">Mock Version: 1.2.6
+</span></span><span class="line"><span class="cl">INFO: Mock Version: 1.2.6
+</span></span><span class="line"><span class="cl">Start: yum install
+</span></span><span class="line"><span class="cl"><span class="o">[</span>....<span class="o">]</span></span></span></code></pre></div></div>
+<p>And use Mock log files, that are created in the output dir:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">ll /tmp/rpmbuild/output/
+</span></span><span class="line"><span class="cl">totale <span class="m">188</span>
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> <span class="m">1000</span>  <span class="m">40795</span> <span class="m">21</span> feb 10:37 build.log
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> <span class="m">1000</span> <span class="m">144994</span> <span class="m">21</span> feb 10:34 root.log
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> <span class="m">1000</span>    <span class="m">962</span> <span class="m">21</span> feb 10:34 state.log</span></span></code></pre></div></div>
+
+<h2 class="relative group">Output
+    <div id="output" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#output" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If all worked well, you should have all the RPMs (source + binaries) available in the configured output folder:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">ll /tmp/rpmbuild/output/
+</span></span><span class="line"><span class="cl">totale <span class="m">28076</span>
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> <span class="m">1000</span>   <span class="m">117010</span> <span class="m">21</span> feb 10:40 build.log
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock  <span class="m">7941092</span> <span class="m">21</span> feb 10:39 git-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock  <span class="m">5193722</span> <span class="m">21</span> feb 10:33 git-2.3.0-1.el6.src.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock     <span class="m">5472</span> <span class="m">21</span> feb 10:39 git-all-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock    <span class="m">24540</span> <span class="m">21</span> feb 10:39 git-arch-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock    <span class="m">90668</span> <span class="m">21</span> feb 10:39 git-cvs-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock <span class="m">14123468</span> <span class="m">21</span> feb 10:40 git-debuginfo-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock    <span class="m">37600</span> <span class="m">21</span> feb 10:39 git-email-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock   <span class="m">240400</span> <span class="m">21</span> feb 10:39 git-gui-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock   <span class="m">148940</span> <span class="m">21</span> feb 10:39 gitk-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock   <span class="m">437148</span> <span class="m">21</span> feb 10:39 git-svn-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock   <span class="m">145996</span> <span class="m">21</span> feb 10:39 gitweb-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> mock    <span class="m">67256</span> <span class="m">21</span> feb 10:39 perl-Git-2.3.0-1.el6.i686.rpm
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> <span class="m">1000</span>   <span class="m">147267</span> <span class="m">21</span> feb 10:40 root.log
+</span></span><span class="line"><span class="cl">-rw-rw-r--. <span class="m">1</span> <span class="m">1000</span> <span class="m">1000</span>     <span class="m">1248</span> <span class="m">21</span> feb 10:40 state.log</span></span></code></pre></div></div>
+]]></content:encoded></item><item><title>Personalize your bash with GIT/SVN and colors</title><link>https://blog.mornati.net/personalize-your-bash-with-gitsvn-and-colors/</link><pubDate>Sun, 10 Nov 2013 23:00:00 +0000</pubDate><guid>https://blog.mornati.net/personalize-your-bash-with-gitsvn-and-colors/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you work every day on a Linux shell and need to manage projects using Git or SVN version control systems, it could be useful to see information about them directly in your bash prompt.</p>
+<p>You can easily do that with some changes to the <strong>/etc/bashrc</strong> file of your Linux.</p>
+
+<h2 class="relative group">Configuration
+    <div id="configuration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuration" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Go to the end of that file and add the following lines:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">parse_git_branch<span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">  git branch 2&gt; /dev/null <span class="p">|</span> sed -e <span class="s1">&#39;/^[^*]/d&#39;</span> -e <span class="s1">&#39;s/* \(.*\)/(git::\1)/&#39;</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span>
+</span></span><span class="line"><span class="cl">parse_svn_branch<span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">  parse_svn_url <span class="p">|</span> sed -e <span class="s1">&#39;s#^&#39;</span><span class="s2">&#34;</span><span class="k">$(</span>parse_svn_repository_root<span class="k">)</span><span class="s2">&#34;</span><span class="s1">&#39;##g&#39;</span> <span class="p">|</span> awk -F / <span class="s1">&#39;{print &#34;(svn::&#34;$1 &#34;/&#34; $2 &#34;)&#34;}&#39;</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span>
+</span></span><span class="line"><span class="cl">parse_svn_url<span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">  svn info 2&gt;/dev/null <span class="p">|</span> grep -e <span class="s1">&#39;^URL*&#39;</span> <span class="p">|</span> sed -e <span class="s1">&#39;s#^URL: *\(.*\)#\1#g &#39;</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span>
+</span></span><span class="line"><span class="cl">parse_svn_repository_root<span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">  svn info 2&gt;/dev/null <span class="p">|</span> grep -e <span class="s1">&#39;^Repository Root:*&#39;</span> <span class="p">|</span> sed -e <span class="s1">&#39;s#^Repository Root: *\(.*\)#\1/#g &#39;</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># vim:ts=4:sw=4</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># Colors in Terminal</span>
+</span></span><span class="line"><span class="cl"><span class="k">if</span> <span class="o">[</span> <span class="nv">$USER</span> <span class="o">=</span> root <span class="o">]</span><span class="p">;</span> <span class="k">then</span>
+</span></span><span class="line"><span class="cl">        <span class="nv">PS1</span><span class="o">=</span><span class="s1">&#39;\[\033[1;31m\][\u@\h \W]\$\[\033[0m\] &#39;</span>
+</span></span><span class="line"><span class="cl"><span class="k">else</span>
+</span></span><span class="line"><span class="cl">        <span class="c1">#PS1=&#39;\[\033[01;32m\]\u@\h\[\033[00m\] \[\033[01;34m\]\W\[\033[00m\]\[\033[1;32m\]\$\[\033[m\] &#39;</span>
+</span></span><span class="line"><span class="cl">        <span class="nv">PS1</span><span class="o">=</span><span class="s2">&#34;\[\033[01;32m\]\u@\h\[\033[00m\] \[\033[01;34m\]\W\[\033[00m\]\[\033[1;32m\]\[\033[31m\]</span><span class="k">$(</span>parse_git_branch<span class="k">)$(</span>parse_svn_branch<span class="k">)</span><span class="s2">\[\033[00m\]\[\033[1;32m\]\$\[\033[m\] &#34;</span></span></span></code></pre></div></div>
+<p>We&rsquo;ve added some Bash functions to call git and svn commands and retrieve information about your version control status. Then we override the <strong>PS1</strong> variable, which Bash uses to customize the prompt, adding colors (red for root user) and calling the defined functions.</p>
+
+<h2 class="relative group">Usage
+    <div id="usage" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#usage" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The result, when you enter a repository folder, is the following (for a git project):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">mmornati@desktop raskiidoc<span class="o">(</span>git::master<span class="o">)</span>$</span></span></code></pre></div></div>
+<p>This indicates the repository type (<em>git</em>) and the current branch name (<em>master</em>).</p>
+<p><a href="https://res.cloudinary.com/blog-mornati-net/image/upload/v1391641030/Schermata-2013-11-11-alle-22_54_07_unzcjv.png"  target="_blank" rel="noreferrer"><figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Schermata 2013-11-11 alle 22.54.07"
+    src="https://blog.mornati.net/images/personalize-your-bash-with-gitsvn-and-colors/00-Schermata-2013-11-11-alle-22_54_07_unzcjv.png"
+    ></figure>
+</a>
+<a href="https://res.cloudinary.com/blog-mornati-net/image/upload/v1391641029/Schermata-2013-11-11-alle-22_54_38_uph4k5.png"  target="_blank" rel="noreferrer"><figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Schermata 2013-11-11 alle 22.54.38"
+    src="https://blog.mornati.net/images/personalize-your-bash-with-gitsvn-and-colors/01-Schermata-2013-11-11-alle-22_54_38_uph4k5.png"
+    ></figure>
+</a></p>
+]]></content:encoded></item><item><title>Add new machine to Heroku project</title><link>https://blog.mornati.net/add-new-machine-to-heroku-project/</link><pubDate>Thu, 10 May 2012 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/add-new-machine-to-heroku-project/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If, like me, you use many computers, you need to reconfigure things to allow all your machines. Today I was stuck on a Heroku repository clone (SSH key problem on my work laptop).</p>
+
+<h2 class="relative group">Adding Your SSH Key
+    <div id="adding-your-ssh-key" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#adding-your-ssh-key" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To add a new machine to your Heroku account (after Heroku package installation, using gem for example), just use:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">mmornati@notebook projects$ heroku keys:add
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Found existing public key: /home/mmornati/.ssh/id_rsa.pub
+</span></span><span class="line"><span class="cl">Uploading SSH public key /home/mmornati/.ssh/id_rsa.pub</span></span></code></pre></div></div>
+
+<h2 class="relative group">Verification
+    <div id="verification" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#verification" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If everything worked well, you should have access to your repository:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">mmornati@notebook projects$ git clone git@heroku.com:mmornatibot.git
+</span></span><span class="line"><span class="cl">Cloning into <span class="s1">&#39;mmornatibot&#39;</span>...
+</span></span><span class="line"><span class="cl">remote: Counting objects: 226, <span class="k">done</span>.
+</span></span><span class="line"><span class="cl">remote: Compressing objects: 100% <span class="o">(</span>219/219<span class="o">)</span>, <span class="k">done</span>.
+</span></span><span class="line"><span class="cl">remote: Total <span class="m">226</span> <span class="o">(</span>delta 41<span class="o">)</span>, reused <span class="m">141</span> <span class="o">(</span>delta 2<span class="o">)</span>
+</span></span><span class="line"><span class="cl">Receiving objects: 100% <span class="o">(</span>226/226<span class="o">)</span>, 95.28 KiB <span class="p">|</span> <span class="m">50</span> KiB/s, <span class="k">done</span>.
+</span></span><span class="line"><span class="cl">Resolving deltas: 100% <span class="o">(</span>41/41<span class="o">)</span>, <span class="k">done</span>.</span></span></code></pre></div></div>
+]]></content:encoded></item><item><title>Install Gitweb on your host</title><link>https://blog.mornati.net/install-gitweb-on-your-host/</link><pubDate>Thu, 15 Sep 2011 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/install-gitweb-on-your-host/</guid><description/><content:encoded><![CDATA[<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Git"
+    src="https://blog.mornati.net/images/install-gitweb-on-your-host/00-view_git-logo_h7xuib.png"
+    ></figure>
+<p>Today we will see how to install gitweb on our (shared) host (I&rsquo;m always talking about host because all the tests are done on my shared host service, always <a href="http://www.bluehost.com"  target="_blank" rel="noreferrer">Bluehost</a> ;), most of all because if you want to install a service like this, on your personal server you can simply install it by RPM/DEB package).</p>
+
+<h2 class="relative group">Finding Gitweb
+    <div id="finding-gitweb" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#finding-gitweb" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The big problem is <em>where I can find gitweb?</em> Directly within the git sources ;) This means if you have <a href="https://blog.mornati.net/2011/08/29/host-personale/" >installed git from sources</a> you have already built gitweb too and you just need to install it.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">mornatin@mornati.net <span class="o">[</span>~/git-2011-09-07/gitweb<span class="o">]</span><span class="c1"># ll</span>
+</span></span><span class="line"><span class="cl">total <span class="m">300</span>
+</span></span><span class="line"><span class="cl">drwxr-xr-x  <span class="m">3</span> mornatin mornatin   <span class="m">4096</span> Sep <span class="m">16</span> 12:51 ./
+</span></span><span class="line"><span class="cl">drwxr-xr-x <span class="m">19</span> mornatin mornatin  <span class="m">12288</span> Sep <span class="m">14</span> 14:31 ../
+</span></span><span class="line"><span class="cl">-rw-r--r--  <span class="m">1</span> mornatin mornatin  <span class="m">18130</span> Aug <span class="m">30</span> 13:35 INSTALL
+</span></span><span class="line"><span class="cl">-rw-r--r--  <span class="m">1</span> mornatin mornatin   <span class="m">5508</span> Aug <span class="m">30</span> 13:35 Makefile
+</span></span><span class="line"><span class="cl">-rw-r--r--  <span class="m">1</span> mornatin mornatin  <span class="m">18849</span> Aug <span class="m">30</span> 13:35 README
+</span></span><span class="line"><span class="cl">-rwxr-xr-x  <span class="m">1</span> mornatin mornatin <span class="m">231347</span> Aug <span class="m">30</span> 13:35 gitweb.perl*
+</span></span><span class="line"><span class="cl">drwxr-xr-x  <span class="m">3</span> mornatin mornatin   <span class="m">4096</span> Sep <span class="m">14</span> 14:31 static/</span></span></code></pre></div></div>
+<p>Here you can see a not-built git web project, located in &ldquo;latest&rdquo; git sources (git-2011-09-07) gitweb folder. So, if you just want to install gitweb without git (for example to get latest version of gitweb without changing your git) you can enter this directory and run a simple <em>make</em>.</p>
+
+<h2 class="relative group">Building Gitweb
+    <div id="building-gitweb" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#building-gitweb" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">mornatin@mornati.net <span class="o">[</span>~/git-2011-09-07/gitweb<span class="o">]</span><span class="c1"># make</span>
+</span></span><span class="line"><span class="cl">    SUBDIR ../
+</span></span><span class="line"><span class="cl">make<span class="o">[</span>1<span class="o">]</span>: <span class="sb">`</span>GIT-VERSION-FILE<span class="err">&#39;</span> is up to date.
+</span></span><span class="line"><span class="cl">    GEN gitweb.cgi</span></span></code></pre></div></div>
+<p>Now, if all worked well, looking in gitweb folder, you can find a <em>cgi</em> file.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">mornatin@mornati.net <span class="o">[</span>~/git-2011-09-07/gitweb<span class="o">]</span><span class="c1"># ll</span>
+</span></span><span class="line"><span class="cl">total <span class="m">536</span>
+</span></span><span class="line"><span class="cl">drwxr-xr-x  <span class="m">3</span> mornatin mornatin   <span class="m">4096</span> Sep <span class="m">16</span> 12:59 ./
+</span></span><span class="line"><span class="cl">drwxr-xr-x <span class="m">19</span> mornatin mornatin  <span class="m">12288</span> Sep <span class="m">14</span> 14:31 ../
+</span></span><span class="line"><span class="cl">-rw-r--r--  <span class="m">1</span> mornatin mornatin    <span class="m">815</span> Sep <span class="m">16</span> 12:59 GITWEB-BUILD-OPTIONS
+</span></span><span class="line"><span class="cl">-rw-r--r--  <span class="m">1</span> mornatin mornatin  <span class="m">18130</span> Aug <span class="m">30</span> 13:35 INSTALL
+</span></span><span class="line"><span class="cl">-rw-r--r--  <span class="m">1</span> mornatin mornatin   <span class="m">5508</span> Aug <span class="m">30</span> 13:35 Makefile
+</span></span><span class="line"><span class="cl">-rw-r--r--  <span class="m">1</span> mornatin mornatin  <span class="m">18849</span> Aug <span class="m">30</span> 13:35 README
+</span></span><span class="line"><span class="cl">-rwxr-xr-x  <span class="m">1</span> mornatin mornatin <span class="m">231143</span> Sep <span class="m">16</span> 12:59 gitweb.cgi*
+</span></span><span class="line"><span class="cl">-rwxr-xr-x  <span class="m">1</span> mornatin mornatin <span class="m">231347</span> Aug <span class="m">30</span> 13:35 gitweb.perl*
+</span></span><span class="line"><span class="cl">drwxr-xr-x  <span class="m">3</span> mornatin mornatin   <span class="m">4096</span> Sep <span class="m">14</span> 14:31 static/</span></span></code></pre></div></div>
+
+<h2 class="relative group">Installing Gitweb
+    <div id="installing-gitweb" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#installing-gitweb" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>What you need to do now is just to copy the <em>cgi</em> script in your apache and all <em>static</em> files (in the static folder inside the gitweb one).</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">cp *.cgi /home/user/public_html/git
+</span></span><span class="line"><span class="cl">cp static/* /home/user/public_html/git</span></span></code></pre></div></div>
+
+<h2 class="relative group">Configuration
+    <div id="configuration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuration" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Now you have to configure your gitweb service creating the file <strong>gitweb_config.perl</strong> in the same place of cgi file (in this example /home/user/public_html/git). In this file you can cut &amp; paste this code</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-perl" data-lang="perl"><span class="line"><span class="cl"><span class="c1"># where is the git binary?</span>
+</span></span><span class="line"><span class="cl"><span class="nv">$GIT</span> <span class="o">=</span> <span class="s">&#34;/usr/bin/git&#34;</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># where are our git project repositories?</span>
+</span></span><span class="line"><span class="cl"><span class="nv">$projectroot</span> <span class="o">=</span> <span class="s">&#34;/home/user/repositories&#34;</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># what do we call our projects in the gitweb UI?</span>
+</span></span><span class="line"><span class="cl"><span class="nv">$home_link_str</span> <span class="o">=</span> <span class="s">&#34;My gitweb service&#34;</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1">#  where are the files we need for gitweb to display?</span>
+</span></span><span class="line"><span class="cl"><span class="nv">@stylesheets</span> <span class="o">=</span> <span class="p">(</span><span class="s">&#34;gitweb.css&#34;</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl"><span class="nv">$logo</span> <span class="o">=</span> <span class="s">&#34;git-logo.png&#34;</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl"><span class="nv">$favicon</span> <span class="o">=</span> <span class="s">&#34;git-favicon.png&#34;</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># what do we call this site?</span>
+</span></span><span class="line"><span class="cl"><span class="nv">$site_name</span> <span class="o">=</span> <span class="s">&#34;My Gitweb&#34;</span><span class="p">;</span></span></span></code></pre></div></div>
+<p>Where you have to specify: the location of the git binary, the place of your git repository (the root directory where all git projects are located, git web will check for git repository starting from this path), and optionally some style settings and descriptions.</p>
+
+<h2 class="relative group">Apache Setup
+    <div id="apache-setup" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#apache-setup" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The only thing remaining is the configuration of your <em>.htaccess file</em> (or a httpd/conf.d/*.conf file if you have root access to your server).
+You can configure like this one adding a basic authentication to create a private gitweb service</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-apache" data-lang="apache"><span class="line"><span class="cl"><span class="nb">AuthType</span> Basic
+</span></span><span class="line"><span class="cl"><span class="nb">AuthName</span> <span class="s2">&#34;git repository&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="nb">AuthUserFile</span> <span class="s2">&#34;/home/user/passwd&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="nb">require</span> valid-user
+</span></span><span class="line"><span class="cl"><span class="nb">Options</span> +ExecCGI
+</span></span><span class="line"><span class="cl"><span class="nb">RewriteEngine</span> <span class="k">On</span>
+</span></span><span class="line"><span class="cl"><span class="nb">RewriteRule</span> ^$ gitweb.cgi
+</span></span><span class="line"><span class="cl"><span class="nb">RewriteRule</span> ^([?].*)$ gitweb.cgi$1</span></span></code></pre></div></div>
+<p>The key line to enable gitweb is starting from <em>Options</em> line.</p>
+
+<h2 class="relative group">Conclusion
+    <div id="conclusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#conclusion" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Now you can use gitweb and start browsing your projects. Enjoy!</p>
+]]></content:encoded></item><item><title>Create Git repository on shared host</title><link>https://blog.mornati.net/create-git-repository-on-shared-host/</link><pubDate>Wed, 14 Sep 2011 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/create-git-repository-on-shared-host/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Introduction
+    <div id="introduction" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#introduction" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>After the <a href="https://blog.mornati.net/2011/08/29/host-personale/" >installation</a> of git on my <a href="http://www.bluehost.com"  target="_blank" rel="noreferrer">bluehost</a> account I looked for a good way to create and access my git repository. Although I initially thought the Apache bridge was the best way to access git files, I found that on bluehost, the best and fastest way is directly using the ssh protocol.
+Below, I explain the method I chose to create and use a private git repository on my shared account.</p>
+
+<h2 class="relative group">The Setup Function
+    <div id="the-setup-function" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-setup-function" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>First of all, to simplify the repository creation process I added to my <em>.bashrc</em> file a new function:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">newgit<span class="o">()</span>
+</span></span><span class="line"><span class="cl"><span class="o">{</span>
+</span></span><span class="line"><span class="cl">   <span class="k">if</span> <span class="o">[</span> -z <span class="nv">$1</span> <span class="o">]</span><span class="p">;</span> <span class="k">then</span>
+</span></span><span class="line"><span class="cl">       <span class="nb">echo</span> <span class="s2">&#34;usage: </span><span class="nv">$FUNCNAME</span><span class="s2"> project-name.git&#34;</span>
+</span></span><span class="line"><span class="cl">   <span class="k">else</span>
+</span></span><span class="line"><span class="cl">       <span class="nv">gitdir</span><span class="o">=</span><span class="s2">&#34;/home2/mornatin/repositories/</span><span class="nv">$1</span><span class="s2">&#34;</span>
+</span></span><span class="line"><span class="cl">       mkdir <span class="nv">$gitdir</span>
+</span></span><span class="line"><span class="cl">       <span class="nb">pushd</span> <span class="nv">$gitdir</span>
+</span></span><span class="line"><span class="cl">       git --bare init
+</span></span><span class="line"><span class="cl">       git --bare update-server-info
+</span></span><span class="line"><span class="cl">       cp hooks/post-update.sample hooks/post-update
+</span></span><span class="line"><span class="cl">       chmod a+x hooks/post-update
+</span></span><span class="line"><span class="cl">       touch git-daemon-export-ok
+</span></span><span class="line"><span class="cl">       <span class="nb">popd</span>
+</span></span><span class="line"><span class="cl">   <span class="k">fi</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span></span></span></code></pre></div></div>
+<p>The operations executed every time (and done automatically by the previous function) are:</p>
+<ul>
+<li>create the project folder</li>
+<li>initialize a git bare repository</li>
+<li>update-server-info to update your git config file</li>
+<li>enable the default post-update hook</li>
+<li>create a file to enable the export of the bare repository</li>
+</ul>
+
+<h2 class="relative group">Creating a Repository
+    <div id="creating-a-repository" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#creating-a-repository" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Now to create your repository you can simply run on the server:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">newgit test.git</span></span></code></pre></div></div>
+<p>and a <code>test.git</code> repository is created in your default location (defined in the bashrc function).
+To test it you can simply try to clone the repository on your &ldquo;development&rdquo; machine:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">mmornati-macbook:~ mmornati$ git clone ssh://mornatin@mornati.net/~/repositories/test.git</span></span></code></pre></div></div>
+<p>Errors? If the response is no&hellip; DONE! :)</p>
+
+<h2 class="relative group">Your First Commit
+    <div id="your-first-commit" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#your-first-commit" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The only thing to remember is that the first commit on your project (<code>test.git</code> in this example) requires specifying the branch you want to work with, so you need to run commands like the following:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">touch README
+</span></span><span class="line"><span class="cl">git add .
+</span></span><span class="line"><span class="cl">git commit -m <span class="s2">&#34;Init repo&#34;</span>
+</span></span><span class="line"><span class="cl">git push -u origin master</span></span></code></pre></div></div>
+<p>The important thing is just the line with <code>push</code>. After this first commit/push you can work normally using <code>git pull</code> and <code>git push</code> and all your files will be sent on the <code>master</code> branch of your repository.</p>
+]]></content:encoded></item><item><title>GitHub pull and certificate verification failed</title><link>https://blog.mornati.net/github-pull-and-certificate-verification-failed/</link><pubDate>Wed, 31 Aug 2011 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/github-pull-and-certificate-verification-failed/</guid><description/><content:encoded><![CDATA[<p>Every time I need to pull a project from GitHub where I&rsquo;m not a contributor, I encounter SSL certificate verification issues and end up forgetting the solution. So I&rsquo;m documenting it here for future reference.</p>
+
+<h2 class="relative group">The Problem
+    <div id="the-problem" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-problem" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>When attempting to clone a repository, you may see the following error:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="o">[</span>root@centos564 ~<span class="o">]</span><span class="c1"># git clone https://github.com/onelogin/python-saml.git</span>
+</span></span><span class="line"><span class="cl">Cloning into python-saml...
+</span></span><span class="line"><span class="cl">error: SSL certificate problem, verify that the CA cert is OK. Details:
+</span></span><span class="line"><span class="cl">error:14090086:SSL routines:SSL3_GET_SERVER_CERTIFICATE:certificate verify failed <span class="k">while</span> accessing https://github.com/onelogin/python-saml.git/info/refs
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">fatal: HTTP request failed</span></span></code></pre></div></div>
+
+<h2 class="relative group">The Solution
+    <div id="the-solution" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-solution" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The solution, without installing certificates on your local machine, is to temporarily disable SSL verification:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="o">[</span>root@centos564 ~<span class="o">]</span><span class="c1"># env GIT_SSL_NO_VERIFY=true git clone https://github.com/onelogin/python-saml.git</span>
+</span></span><span class="line"><span class="cl">Cloning into python-saml...
+</span></span><span class="line"><span class="cl">remote: Counting objects: 27, <span class="k">done</span>.
+</span></span><span class="line"><span class="cl">remote: Compressing objects: 100% <span class="o">(</span>24/24<span class="o">)</span>, <span class="k">done</span>.
+</span></span><span class="line"><span class="cl">remote: Total <span class="m">27</span> <span class="o">(</span>delta 3<span class="o">)</span>, reused <span class="m">25</span> <span class="o">(</span>delta 1<span class="o">)</span>
+</span></span><span class="line"><span class="cl">Unpacking objects: 100% <span class="o">(</span>27/27<span class="o">)</span>, <span class="k">done</span>.</span></span></code></pre></div></div>
+<p>This environment variable bypasses SSL certificate verification for the duration of the command.</p>
+]]></content:encoded></item></channel></rss>

@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Release-Engineering on Mornati Blog</title><link>https://blog.mornati.net/tags/release-engineering/</link><description>Recent content in Release-Engineering on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Tue, 20 Oct 2026 16:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/release-engineering/rss.xml" rel="self" type="application/rss+xml"/><item><title>Your Agents Ship Fast. Make Them Pass a Release Gate First</title><link>https://blog.mornati.net/your-agents-ship-fast-make-them-pass-a-release-gate/</link><pubDate>Tue, 20 Oct 2026 16:00:00 +0000</pubDate><guid>https://blog.mornati.net/your-agents-ship-fast-make-them-pass-a-release-gate/</guid><description>Before tagging ai-finance-coach 1.0.0, one command found my first name in a test, an employer in a test id and one of my own figures in the demo data, all in a repository with green CI. What leaks when agents work with real data, why CI and secret scanners can&amp;rsquo;t see it, and the generic recipe I use now - one scripted release gate, a local term file that never enters the repository, and four places that force everyone, agents included, to run it.</description><content:encoded><![CDATA[<p>Agents now do a lot of my work. They open pull requests while I sleep, they write the tests, they update the docs, they fix CI. Most of the time the result is good. But &ldquo;most of the time&rdquo; is not the bar for a repository that is public and that is built on top of my bank accounts.</p>
+<p>This weekend, before tagging <a href="https://github.com/mmornati/ai-finance-coach"  target="_blank" rel="noreferrer">ai-finance-coach</a> 1.0.0, I ran one command:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">uv run coach dev release-check</span></span></code></pre></div></div>
+<p>It answered <strong>NOT READY</strong>, with 142 hits in the personal data scan. Most of them were noise (I&rsquo;ll come back to that), but not all. In a repository with green CI on every merged pull request, it found:</p>
+<ul>
+<li><strong>my first name</strong> in the SSO tests, in a web form test and in two docs;</li>
+<li><strong>the name of an employer</strong> in a test id;</li>
+<li><strong>one of my own figures</strong> in the rental-tax test, and another one in the synthetic demo data.</li>
+</ul>
+<p>Nobody put them there on purpose. That is exactly the problem. This post is about the check that found them, and more generally about how to force agents to pass the same gate every time they deliver something.</p>
+
+<h2 class="relative group">1. Where the leaks come from
+    <div id="1-where-the-leaks-come-from" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#1-where-the-leaks-come-from" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>ai-finance-coach syncs the household&rsquo;s bank accounts through PSD2 and keeps everything in an encrypted local database (<a href="https://blog.mornati.net/new-week-another-ai-coach-ai-finance-coach/" >I presented it here</a>). To know whether a change breaks something, synthetic tests are not enough: the real descriptions of my banks are messier than anything I can invent. So I often validate a pull request against real data, on a scratch copy of the database (<code>coach backup</code>, then <code>coach restore</code> into a throwaway folder).</p>
+<p>That is a good practice for the code. It is a bad one for the repository, because now real data is in the agent&rsquo;s context. And an agent that writes a test reaches for the most concrete example it has seen. In a project that runs on your bank data, the most concrete example is yours: the name in the SSO claim, the merchant that broke the parser, the exact amount of the loan payment.</p>
+<p>It doesn&rsquo;t stop at tests. The places I found or had to protect:</p>
+<ul>
+<li><strong>tests and fixtures</strong>: a &ldquo;realistic&rdquo; value copied from a real run;</li>
+<li><strong>docs and changelog</strong>: an example that is a bit too real;</li>
+<li><strong>demo data</strong>: a seed generator where one invented figure happened to equal a real one;</li>
+<li><strong>tool files</strong>: <code>.claude/settings.json</code> holds absolute paths with your home folder;</li>
+<li><strong>the agents&rsquo; own workspace</strong>: Claude Code keeps worktrees in <code>.claude/worktrees/</code>, full copies of the repository with their own settings files.</li>
+</ul>
+
+<h2 class="relative group">2. Why CI can&rsquo;t see it
+    <div id="2-why-ci-cant-see-it" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#2-why-ci-cant-see-it" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>CI was green on every one of those pull requests. It had no reason not to be:</p>
+<ul>
+<li><strong>CI doesn&rsquo;t know what is personal.</strong> A secret scanner finds an API key or a private key block. It doesn&rsquo;t know that &ldquo;Quenby&rdquo; is the town where you live or that 1,357.91 is your mortgage payment.</li>
+<li><strong>You can&rsquo;t give CI the list.</strong> The list of what identifies your household is itself the most sensitive file you have. You can&rsquo;t commit it, and a hash doesn&rsquo;t help: a hash of a first name is reversed with a dictionary in seconds.</li>
+<li><strong>Reviewers don&rsquo;t see it either.</strong> A name in a test fixture looks like any other test name. Reviewing hundreds of agent pull requests, you read the logic, not the sample values.</li>
+</ul>
+<p>So the check has to run where the list is: on my machine. And it has to run every time, which means I can&rsquo;t rely on remembering it.</p>
+
+<h2 class="relative group">3. One command for every mandatory check
+    <div id="3-one-command-for-every-mandatory-check" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#3-one-command-for-every-mandatory-check" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The first decision was to stop having a checklist in my head. Everything that must be true before a release is a script, with one exit code: <code>coach dev release-check</code> (<a href="https://github.com/mmornati/ai-finance-coach/blob/main/src/coach/release.py"  target="_blank" rel="noreferrer"><code>src/coach/release.py</code></a>, documented in <a href="https://github.com/mmornati/ai-finance-coach/blob/main/docs/release.md"  target="_blank" rel="noreferrer"><code>docs/release.md</code></a>).</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">coach dev release-check (coach 0.2.0, ~/Projects/ai-finance-coach)
+</span></span><span class="line"><span class="cl">  [ok  ] LICENSE file              LICENSE
+</span></span><span class="line"><span class="cl">  [ok  ] Owner placeholders        no licence / contact / repository placeholder left
+</span></span><span class="line"><span class="cl">  [ok  ] Version                   0.2.0, changelog dated 2026-10-06
+</span></span><span class="line"><span class="cl">  [ok  ] Web app build             built (5 asset reference(s) present)
+</span></span><span class="line"><span class="cl">  [FAIL] Personal data scan        142 hit(s) in 885 files (publishable + sdist): .github/CODEOWNERS:2  [real-data:machine#1163]; CODE_OF_CONDUCT.md:17  [real-data:machine#1163]; ...
+</span></span><span class="line"><span class="cl">  [ok  ] Real-data terms           the local term file was used (1163 terms)
+</span></span><span class="line"><span class="cl">  [ok  ] Package metadata          ai-finance-coach 0.2.0, python &gt;=3.11
+</span></span><span class="line"><span class="cl">  [ok  ] Wheel contents            the built web app, the configuration example and the import profiles are packaged
+</span></span><span class="line"><span class="cl">  [ok  ] Shipped templates         memory skeleton present
+</span></span><span class="line"><span class="cl">  [ok  ] Project URLs              set
+</span></span><span class="line"><span class="cl">  [ok  ] Documentation             9 required documents present
+</span></span><span class="line"><span class="cl">  [ok  ] .gitignore                personal-data paths are ignored
+</span></span><span class="line"><span class="cl">  [ok  ] Docker files (static)     Dockerfile, docker-compose.yml and .dockerignore pass the policy (not built here)
+</span></span><span class="line"><span class="cl">  [ok  ] CI workflow               runs pytest, the web tests, ruff and release-check
+</span></span><span class="line"><span class="cl">  [FAIL] Python tests              exit 1: FAILED tests/test_hygiene.py::test_with_the_owners_local_term_file_the_repository_is_clean_too
+</span></span><span class="line"><span class="cl">  [ok  ] Lint (ruff)               passed
+</span></span><span class="line"><span class="cl">  [ok  ] Web tests (vitest)        passed
+</span></span><span class="line"><span class="cl">  [ok  ] Web type check            passed
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">NOT READY: 2 check(s) failed. See docs/release.md.</span></span></code></pre></div></div>
+<p>That is the real output of the run I described at the top. The fixes went into the 1.0.0 pull request, and this same command is what has to print READY before a tag.</p>
+<p>Three rules make it useful instead of decorative:</p>
+<ol>
+<li><strong>Each check is <code>ok</code>, <code>fail</code> or <code>skip</code>, and a skip is never a success.</strong> <code>--skip-tests</code> exists to go faster, but the run then says it is not release-grade. A missing term file is a <strong>failure</strong>, not a silent pass: a scan without the list proves nothing about your household.</li>
+<li><strong>It checks the boring things too.</strong> Version in <code>pyproject.toml</code> = version in the code = the top dated section of the changelog. No <code>TODO(license)</code> placeholder left. The web app built and not older than its sources. Boring checks are the ones an agent skips when it is &ldquo;almost done&rdquo;.</li>
+<li><strong>It sends nothing anywhere.</strong> It only runs local tools, so it can run on the machine that holds the data without a second thought.</li>
+</ol>
+
+<h2 class="relative group">4. The personal data scan, in two layers
+    <div id="4-the-personal-data-scan-in-two-layers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#4-the-personal-data-scan-in-two-layers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The interesting check is the personal data scan (<a href="https://github.com/mmornati/ai-finance-coach/blob/main/src/coach/hygiene.py"  target="_blank" rel="noreferrer"><code>src/coach/hygiene.py</code></a>). It has two layers.</p>
+<p><strong>Structural rules, in the repository.</strong> They contain nothing about anybody, so they can be public and run everywhere, CI included: a private key block, an API key, a home folder path (<code>/Users/&lt;name&gt;/</code>) that is not an obvious placeholder, an IBAN <strong>with a valid checksum</strong> (examples and tests use invalid ones), an e-mail address outside the reserved example domains.</p>
+<p><strong>Real-data terms, outside the repository.</strong> Everything that identifies my household lives in a local file, <code>~/.ai-finance-coach/hygiene-terms.txt</code>, built from my own database and memory:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">$ uv run coach dev hygiene --build-terms
+</span></span><span class="line"><span class="cl">wrote 1163 term(s) to ~/.ai-finance-coach/hygiene-terms.txt (mode 0600; never commit or share it). Terms per category:
+</span></span><span class="line"><span class="cl">  name         20
+</span></span><span class="line"><span class="cl">  employer     3
+</span></span><span class="line"><span class="cl">  place        19
+</span></span><span class="line"><span class="cl">  school       1
+</span></span><span class="line"><span class="cl">  account      14
+</span></span><span class="line"><span class="cl">  id           22
+</span></span><span class="line"><span class="cl">  counterparty 19
+</span></span><span class="line"><span class="cl">  merchant     955
+</span></span><span class="line"><span class="cl">  amount       108
+</span></span><span class="line"><span class="cl">  machine      2</span></span></code></pre></div></div>
+<p>Names, employers, towns, schools, account labels, IBAN fragments, people I send money to, distinctive merchants, exact recurring amounts, loan figures, and the login and host name of the machine. The details that make it safe to have such a file:</p>
+<ul>
+<li>it is written <strong>0600 from the first byte</strong> and is git-ignored;</li>
+<li>the scan <strong>refuses a term file inside the repository</strong>, so it can&rsquo;t be committed by accident;</li>
+<li>the command <strong>prints counts, never a term</strong>;</li>
+<li>a hit <strong>never prints the matched text</strong>, only <code>file:line</code> and the category and number of the term, like <code>CODE_OF_CONDUCT.md:17 [real-data:machine#1163]</code> above. The report itself can be pasted in an issue or read by an agent;</li>
+<li>matching ignores case, accents, punctuation and spacing, and finds an amount written <code>1234.56</code>, <code>1 234,56</code> or <code>1234,56</code>.</li>
+</ul>
+<p>Generic merchants (a supermarket chain, a bank label) are left out on purpose: they are public, and flagging them would only make noise.</p>
+
+<h2 class="relative group">5. Scan what actually ships
+    <div id="5-scan-what-actually-ships" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#5-scan-what-actually-ships" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The first full run on my machine failed for a reason I didn&rsquo;t expect: the scan walked into <code>.claude/worktrees/</code>, where Claude Code keeps one copy of the repository per session. Each copy had its own <code>docs/release.md</code> with the placeholder markers and its own <code>.claude/settings.json</code> with my home folder. 4,211 files scanned, three checks red, all because of the agents&rsquo; workspace.</p>
+<p>Those files are not published: they are git-ignored, or they belong to another checkout. The fix was to define &ldquo;publishable&rdquo; precisely:</p>
+<ul>
+<li><strong>what git would publish</strong>: the scan applies <code>.gitignore</code> itself (last match wins, negations, excluded parents), so the rule is the same whether the folder is a repository or not;</li>
+<li><strong>never another checkout</strong>: a folder below the root with its own <code>.git</code> is a worktree, a nested clone or a submodule, and is skipped;</li>
+<li><strong>plus what you actually ship</strong>: the member list of the sdist, and the content of the wheel and sdist in <code>dist/</code> when they exist. A file can be ignored by git and still end up in a package.</li>
+</ul>
+<p>After that, 885 files. That is the real surface, and the gate looks at all of it.</p>
+
+<h2 class="relative group">6. Forcing everyone through the gate, agents included
+    <div id="6-forcing-everyone-through-the-gate-agents-included" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#6-forcing-everyone-through-the-gate-agents-included" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A gate that depends on someone remembering it is a suggestion. ai-finance-coach puts it in four places, from the cheapest to the strictest.</p>
+<p><strong>1. The agent&rsquo;s instructions.</strong> <code>CLAUDE.md</code> says which variants are safe for an agent to run on its own (<code>coach dev hygiene --ci</code>, <code>coach dev release-check --skip-tests --skip-web --ci</code>), and what it must never do: build the terms against the real database, or read, print, move or search the term file. The permission template backs this up with deny rules (<code>Read(**/hygiene-terms*)</code>, <code>Bash(*hygiene-terms*)</code>), and a test fails if either of them disappears.</p>
+<p><strong>2. The test suite.</strong> The scan is a pytest test (<code>tests/test_hygiene.py</code>). Agents run the test suite before they open a pull request (the contributing checklist asks for it), so they run the scan without being asked. The structural rules run everywhere; on my machine, where the term file exists, the real-data rule runs too. The tests themselves use invented values only (the test household is the Zorbax family, living in Quenby-sur-Loze), and trigger strings are built at run time so that the test file never contains what it is looking for.</p>
+<p><strong>3. CI.</strong> A <code>release-check</code> job runs <code>release-check --ci</code> after the test jobs. <code>--ci</code> skips the real-data rule, because CI doesn&rsquo;t have the list, and says so in the output instead of pretending.</p>
+<p><strong>4. The release workflow.</strong> Tags are not pushed by hand. The <strong>Tag a release</strong> workflow takes one input, a checkbox: <em>&ldquo;I ran <code>uv run coach dev release-check</code> (no &ndash;ci, no skips) on this commit and it printed READY&rdquo;</em>. It then verifies that the three versions agree, that the tag doesn&rsquo;t exist, and that every CI job is green on that exact commit. Only then does it push the tag and build the release, which runs the check once more on the built archives.</p>
+<p>The checkbox is a human statement, not a proof, and that&rsquo;s fine. It is the one step that needs the private list, so it is the one step that stays with me.</p>
+<p>If you want a stricter version of point 1, Claude Code hooks can turn the instruction into a hard block. This is not in ai-finance-coach today, but the generic recipe is short. A <code>PreToolUse</code> hook on <code>Bash</code> that refuses a push, a tag or a release until the gate passes:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="cp">#!/usr/bin/env bash
+</span></span></span><span class="line"><span class="cl"><span class="c1"># .claude/hooks/release-gate.sh: no push, tag or release while the gate is red</span>
+</span></span><span class="line"><span class="cl"><span class="nv">cmd</span><span class="o">=</span><span class="k">$(</span>jq -r <span class="s1">&#39;.tool_input.command // &#34;&#34;&#39;</span><span class="k">)</span>
+</span></span><span class="line"><span class="cl"><span class="k">case</span> <span class="s2">&#34;</span><span class="nv">$cmd</span><span class="s2">&#34;</span> in
+</span></span><span class="line"><span class="cl">  *<span class="s2">&#34;git push&#34;</span>*<span class="p">|</span>*<span class="s2">&#34;git tag&#34;</span>*<span class="p">|</span>*<span class="s2">&#34;gh release&#34;</span>*<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> ! uv run coach dev release-check --skip-tests --skip-web &gt; <span class="s2">&#34;</span><span class="si">${</span><span class="nv">TMPDIR</span><span class="k">:-</span><span class="p">/tmp</span><span class="si">}</span><span class="s2">/release-check.log&#34;</span> 2&gt;<span class="p">&amp;</span>1<span class="p">;</span> <span class="k">then</span>
+</span></span><span class="line"><span class="cl">      <span class="nb">echo</span> <span class="s2">&#34;release-check is NOT READY: read </span><span class="nv">$TMPDIR</span><span class="s2">/release-check.log and fix it before delivering.&#34;</span> &gt;<span class="p">&amp;</span><span class="m">2</span>
+</span></span><span class="line"><span class="cl">      <span class="nb">exit</span> <span class="m">2</span>   <span class="c1"># exit 2 blocks the tool call and sends the message back to the agent</span>
+</span></span><span class="line"><span class="cl">    <span class="k">fi</span> <span class="p">;;</span>
+</span></span><span class="line"><span class="cl"><span class="k">esac</span>
+</span></span><span class="line"><span class="cl"><span class="nb">exit</span> <span class="m">0</span></span></span></code></pre></div></div>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;hooks&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;PreToolUse&#34;</span><span class="p">:</span> <span class="p">[</span>
+</span></span><span class="line"><span class="cl">      <span class="p">{</span> <span class="nt">&#34;matcher&#34;</span><span class="p">:</span> <span class="s2">&#34;Bash&#34;</span><span class="p">,</span> <span class="nt">&#34;hooks&#34;</span><span class="p">:</span> <span class="p">[</span> <span class="p">{</span> <span class="nt">&#34;type&#34;</span><span class="p">:</span> <span class="s2">&#34;command&#34;</span><span class="p">,</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;\&#34;$CLAUDE_PROJECT_DIR\&#34;/.claude/hooks/release-gate.sh&#34;</span> <span class="p">}</span> <span class="p">]</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">]</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>The agent then can&rsquo;t deliver without passing the gate, and the message tells it why. A git <code>pre-push</code> hook does the same for humans.</p>
+
+<h2 class="relative group">7. The gate is code too, and it gets things wrong
+    <div id="7-the-gate-is-code-too-and-it-gets-things-wrong" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#7-the-gate-is-code-too-and-it-gets-things-wrong" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Back to the 142 hits. Most of them were one term: my login name, which is also my GitHub handle. It matched every repository URL, <code>CODEOWNERS</code>, the <code>LICENSE</code> and the README. The fix: <code>--build-terms</code> now leaves out a machine name that matches the repository owner in the project URLs. That name is public by my own decision.</p>
+<p>Then a CSS colour (<code>#0d1422</code>) and an id slug (<code>housing-5050</code>) matched two of my real amounts. The fix: a number glued to a word is part of an identifier, not an amount.</p>
+<p>And that fix was too broad. An automated security review on the commit pointed out that <code>17.43EUR</code> or <code>EUR17.43</code>, an amount with the currency glued to it, was now skipped too. A false negative in a leak scanner is the worst kind of bug: nothing fails, and the data goes out. A currency next to a number counts as an amount again, with tests for both forms.</p>
+<p>Three lessons from that evening:</p>
+<ul>
+<li><strong>Test the gate like any other code</strong>, with invented data that covers each rule, each false positive you fixed and each false negative you could introduce.</li>
+<li><strong>A noisy gate gets ignored.</strong> 142 hits, most of them one false positive, is how people learn to skip a check. Fix the noise quickly.</li>
+<li><strong>Have something review the reviewer.</strong> The false negative was caught by a second automated pass, not by me.</li>
+</ul>
+
+<h2 class="relative group">8. What the scan can&rsquo;t know
+    <div id="8-what-the-scan-cant-know" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#8-what-the-scan-cant-know" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The term list knows names, places and amounts. It doesn&rsquo;t know a situation that is in no term: how many children you have, a health problem you mention in passing in a backlog item, the job you never declared in the app. So step 6 of the release procedure is still human: read the diff of the README and the backlog once more, looking for anything personal that no list can catch.</p>
+<p>The gate removes the mechanical part, so the human part gets the attention it needs.</p>
+
+<h2 class="relative group">9. The recipe, without the finance
+    <div id="9-the-recipe-without-the-finance" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#9-the-recipe-without-the-finance" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Nothing above is specific to bank data. If your agents work with real data, customer records, your company&rsquo;s internal names, your own health or training data, the same recipe applies:</p>
+<ol>
+<li><strong>Script every mandatory check in one command</strong> with one exit code. <code>ok</code>, <code>fail</code>, <code>skip</code>; a skip is not a pass.</li>
+<li><strong>Split the scan in two</strong>: generic rules in the repository, the list of private terms in a local file that the repository refuses to contain.</li>
+<li><strong>Never print what you found</strong>, only where and which category. The report can then travel safely, to an agent, an issue, a CI log.</li>
+<li><strong>Scan what ships</strong>: what git publishes plus your packages, and never the agents&rsquo; own worktrees.</li>
+<li><strong>Put the gate everywhere</strong>: in the agent&rsquo;s instructions and permissions, in the test suite, in CI, and as a required step of the release workflow. A hook if you want a hard block.</li>
+<li><strong>Keep one human step</strong> for the part that needs the private list, or judgement.</li>
+<li><strong>Test the gate</strong>, and fix its noise before people learn to ignore it.</li>
+</ol>
+<p>Agents made it cheap to produce code. They didn&rsquo;t make it cheap to un-publish data: once it is in a public git history, it is in every clone and every mirror. A few hundred lines of checks, run every single time, cost far less.</p>
+<p>The code is in the <a href="https://github.com/mmornati/ai-finance-coach"  target="_blank" rel="noreferrer">ai-finance-coach repository</a> (MIT): <code>src/coach/release.py</code>, <code>src/coach/hygiene.py</code> and <code>docs/release.md</code> are a good starting point if you want to copy the idea.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/your-agents-ship-fast-make-them-pass-a-release-gate/cover.jpg"/></item></channel></rss>

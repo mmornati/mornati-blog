@@ -1,0 +1,260 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Images on Mornati Blog</title><link>https://blog.mornati.net/tags/images/</link><description>Recent content in Images on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 05 Nov 2017 23:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/images/rss.xml" rel="self" type="application/rss+xml"/><item><title>Docker images and files chown</title><link>https://blog.mornati.net/docker-images-and-files-chown/</link><pubDate>Sun, 05 Nov 2017 23:00:00 +0000</pubDate><guid>https://blog.mornati.net/docker-images-and-files-chown/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I never thought much about the Docker containers and the impact the <strong>chown</strong> (change the ownership of a file) command can have on the final image. I think chown should be forbidden (as much as possible) because it will produce bigger images than necessary.</p>
+<p>But let&rsquo;s review together how Docker works to understand what I just said.</p>
+
+<h2 class="relative group">Docker Image Layers
+    <div id="docker-image-layers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#docker-image-layers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>As you surely know, any Docker image consists of overlapping layers</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/docker-images-and-files-chown/00-0_7afKkmuMtuOGywTq.jpg"
+    ></figure>
+<p>In the Docker official documentation, you can find</p>
+<blockquote><p><em>A Docker image is built up from a series of layers. Each layer represents an instruction in the image&rsquo;s Dockerfile. Each layer except the very last one is read-only. \[…\] Each layer is only a set of differences from the layer before it.</em></p>
+</blockquote><p>For any instruction contained in your Dockerfile (and in all the FROM images) you get an additional layer. You can check by running the <strong>history</strong> command on it:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker <span class="nb">history</span> mmornati/docker-ghostblog:1.16.0 /bin/sh -c <span class="c1">#(nop) CMD [&#34;/bin/sh&#34; &#34;/ghost/... 0B /bin/sh -c #(nop) VOLUME [/ghost-override] 0B /bin/sh -c #(nop) HEALTHCHECK &amp;{[&#34;CMD-SHE... 0B /bin/sh -c #(nop) EXPOSE 2368 0B /bin/sh -c #(nop) ENV NODE_ENV=production 0B /bin/sh -c #(nop) WORKDIR /ghost 0B /bin/sh -c #(nop) ENV HOME=/ghost 0B /bin/sh -c #(nop) USER ghost 0B /bin/sh -c chown -R ghost:ghost /ghost &amp;&amp; ... 108MB /bin/sh -c #(nop) COPY dir:ec27a30893731c0... 108MB /bin/sh -c addgroup -S -g 1276 ghost &amp;&amp; ... 5.13kB /bin/sh -c #(nop) LABEL maintainer=Marco ... 0B /bin/sh -c #(nop) CMD [&#34;node&#34;] 0B /bin/sh -c apk add --no-cache --virtual .b... 3.91MB /bin/sh -c #(nop) ENV YARN_VERSION=0.27.5 0B /bin/sh -c addgroup -g 1000 node &amp;&amp; ad... 45.6MB /bin/sh -c #(nop) ENV NODE_VERSION=6.11.3 0B /bin/sh -c #(nop) ENV NPM_CONFIG_LOGLEVEL... 0B /bin/sh -c #(nop) CMD [&#34;/bin/sh&#34;] 0B /bin/sh -c #(nop) ADD file:89e72bfc19e8162... 4.81MB</span></span></span></code></pre></div></div>
+<p>In the output, you can see the list of commands and the disk space consumed by each one. The result should be read bottom-up: the lower layer is the first one.</p>
+
+<h2 class="relative group">Copy-on-Write
+    <div id="copy-on-write" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#copy-on-write" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To manage the files in the multiple layers, Docker is using the copy on write strategy.</p>
+<blockquote><p><em>Copy-on-write is a strategy of sharing and copying files for maximum efficiency. If a file or directory exists in a lower layer within the image, and another layer (including the writable layer) needs read access to it, it just uses the existing file. The first time another layer needs to modify the file (when building the image or running the container), the file is copied into that layer and modified. This minimizes I/O and the size of each of the subsequent layers. These advantages are explained in more depth below.</em></p>
+</blockquote><p>So, simply put, when you need to change a file contained in another layer, Docker copies the file in the layer where you are modifying it, so in your final image, the file appears twice and takes up twice the disk space (one per layer).</p>
+<p><strong>What about if you need to delete a file present in another layer?</strong> Following what we just see, the file is &ldquo;hidden&rdquo; in the final layer because you delete it, but the disk space is taken because the file is still present in the previous layer! So it is &ldquo;useless&rdquo; to remove a file.</p>
+<p>This is the reason why, for example, the <strong>clean all</strong> in the following command is useless if your target is to prevent waste of disk space:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">RUN yum -y install php RUN yum clean all</span></span></code></pre></div></div>
+<p>This other one instead will produce a single layer with the PHP package installed and with the yum cache correctly cleaned.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">RUN yum -y install php <span class="o">&amp;&amp;</span> yum clean all</span></span></code></pre></div></div>
+
+<h2 class="relative group">The Chown Problem
+    <div id="the-chown-problem" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-chown-problem" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>What about the chown? It is following the same rules: applying change ownership to a file, for Docker means copy that file in the new layer and change the ownership. Every time you use it, you&rsquo;re taking up more disk space than you need. In the history I pasted before there is the example about the image I was using for this blog:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">/bin/sh -c chown -R ghost:ghost /ghost <span class="o">&amp;&amp;</span> ... 108MB /bin/sh -c <span class="c1">#(nop) COPY dir:ec27a30893731c0... 108MB</span></span></span></code></pre></div></div>
+<p>The first line (reading bottom-top) COPY a folder into the container (1 layer) the second one is changing the ownership of the file (1 layer). Result: 108Mb the copy <strong>+</strong> 108Mb to chown. <strong>I was wasting 108Mb of space because of the chown!!</strong></p>
+
+<h2 class="relative group">The Fix
+    <div id="the-fix" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-fix" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To prevent waste of disk space we have always to think <strong>how we can reduce the number of layers</strong>. Specifically for the chown problem, in the recent versions of Docker, you can add the ownership of the files as a parameter of the COPY command ( <strong>— chown=-user-</strong>):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">COPY --from<span class="o">=</span>plugin-builder --chown<span class="o">=</span>node /builder/cloudinary-store</span></span></code></pre></div></div>
+<p>which is producing the copy and the ownership in the same command and so in a single layer.</p>
+<p>The result refactoring this blog image (~270Mb-108Mb):</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/docker-images-and-files-chown/02-0_pPmGpr6TAHkvELrU.png"
+    ></figure>
+<p>In the end, when you are building images for the production it is important to think of the disk space and to keep in mind that your goal is to reduce the number of layers.</p>
+<p><em>Originally published at</em> <a href="https://blog.mornati.net/docker-images-and-chown/"  target="_blank" rel="noreferrer"><em>https://blog.mornati.net</em></a> <em>on November 6, 2017.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/docker-images-and-files-chown/cover.jpg"/></item><item><title>Docker GhostBlog Cloudinary: The New One for This Blog, and for You</title><link>https://blog.mornati.net/docker-ghostblog-cloudinary-the-new-one-for-this-blog-and-for-you/</link><pubDate>Sat, 16 Sep 2017 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/docker-ghostblog-cloudinary-the-new-one-for-this-blog-and-for-you/</guid><description/><content:encoded><![CDATA[<p>I&rsquo;ve been fine-tuning my blog setup and wanted to share a ready-to-use Docker image so you can benefit from it too.</p>
+<p>If you&rsquo;d like a Docker for your Blog, you can use my new <a href="https://github.com/mmornati/docker-ghostblog-cloudinary"  target="_blank" rel="noreferrer">docker-ghostblog-cloudinary</a> (the one used to run this blog).</p>
+<p>This Docker is based on the <a href="https://github.com/mmornati/docker-ghostblog"  target="_blank" rel="noreferrer">docker-ghostblog</a> image and it adds a different storage for images: Cloudinary. Every time you add an image to a post, as a post background image, or in the blog settings, all the images are sent directly to Cloudinary and then served through it.</p>
+
+<h2 class="relative group">Why Cloudinary?
+    <div id="why-cloudinary" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-cloudinary" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><strong>Why you should store images somewhere else than your blog host?</strong>
+For me it depends only on your host and the persons visiting it. Images (and media files in general) are often the heaviest and slowest resources to load, so it is for me better to keep them as near as possible to the final &ldquo;browser&rdquo;. And then we have to consider that, depending on your blog traffic, this can consume a lot of bandwidth and it can slow down the user experience.
+OK, that&rsquo;s not the case for my blog :) <em>BUT</em>&hellip;
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Schermata-2017-09-17-alle-21.13.01.png"
+    src="https://blog.mornati.net/images/docker-ghostblog-cloudinary-the-new-one-for-this-blog-and-for-you/00-Schermata-2017-09-17-alle-21.13.01.png"
+    ></figure>
+
+the blog server is in France and there are readers from everywhere. I think this decision will allow a faster loading for anyone.</p>
+
+<h2 class="relative group">Usage
+    <div id="usage" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#usage" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you&rsquo;d like a Docker with a pre-configured Cloudinary plugin, you can take this one.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker pull mmornati/docker-ghostblog-cloudinary:1.8.6
+</span></span><span class="line"><span class="cl">docker run -d -p 2368:2368 -e <span class="nv">WEB_URL</span><span class="o">=</span>http://test.blog -e <span class="nv">SERVER_HOST</span><span class="o">=</span>12.4.23.5 -e <span class="nv">SERVER_PORT</span><span class="o">=</span><span class="m">4000</span> -e <span class="nv">CLOUDINARY_URL</span><span class="o">=</span>cloudinary://87237872387:aaaaaaaaaaaa@blog-mornati-net -v /opt/data:/ghost-override mmornati/docker-ghostblog-cloudinary:1.8.6</span></span></code></pre></div></div>
+<p>The <strong>CLOUDINARY_URL</strong> environment variable is used to configure the plugin with the information about your Cloudinary account.</p>
+]]></content:encoded></item><item><title>Ghost: storage image module for Cloudinary</title><link>https://blog.mornati.net/ghost-storage-image-module-for-cloudinary/</link><pubDate>Wed, 31 Aug 2016 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/ghost-storage-image-module-for-cloudinary/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Since the version <strong>0.6.x</strong> of <a href="https://ghost.org/"  target="_blank" rel="noreferrer">Ghost</a> blog platform it is possible to customize, adding a module, the management of post images.
+By default all the images are uploaded into the server <strong>content</strong> folder, this means, for example, that you need (a lot of) space on your server and you have to backup the content folder to be sure to be able to restore everything.</p>
+<p>With the <strong>storage</strong> feature, you can add a module to manage images on an external service, such as Cloudinary, Amazon S3, Google Drive, &hellip;</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Config.js"
+    src="https://blog.mornati.net/images/ghost-storage-image-module-for-cloudinary/00-r6qyz86q3mhfmaw7qnmo.png"
+    ></figure>
+<p>The &ldquo;problem&rdquo; is that Ghost is going faster adding every day new features, improving the code and coming out with new versions. All this modules, maintained by non-Ghost developers, are often outdated and sometimes broken if your version of ghost is newer than the one used to create the module.</p>
+<p>As I&rsquo;m using Cloudinary since a couple of years now I added to my blog the Cloudinary storage module&hellip; and <strong>updated it for the 0.10.x version of Ghost</strong>. You can download this version from my <a href="https://github.com/mmornati/ghost-cloudinary-store"  target="_blank" rel="noreferrer">GitHub repo</a>. Original Author: <em>Seth Brasile</em></p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Cloudinary"
+    src="https://blog.mornati.net/images/ghost-storage-image-module-for-cloudinary/01-raknhb3xn4od8aakm2fx.jpg"
+    ></figure>
+
+<h2 class="relative group">The Module
+    <div id="the-module" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-module" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The module is really simple: all the images you upload to your blog will be sent to Cloudinary and the result url is stored into the article.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="CloudinaryUpload"
+    src="https://blog.mornati.net/images/ghost-storage-image-module-for-cloudinary/02-v5avpzrwvrnnmvndphod.png"
+    ></figure>
+
+<h2 class="relative group">Code
+    <div id="code" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#code" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-javascript" data-lang="javascript"><span class="line"><span class="cl"><span class="kd">var</span> <span class="nb">Promise</span> <span class="o">=</span> <span class="nx">require</span><span class="p">(</span><span class="s1">&#39;bluebird&#39;</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">cloudinary</span> <span class="o">=</span> <span class="nx">require</span><span class="p">(</span><span class="s1">&#39;cloudinary&#39;</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl"><span class="kd">var</span> <span class="nx">util</span> <span class="o">=</span> <span class="nx">require</span><span class="p">(</span><span class="s1">&#39;util&#39;</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nx">baseStore</span> <span class="o">=</span> <span class="nx">require</span><span class="p">(</span><span class="s1">&#39;../../../core/server/storage/base&#39;</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1">// TODO: Add support for private_cdn
+</span></span></span><span class="line"><span class="cl"><span class="c1">// TODO: Add support for secure_distribution
+</span></span></span><span class="line"><span class="cl"><span class="c1">// TODO: Add support for cname
+</span></span></span><span class="line"><span class="cl"><span class="c1">// TODO: Add support for cdn_subdomain
+</span></span></span><span class="line"><span class="cl"><span class="c1">// https://cloudinary.com/documentation/node_additional_topics#configuration_options
+</span></span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="kd">function</span> <span class="nx">CloudinaryStore</span><span class="p">(</span><span class="nx">config</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nx">baseStore</span><span class="p">.</span><span class="nx">call</span><span class="p">(</span><span class="k">this</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl">    <span class="k">this</span><span class="p">.</span><span class="nx">config</span> <span class="o">=</span> <span class="nx">config</span> <span class="o">||</span> <span class="p">{};</span>
+</span></span><span class="line"><span class="cl">    <span class="nx">cloudinary</span><span class="p">.</span><span class="nx">config</span><span class="p">(</span><span class="nx">config</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nx">util</span><span class="p">.</span><span class="nx">inherits</span><span class="p">(</span><span class="nx">CloudinaryStore</span><span class="p">,</span> <span class="nx">baseStore</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nx">CloudinaryStore</span><span class="p">.</span><span class="nx">prototype</span><span class="p">.</span><span class="nx">save</span> <span class="o">=</span> <span class="kd">function</span><span class="p">(</span><span class="nx">image</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="kd">var</span> <span class="nx">secure</span> <span class="o">=</span> <span class="k">this</span><span class="p">.</span><span class="nx">config</span><span class="p">.</span><span class="nx">secure</span> <span class="o">||</span> <span class="kc">false</span><span class="p">;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">  <span class="k">return</span> <span class="k">new</span> <span class="nb">Promise</span><span class="p">(</span><span class="kd">function</span><span class="p">(</span><span class="nx">resolve</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nx">cloudinary</span><span class="p">.</span><span class="nx">uploader</span><span class="p">.</span><span class="nx">upload</span><span class="p">(</span><span class="nx">image</span><span class="p">.</span><span class="nx">path</span><span class="p">,</span> <span class="kd">function</span><span class="p">(</span><span class="nx">result</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">      <span class="nx">resolve</span><span class="p">(</span><span class="nx">secure</span> <span class="o">?</span> <span class="nx">result</span><span class="p">.</span><span class="nx">secure_url</span> <span class="o">:</span> <span class="nx">result</span><span class="p">.</span><span class="nx">url</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl">    <span class="p">});</span>
+</span></span><span class="line"><span class="cl">  <span class="p">});</span>
+</span></span><span class="line"><span class="cl"><span class="p">};</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nx">CloudinaryStore</span><span class="p">.</span><span class="nx">prototype</span><span class="p">.</span><span class="k">delete</span> <span class="o">=</span> <span class="kd">function</span><span class="p">(</span><span class="nx">image</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">  <span class="k">return</span> <span class="k">new</span> <span class="nb">Promise</span><span class="p">(</span><span class="kd">function</span><span class="p">(</span><span class="nx">resolve</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nx">cloudinary</span><span class="p">.</span><span class="nx">uploader</span><span class="p">.</span><span class="nx">destroy</span><span class="p">(</span><span class="s1">&#39;zombie&#39;</span><span class="p">,</span> <span class="kd">function</span><span class="p">(</span><span class="nx">result</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">      <span class="nx">resolve</span><span class="p">(</span><span class="nx">result</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">    <span class="p">});</span>
+</span></span><span class="line"><span class="cl">  <span class="p">});</span>
+</span></span><span class="line"><span class="cl"><span class="p">};</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nx">CloudinaryStore</span><span class="p">.</span><span class="nx">prototype</span><span class="p">.</span><span class="nx">exists</span> <span class="o">=</span> <span class="kd">function</span><span class="p">(</span><span class="nx">filename</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="k">return</span> <span class="k">new</span> <span class="nb">Promise</span><span class="p">(</span><span class="kd">function</span><span class="p">(</span><span class="nx">resolve</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="k">if</span> <span class="p">(</span><span class="nx">cloudinary</span><span class="p">.</span><span class="nx">image</span><span class="p">(</span><span class="nx">filename</span><span class="p">,</span> <span class="p">{</span> <span class="p">}))</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="nx">resolve</span><span class="p">(</span><span class="kc">true</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span> <span class="k">else</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="nx">resolve</span><span class="p">(</span><span class="kc">false</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl">  <span class="p">});</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nx">CloudinaryStore</span><span class="p">.</span><span class="nx">prototype</span><span class="p">.</span><span class="nx">serve</span> <span class="o">=</span> <span class="kd">function</span><span class="p">()</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="k">return</span> <span class="kd">function</span> <span class="p">(</span><span class="nx">req</span><span class="p">,</span> <span class="nx">res</span><span class="p">,</span> <span class="nx">next</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nx">next</span><span class="p">();</span>
+</span></span><span class="line"><span class="cl">  <span class="p">};</span>
+</span></span><span class="line"><span class="cl"><span class="p">};</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nx">module</span><span class="p">.</span><span class="nx">exports</span> <span class="o">=</span> <span class="nx">CloudinaryStore</span><span class="p">;</span></span></span></code></pre></div></div>
+
+<h2 class="relative group">Contributing
+    <div id="contributing" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#contributing" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you want to test it and if you find anything that isn&rsquo;t working or could be improved, send me a message and I&rsquo;ll work on it :)</p>
+]]></content:encoded></item></channel></rss>

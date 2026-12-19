@@ -1,0 +1,973 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Java on Mornati Blog</title><link>https://blog.mornati.net/tags/java/</link><description>Recent content in Java on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Tue, 04 Jan 2022 21:03:54 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/java/rss.xml" rel="self" type="application/rss+xml"/><item><title>Why we should use Property testing?</title><link>https://blog.mornati.net/why-we-should-use-property-testing/</link><pubDate>Tue, 04 Jan 2022 21:03:54 +0000</pubDate><guid>https://blog.mornati.net/why-we-should-use-property-testing/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>When we talk about code quality, we always land on code coverage: we need to be sure to test all the code lines based on the provided inputs.</p>
+
+<h3 class="relative group">What is the best code coverage?
+    <div id="what-is-the-best-code-coverage" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-is-the-best-code-coverage" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>We mostly talk about <strong>80% code coverage</strong>. That seems reasonable to have something good without losing a lot of time&hellip; but is that enough? How can we say we have &ldquo;enough coverage&rdquo; to be sure <strong>we can put in production, without fear, just after each change</strong>?</p>
+<p>A good simple rule is:</p>
+<blockquote><p>if we change something in the code: an <code>if</code> a loop, a value, variable init, &hellip; a test should fail somewhere.</p>
+</blockquote><p>Because changing something in the code should modify how your application works: <strong>same input, different output</strong>.
+What if the output doesn&rsquo;t change? Good question. Basically, never mind that code — we&rsquo;re still getting the expected result.</p>
+<p>Now let&rsquo;s check the following function</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">@GetMapping
+</span></span><span class="line"><span class="cl">public ResponseEntity&lt;List&lt;Book&gt;&gt; getAllBooks(@RequestParam(required = false) String title) {
+</span></span><span class="line"><span class="cl">    try {
+</span></span><span class="line"><span class="cl">        List&lt;Book&gt; books = Optional.ofNullable(title)
+</span></span><span class="line"><span class="cl">               .filter(t -&gt; !t.isEmpty())
+</span></span><span class="line"><span class="cl">               .map(bookRepository::findByTitleContaining)
+</span></span><span class="line"><span class="cl">               .orElseGet(bookRepository::findAll);
+</span></span><span class="line"><span class="cl">        if (books.isEmpty()) {
+</span></span><span class="line"><span class="cl">           return new ResponseEntity&lt;&gt;(HttpStatus.NO_CONTENT);
+</span></span><span class="line"><span class="cl">        }
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">        return new ResponseEntity&lt;&gt;(books, HttpStatus.OK);
+</span></span><span class="line"><span class="cl">    } catch (Exception e) {
+</span></span><span class="line"><span class="cl">        return new ResponseEntity&lt;&gt;(null, HttpStatus.INTERNAL_SERVER_ERROR);
+</span></span><span class="line"><span class="cl">    }
+</span></span><span class="line"><span class="cl">}</span></span></code></pre></div></div>
+<p>It will generate a JSON response containing the list of books retrieved from the DataBase. If we provide the <code>title</code> parameter, it retrieves books containing the given word(s). If the parameter is empty or null, it retrieves all books.
+Then it will create a response based on the retrieved value.</p>
+<p>What are the tests we should create to validate this simple code?
+I&rsquo;ll try to list them here:</p>
+<ul>
+<li>with null title, check if the<code>findAll</code> method is invoked</li>
+<li>with an empty title, check if the<code>findAll</code> method is invoked</li>
+<li>with a valid title, check if <code>findByTitleContaining</code> with the title parameter</li>
+<li>if the <code>List&lt;Book&gt; books</code> is empty, the answer should be <code>HttpStatus.NO_CONTENT</code></li>
+<li>if the <code>List&lt;Book&gt; books</code> is <em>not</em> empty, the answer should be <code>HttpStatus.OK</code> with the list of retrieved books</li>
+<li>if an error is created somewhere, the answer must be <code>HttpStatus.INTERNAL_SERVER_ERROR</code></li>
+</ul>
+<p>Going further, what about the values provided to <code>title</code>? Can it be any character, number, alphabet? How many tests do we have to write to be sure we have a <em>good code coverage</em>?</p>
+
+<h3 class="relative group">Property Testing
+    <div id="property-testing" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#property-testing" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The side problem with what we&rsquo;ve just seen is code maintainability. Imagine we wrote <em>only</em> 6 tests (with a single possible title value!) if we change anything in the method, we might have to change all 6 tests. This means each change requires 6 times the effort compared to having no tests.</p>
+<p><strong>But we have proper coverage</strong>, and I can be confident that any other change won&rsquo;t break this code.</p>
+<p>A simple solution can be to use <strong>PBT</strong>, Property-Based Test. We will write a single test that triggers hundred/thousand tests at once with the same code.
+The following example is using the <a href="https://jqwik.net/"  target="_blank" rel="noreferrer">jqwik</a> library:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">@Property
+</span></span><span class="line"><span class="cl">public void testReadAllBooksEmpty(@WithNull @ForAll String title) {
+</span></span><span class="line"><span class="cl">    ResponseEntity&lt;List&lt;Book&gt;&gt; response = cut.getAllBooks(title);
+</span></span><span class="line"><span class="cl">    if (title != null &amp;&amp; !title.isEmpty()) {
+</span></span><span class="line"><span class="cl">        verify(bookRepository).findByTitleContaining(title);
+</span></span><span class="line"><span class="cl">        verify(bookRepository, never()).findAll();
+</span></span><span class="line"><span class="cl">    } else {
+</span></span><span class="line"><span class="cl">        verify(bookRepository).findAll();
+</span></span><span class="line"><span class="cl">        verify(bookRepository, never()).findByTitleContaining(title);
+</span></span><span class="line"><span class="cl">    }
+</span></span><span class="line"><span class="cl">    assertEquals(&#34;Unexpected HTTP Status Code&#34;, response.getStatusCode(), HttpStatus.NO_CONTENT);
+</span></span><span class="line"><span class="cl">}</span></span></code></pre></div></div>
+<p><strong>NOTE</strong>: as we have an <code>if</code> in the test, I know it should be 2 different tests instead. I just wanted to keep it extreme to show how simple it can be. I didn&rsquo;t want to be a Unit Test Purist 😅</p>
+<p>The <code>@Property</code> annotation is specifying that the method is a PBT. Then the <code>@ForAll</code> annotation over a parameter is a way to say we want to inject different values for <em>all the tests</em> and the <code>@WithNull</code> is testing with a null <code>title</code>;
+there are several other parameters and different ways to control how you want to manage the values injected into the <code>title</code> parameter.</p>
+<p>With this basic configuration, it runs 1000 tests by default with <strong>1000 different values</strong> (including empty ones):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">timestamp = 2021-12-31T17:40:22.380933, BookControllerTest:testReadAllBooks = 
+</span></span><span class="line"><span class="cl">                              |-------------------jqwik-------------------
+</span></span><span class="line"><span class="cl">tries = 1000                  | # of calls to property
+</span></span><span class="line"><span class="cl">checks = 1000                 | # of not rejected calls
+</span></span><span class="line"><span class="cl">generation = RANDOMIZED       | parameters are randomly generated
+</span></span><span class="line"><span class="cl">after-failure = PREVIOUS_SEED | use the previous seed
+</span></span><span class="line"><span class="cl">when-fixed-seed = ALLOW       | fixing the random seed is allowed
+</span></span><span class="line"><span class="cl">edge-cases#mode = MIXIN       | edge cases are mixed in
+</span></span><span class="line"><span class="cl">edge-cases#total = 3          | # of all combined edge cases
+</span></span><span class="line"><span class="cl">edge-cases#tried = 3          | # of edge cases tried in current run
+</span></span><span class="line"><span class="cl">seed = -8434577657060517927   | random seed to reproduce generated values</span></span></code></pre></div></div>
+<p>and we&rsquo;re validating that we&rsquo;re calling the correct <code>bookRepository</code> method based on the title parameter and the response is empty with <code>NO_CONTENT</code> status code.
+We know it is always an empty response because the <code>bookRepository</code> is mocked and we didn&rsquo;t initialize it.</p>
+<p>From the first list we wrote, with this single test method we tested:</p>
+<ul>
+<li>with null title check if the<code>findAll</code> method is invoked</li>
+<li>with an empty title check if the<code>findAll</code> method is invoked</li>
+<li>with a valid title check if <code>findByTitleContaining</code> with the title parameter</li>
+<li>if the <code>List&lt;Book&gt; books</code> is empty the answer should be <code>HttpStatus.NO_CONTENT</code></li>
+</ul>
+<p>We can then create a second one, for example, to test the information are correctly returned when the repository is giving valid book objects.</p>
+
+<h3 class="relative group">Code changes
+    <div id="code-changes" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#code-changes" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>As we said at the beginning, good code coverage ensures changing stuff will fail tests.
+For example:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">List&lt;Book&gt; books = Optional.ofNullable(title)
+</span></span><span class="line"><span class="cl">                    //.filter(t -&gt; !t.isEmpty())
+</span></span><span class="line"><span class="cl">                    .map(bookRepository::findByTitleContaining)
+</span></span><span class="line"><span class="cl">                    .orElseGet(bookRepository::findAll);</span></span></code></pre></div></div>
+<p>removing the empty filter, should cause a test to fail.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">timestamp = 2021-12-31T17:57:31.304953, BookControllerTest:testReadAllBooksEmpty = 
+</span></span><span class="line"><span class="cl">  org.mockito.exceptions.verification.WantedButNotInvoked:
+</span></span><span class="line"><span class="cl">    Wanted but not invoked:
+</span></span><span class="line"><span class="cl">    bookRepository.findAll();
+</span></span><span class="line"><span class="cl">    -&gt; at net.mornati.springnativepoc.controller.BookControllerTest.testReadAllBooksEmpty(BookControllerTest.java:36)
+</span></span><span class="line"><span class="cl">    However, there was exactly 1 interaction with this mock:
+</span></span><span class="line"><span class="cl">    bookRepository.findByTitleContaining(&#34;&#34;);
+</span></span><span class="line"><span class="cl">    -&gt; at java.base/java.util.Optional.map(Optional.java:260)</span></span></code></pre></div></div>
+<p>🤩😎</p>
+<p>But using PBT, we also get additional tests we didn&rsquo;t plan for. Imagine, for example, we want to filter titles longer than 10 characters. Code can be something like</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">List&lt;Book&gt; books = Optional.ofNullable(title)
+</span></span><span class="line"><span class="cl">                    .filter(t -&gt; !t.isEmpty())
+</span></span><span class="line"><span class="cl">                    .filter(t -&gt; t.length() &lt;= 10)
+</span></span><span class="line"><span class="cl">                    .map(bookRepository::findByTitleContaining)
+</span></span><span class="line"><span class="cl">                    .orElseGet(bookRepository::findAll);</span></span></code></pre></div></div>
+<p>Since the 1000 automatic tests include many different titles of different lengths, running the test without any changes will show the code isn&rsquo;t working as expected</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl"> org.mockito.exceptions.verification.WantedButNotInvoked:
+</span></span><span class="line"><span class="cl">    Wanted but not invoked:
+</span></span><span class="line"><span class="cl">    bookRepository.findByTitleContaining(
+</span></span><span class="line"><span class="cl">        &#34;        &#34;
+</span></span><span class="line"><span class="cl">    );
+</span></span><span class="line"><span class="cl">    -&gt; at net.mornati.springnativepoc.controller.BookControllerTest.testReadAllBooksEmpty(BookControllerTest.java:33)
+</span></span><span class="line"><span class="cl">    However, there was exactly 1 interaction with this mock:
+</span></span><span class="line"><span class="cl">    bookRepository.findAll();
+</span></span><span class="line"><span class="cl">    -&gt; at java.base/java.util.Optional.orElseGet(Optional.java:364)</span></span></code></pre></div></div>
+<p>we are calling the <code>findAll</code> method instead of the <code>findByTitleContaining</code>.</p>
+<p>With manual tests, this case could also be covered <strong>by chance</strong>: we have to use a title longer than 10 chars within our test. So we automatically get better coverage without changing everything, and as I said, better maintainability.</p>
+
+<h3 class="relative group">Conclusion
+    <div id="conclusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#conclusion" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>I tried to show you how powerful PBT can be and why we should use them. It&rsquo;s certainly a very simple example. In real life, PBT is much more complex: multiple parameters, custom objects&hellip; the jqwik framework I used supports all of these.
+How do you know whether to write a PBT instead of a simple unit test? Basically, any time you&rsquo;re calling a method with &ldquo;static&rdquo; parameters, you should write a property-based or parameterized test instead.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">var result = myMethod(&#34;xxx&#34;);
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">var result2 = myMethod2(2, new Car(&#34;Peugeot&#34;));</span></span></code></pre></div></div>
+<p>In my opinion, these are tests you should try to rewrite for better and automatic code coverage.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/why-we-should-use-property-testing/cover.jpg"/></item><item><title>Maven: automatically create a version Class</title><link>https://blog.mornati.net/maven-automatically-create-a-version-class/</link><pubDate>Thu, 20 Jun 2013 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/maven-automatically-create-a-version-class/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Using Maven to build your Java project, you can easily create a static class containing the version and release of your project; for example, you can then access to this class to show the version, for example, on your main project page.
+The important thing is that you don&rsquo;t need to maintain this class nor to commit it: any build will automatically regenerate, and then build, the class file.</p>
+
+<h2 class="relative group">Maven Configuration
+    <div id="maven-configuration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#maven-configuration" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here is the code to put in your maven pom.xml in the <code>&lt;build&gt;</code> tag:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-xml" data-lang="xml"><span class="line"><span class="cl"><span class="nt">&lt;plugin&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;groupId&gt;</span>org.apache.maven.plugins<span class="nt">&lt;/groupId&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;artifactId&gt;</span>maven-antrun-plugin<span class="nt">&lt;/artifactId&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;version&gt;</span>1.3<span class="nt">&lt;/version&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;executions&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;execution&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;goals&gt;</span>
+</span></span><span class="line"><span class="cl">            <span class="nt">&lt;goal&gt;</span>run<span class="nt">&lt;/goal&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;/goals&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;phase&gt;</span>generate-sources<span class="nt">&lt;/phase&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;configuration&gt;</span>
+</span></span><span class="line"><span class="cl">            <span class="nt">&lt;tasks&gt;</span>
+</span></span><span class="line"><span class="cl">                <span class="nt">&lt;property</span> <span class="na">name=</span><span class="s">&#34;src.dir&#34;</span> <span class="na">value=</span><span class="s">&#34;${project.build.sourceDirectory}&#34;</span> <span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">                <span class="nt">&lt;property</span> <span class="na">name=</span><span class="s">&#34;package.dir&#34;</span> <span class="na">value=</span><span class="s">&#34;net/mornati/configuration&#34;</span> <span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">                <span class="nt">&lt;property</span> <span class="na">name=</span><span class="s">&#34;package.name&#34;</span> <span class="na">value=</span><span class="s">&#34;net.mornati.configuration&#34;</span> <span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">                <span class="nt">&lt;property</span> <span class="na">name=</span><span class="s">&#34;buildtime&#34;</span> <span class="na">value=</span><span class="s">&#34;${maven.build.timestamp}&#34;</span> <span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">                <span class="nt">&lt;echo</span> <span class="na">file=</span><span class="s">&#34;${src.dir}/${package.dir}/Version.java&#34;</span> <span class="na">message=</span><span class="s">&#34;package ${package.name};${line.separator}&#34;</span> <span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">                <span class="nt">&lt;echo</span> <span class="na">file=</span><span class="s">&#34;${src.dir}/${package.dir}/Version.java&#34;</span> <span class="na">append=</span><span class="s">&#34;true&#34;</span> <span class="na">message=</span><span class="s">&#34;public final class Version {${line.separator}&#34;</span> <span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">                <span class="nt">&lt;echo</span> <span class="na">file=</span><span class="s">&#34;${src.dir}/${package.dir}/Version.java&#34;</span> <span class="na">append=</span><span class="s">&#34;true&#34;</span>
+</span></span><span class="line"><span class="cl">                      <span class="na">message=</span><span class="s">&#34; public static String VERSION=&#34;</span><span class="err">${project.version}-${buildtime}&#34;;${line.separator}&#34;</span> <span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">                <span class="nt">&lt;echo</span> <span class="na">file=</span><span class="s">&#34;${src.dir}/${package.dir}/Version.java&#34;</span> <span class="na">append=</span><span class="s">&#34;true&#34;</span> <span class="na">message=</span><span class="s">&#34;}${line.separator}&#34;</span> <span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">                <span class="nt">&lt;echo</span> <span class="na">message=</span><span class="s">&#34;BUILD ${buildtime}&#34;</span> <span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">            <span class="nt">&lt;/tasks&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;/configuration&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;/execution&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;/executions&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;/plugin&gt;</span></span></span></code></pre></div></div>
+
+<h2 class="relative group">Timestamp Format
+    <div id="timestamp-format" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#timestamp-format" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If necessary, with a maven property you can control the timestamp format used to inject the &ldquo;release&rdquo; in your version file:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-xml" data-lang="xml"><span class="line"><span class="cl"><span class="nt">&lt;properties&gt;</span>
+</span></span><span class="line"><span class="cl"> <span class="nt">&lt;maven.build.timestamp.format&gt;</span>yyyyMMddHHmmss<span class="nt">&lt;/maven.build.timestamp.format&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;/properties&gt;</span></span></span></code></pre></div></div>
+
+<h2 class="relative group">Usage
+    <div id="usage" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#usage" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The result is a <em>Version.java</em> file containing a public method named <em>VERSION</em> like this:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-java" data-lang="java"><span class="line"><span class="cl"><span class="kd">public</span><span class="w"> </span><span class="kd">static</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">VERSION</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&#34;2.0.1-20130627220534567&#34;</span></span></span></code></pre></div></div>
+<p>That combines the project version specified in your project pom and the build timestamp with the provided format.</p>
+<p>And then you can simply access to this property with a jsp/java/&hellip; file:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-html" data-lang="html"><span class="line"><span class="cl"> <span class="p">&lt;</span><span class="nt">tr</span><span class="p">&gt;</span>
+</span></span><span class="line"><span class="cl">  <span class="p">&lt;</span><span class="nt">td</span> <span class="na">class</span><span class="o">=</span><span class="s">&#34;exp-footer&#34;</span><span class="p">&gt;</span>
+</span></span><span class="line"><span class="cl">    Mornati.net Project Version: <span class="p">&lt;</span><span class="nt">b</span><span class="p">&gt;</span><span class="err">&lt;</span>%= net.mornati.configuration.Version.VERSION %&gt;<span class="p">&lt;/</span><span class="nt">b</span><span class="p">&gt;</span>
+</span></span><span class="line"><span class="cl">  <span class="p">&lt;/</span><span class="nt">td</span><span class="p">&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="p">&lt;/</span><span class="nt">tr</span><span class="p">&gt;</span></span></span></code></pre></div></div>
+<p>A thing to know is that if you want to use the Version class inside another java class, your IDE will show an error before the first build (the file is not present), but normally build should even work without problem and, once your file is created, the error will not be shown anymore.</p>
+
+<h2 class="relative group">Version Control
+    <div id="version-control" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#version-control" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A good idea could be to add this file to <em>ignore</em> of your source repository. For git for example, put in your <em>.gitignore</em> file:</p>
+<div class="highlight-wrapper"><pre tabindex="0"><code class="language-git" data-lang="git">.svn
+.idea
+target
+*.iml
+*.iws
+net/mornati/configuration/Version.java</code></pre></div>
+]]></content:encoded></item><item><title>Spring MVC: Database MessageSource fall back to properties file</title><link>https://blog.mornati.net/spring-mvc-database-messagesource-fall-back-to-properties-file/</link><pubDate>Thu, 13 Jun 2013 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/spring-mvc-database-messagesource-fall-back-to-properties-file/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>For a highly dynamic application, I needed to allow users (admin users) to update some translation messages without having to redeploy application any time (for example, some messages about operations to accomplish that change almost any week).
+To allow this with the framework I&rsquo;m using (Spring MVC) I decided to change the message resource strategy, adding a database-driven source with priority to the &ldquo;standard&rdquo; properties file messages.</p>
+
+<h2 class="relative group">Configuration
+    <div id="configuration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuration" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>In your application context (i.e. root-context.xml) you have to configure the two message resource beans:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-xml" data-lang="xml"><span class="line"><span class="cl"><span class="nt">&lt;bean</span> <span class="na">id=</span><span class="s">&#34;propertiesMessageSource&#34;</span> <span class="na">class=</span><span class="s">&#34;org.springframework.context.support.ReloadableResourceBundleMessageSource&#34;</span><span class="nt">&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;property</span> <span class="na">name=</span><span class="s">&#34;basename&#34;</span> <span class="na">value=</span><span class="s">&#34;/WEB-INF/messages/messages&#34;</span><span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;property</span> <span class="na">name=</span><span class="s">&#34;defaultEncoding&#34;</span> <span class="na">value=</span><span class="s">&#34;UTF-8&#34;</span><span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;property</span> <span class="na">name=</span><span class="s">&#34;cacheSeconds&#34;</span> <span class="na">value=</span><span class="s">&#34;0&#34;</span><span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;property</span> <span class="na">name=</span><span class="s">&#34;fallbackToSystemLocale&#34;</span> <span class="na">value=</span><span class="s">&#34;false&#34;</span><span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;/bean&gt;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;bean</span> <span class="na">id=</span><span class="s">&#34;messageSource&#34;</span> <span class="na">class=</span><span class="s">&#34;net.mornati.DatabaseDrivenMessageSource&#34;</span><span class="nt">&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;constructor-arg</span> <span class="na">ref=</span><span class="s">&#34;messageResourceService&#34;</span><span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;property</span> <span class="na">name=</span><span class="s">&#34;parentMessageSource&#34;</span> <span class="na">ref=</span><span class="s">&#34;propertiesMessageSource&#34;</span><span class="nt">/&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;/bean&gt;</span></span></span></code></pre></div></div>
+<p>The <em>propertiesMessageSource</em> is the one using the properties file with translated message, the <em>messageSource</em> (the one used by default for the Spring MVC framework) just inject the service to load messages from database and set the propertiesMessageSource as a parent (the fallback message source).</p>
+
+<h2 class="relative group">DatabaseDrivenMessageSource
+    <div id="databasedrivenmessagesource" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#databasedrivenmessagesource" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-java" data-lang="java"><span class="line"><span class="cl"><span class="kn">package</span><span class="w"> </span><span class="nn">net.mornati.configuration</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">net.mornati.model.MessageResource</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">net.mornati.service.MessageResourceService</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">org.apache.log4j.Logger</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">org.springframework.beans.factory.annotation.Autowired</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">org.springframework.context.ResourceLoaderAware</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">org.springframework.context.support.AbstractMessageSource</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">org.springframework.core.io.DefaultResourceLoader</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">org.springframework.core.io.ResourceLoader</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">java.text.MessageFormat</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">java.util.HashMap</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">java.util.List</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">java.util.Locale</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">java.util.Map</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kd">public</span><span class="w"> </span><span class="kd">class</span> <span class="nc">DatabaseDrivenMessageSource</span><span class="w"> </span><span class="kd">extends</span><span class="w"> </span><span class="n">AbstractMessageSource</span><span class="w"> </span><span class="kd">implements</span><span class="w"> </span><span class="n">ResourceLoaderAware</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="n">Logger</span><span class="w"> </span><span class="n">log</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Logger</span><span class="p">.</span><span class="na">getLogger</span><span class="p">(</span><span class="n">getClass</span><span class="p">());</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="n">ResourceLoader</span><span class="w"> </span><span class="n">resourceLoader</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="kd">final</span><span class="w"> </span><span class="n">Map</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">Map</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">String</span><span class="o">&gt;&gt;</span><span class="w"> </span><span class="n">properties</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">HashMap</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">Map</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">String</span><span class="o">&gt;&gt;</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Autowired</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="n">MessageResourceService</span><span class="w"> </span><span class="n">messageResourceService</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="nf">DatabaseDrivenMessageSource</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">reload</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="nf">DatabaseDrivenMessageSource</span><span class="p">(</span><span class="n">MessageResourceService</span><span class="w"> </span><span class="n">messageResourceService</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">this</span><span class="p">.</span><span class="na">messageResourceService</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">messageResourceService</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">reload</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Override</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">protected</span><span class="w"> </span><span class="n">MessageFormat</span><span class="w"> </span><span class="nf">resolveCode</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">Locale</span><span class="w"> </span><span class="n">locale</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">String</span><span class="w"> </span><span class="n">msg</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">getText</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">locale</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">MessageFormat</span><span class="w"> </span><span class="n">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">createMessageFormat</span><span class="p">(</span><span class="n">msg</span><span class="p">,</span><span class="w"> </span><span class="n">locale</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">result</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Override</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">protected</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">resolveCodeWithoutArguments</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">Locale</span><span class="w"> </span><span class="n">locale</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">getText</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">locale</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">getText</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">Locale</span><span class="w"> </span><span class="n">locale</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">Map</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">String</span><span class="o">&gt;</span><span class="w"> </span><span class="n">localized</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">properties</span><span class="p">.</span><span class="na">get</span><span class="p">(</span><span class="n">code</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">String</span><span class="w"> </span><span class="n">textForCurrentLanguage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">null</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">localized</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="n">textForCurrentLanguage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">localized</span><span class="p">.</span><span class="na">get</span><span class="p">(</span><span class="n">locale</span><span class="p">.</span><span class="na">getLanguage</span><span class="p">());</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">textForCurrentLanguage</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">                </span><span class="n">textForCurrentLanguage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">localized</span><span class="p">.</span><span class="na">get</span><span class="p">(</span><span class="n">Locale</span><span class="p">.</span><span class="na">FRANCE</span><span class="p">.</span><span class="na">getLanguage</span><span class="p">());</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">textForCurrentLanguage</span><span class="o">==</span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="c1">//Check parent message</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="n">logger</span><span class="p">.</span><span class="na">debug</span><span class="p">(</span><span class="s">&#34;Fallback to properties message&#34;</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">                </span><span class="n">textForCurrentLanguage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">getParentMessageSource</span><span class="p">().</span><span class="na">getMessage</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span><span class="w"> </span><span class="n">locale</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">e</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">                </span><span class="n">logger</span><span class="p">.</span><span class="na">error</span><span class="p">(</span><span class="s">&#34;Cannot find message with code: &#34;</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">code</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">textForCurrentLanguage</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">textForCurrentLanguage</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">code</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">reload</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">properties</span><span class="p">.</span><span class="na">clear</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">properties</span><span class="p">.</span><span class="na">putAll</span><span class="p">(</span><span class="n">loadTexts</span><span class="p">());</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">protected</span><span class="w"> </span><span class="n">Map</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">Map</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">String</span><span class="o">&gt;&gt;</span><span class="w"> </span><span class="nf">loadTexts</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">log</span><span class="p">.</span><span class="na">debug</span><span class="p">(</span><span class="s">&#34;loadTexts&#34;</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">Map</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">Map</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">String</span><span class="o">&gt;&gt;</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">HashMap</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">Map</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">String</span><span class="o">&gt;&gt;</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">List</span><span class="o">&lt;</span><span class="n">MessageResource</span><span class="o">&gt;</span><span class="w"> </span><span class="n">texts</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">messageResourceService</span><span class="p">.</span><span class="na">loadAllMessages</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="n">MessageResource</span><span class="w"> </span><span class="n">text</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">texts</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="n">Map</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">String</span><span class="o">&gt;</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">HashMap</span><span class="o">&lt;</span><span class="n">String</span><span class="p">,</span><span class="w"> </span><span class="n">String</span><span class="o">&gt;</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="n">v</span><span class="p">.</span><span class="na">put</span><span class="p">(</span><span class="s">&#34;en&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">text</span><span class="p">.</span><span class="na">getEnglish</span><span class="p">());</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="n">v</span><span class="p">.</span><span class="na">put</span><span class="p">(</span><span class="s">&#34;de&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">text</span><span class="p">.</span><span class="na">getGerman</span><span class="p">());</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="n">v</span><span class="p">.</span><span class="na">put</span><span class="p">(</span><span class="s">&#34;fr&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">text</span><span class="p">.</span><span class="na">getFrench</span><span class="p">());</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="n">v</span><span class="p">.</span><span class="na">put</span><span class="p">(</span><span class="s">&#34;en_US&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">text</span><span class="p">.</span><span class="na">getAmerican</span><span class="p">());</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="n">m</span><span class="p">.</span><span class="na">put</span><span class="p">(</span><span class="n">text</span><span class="p">.</span><span class="na">getMessageKey</span><span class="p">(),</span><span class="w"> </span><span class="n">v</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">m</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Override</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">setResourceLoader</span><span class="p">(</span><span class="n">ResourceLoader</span><span class="w"> </span><span class="n">resourceLoader</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">this</span><span class="p">.</span><span class="na">resourceLoader</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">resourceLoader</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">resourceLoader</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">DefaultResourceLoader</span><span class="p">());</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>In this class you will load all messages from database during the class instantiation (with the <em>reload</em> method) and then you can simply access your cached messages.</p>
+
+<h2 class="relative group">Reloading Messages
+    <div id="reloading-messages" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#reloading-messages" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If user changes/adds messages to database with the application started, you can invoke the reload method, with something like this:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-java" data-lang="java"><span class="line"><span class="cl"><span class="kd">private</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">reloadDatabaseMessages</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="c1">//Reload Messages</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">messageSource</span><span class="w"> </span><span class="k">instanceof</span><span class="w"> </span><span class="n">DatabaseDrivenMessageSource</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="p">((</span><span class="n">DatabaseDrivenMessageSource</span><span class="p">)</span><span class="n">messageSource</span><span class="p">).</span><span class="na">reload</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="p">}</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">messageSource</span><span class="w"> </span><span class="k">instanceof</span><span class="w"> </span><span class="n">DelegatingMessageSource</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="n">DelegatingMessageSource</span><span class="w"> </span><span class="n">myMessage</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">((</span><span class="n">DelegatingMessageSource</span><span class="p">)</span><span class="n">messageSource</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">myMessage</span><span class="p">.</span><span class="na">getParentMessageSource</span><span class="p">()</span><span class="o">!=</span><span class="kc">null</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">myMessage</span><span class="p">.</span><span class="na">getParentMessageSource</span><span class="p">()</span><span class="w"> </span><span class="k">instanceof</span><span class="w"> </span><span class="n">DatabaseDrivenMessageSource</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">                </span><span class="p">((</span><span class="n">DatabaseDrivenMessageSource</span><span class="p">)</span><span class="w"> </span><span class="n">myMessage</span><span class="p">.</span><span class="na">getParentMessageSource</span><span class="p">()).</span><span class="na">reload</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span></span></span></code></pre></div></div>
+
+<h2 class="relative group">Message Model
+    <div id="message-model" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#message-model" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>In the end, you can configure your database model as you prefer (depends about the information you need to store). In my example I created a simple class with the message code (the same you have in the properties files) and messages for any supported language.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-java" data-lang="java"><span class="line"><span class="cl"><span class="kn">package</span><span class="w"> </span><span class="nn">net.mornati.model</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">org.hibernate.envers.Audited</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">org.hibernate.envers.RelationTargetAuditMode</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">javax.persistence.*</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kn">import</span><span class="w"> </span><span class="nn">java.io.Serializable</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="cm">/**
+</span></span></span><span class="line"><span class="cl"><span class="cm"> * MessageResource for DatabaseDriven Messages
+</span></span></span><span class="line"><span class="cl"><span class="cm"> */</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nd">@Entity</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nd">@Table</span><span class="p">(</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&#34;message_resource&#34;</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nd">@Audited</span><span class="p">(</span><span class="n">targetAuditMode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">RelationTargetAuditMode</span><span class="p">.</span><span class="na">NOT_AUDITED</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kd">public</span><span class="w"> </span><span class="kd">class</span> <span class="nc">MessageResource</span><span class="w"> </span><span class="kd">implements</span><span class="w"> </span><span class="n">Serializable</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="n">Long</span><span class="w"> </span><span class="n">id</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">messageKey</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">french</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">english</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">german</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">private</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="n">american</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="nf">MessageResource</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Id</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@GeneratedValue</span><span class="p">(</span><span class="n">strategy</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">GenerationType</span><span class="p">.</span><span class="na">AUTO</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Column</span><span class="p">(</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&#34;id&#34;</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">Long</span><span class="w"> </span><span class="nf">getId</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">id</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">setId</span><span class="p">(</span><span class="n">Long</span><span class="w"> </span><span class="n">id</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">this</span><span class="p">.</span><span class="na">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">id</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Column</span><span class="p">(</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&#34;messageKey&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">nullable</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">false</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">getMessageKey</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">messageKey</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">setMessageKey</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">messageKey</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">this</span><span class="p">.</span><span class="na">messageKey</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">messageKey</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Column</span><span class="p">(</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&#34;fr&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">nullable</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">getFrench</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">french</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">setFrench</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">french</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">this</span><span class="p">.</span><span class="na">french</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">french</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Column</span><span class="p">(</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&#34;en&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">nullable</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">getEnglish</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">english</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">setEnglish</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">english</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">this</span><span class="p">.</span><span class="na">english</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">english</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Column</span><span class="p">(</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&#34;de&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">nullable</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">getGerman</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">german</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">setGerman</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">german</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">this</span><span class="p">.</span><span class="na">german</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">german</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Column</span><span class="p">(</span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">&#34;us&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">nullable</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kc">true</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="n">String</span><span class="w"> </span><span class="nf">getAmerican</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">american</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">setAmerican</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">american</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">this</span><span class="p">.</span><span class="na">american</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">american</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Override</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">boolean</span><span class="w"> </span><span class="nf">equals</span><span class="p">(</span><span class="n">Object</span><span class="w"> </span><span class="n">o</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="k">this</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">o</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">true</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">getClass</span><span class="p">()</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="na">getClass</span><span class="p">())</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">false</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">MessageResource</span><span class="w"> </span><span class="n">that</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">MessageResource</span><span class="p">)</span><span class="w"> </span><span class="n">o</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">messageKey</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="o">!</span><span class="n">messageKey</span><span class="p">.</span><span class="na">equals</span><span class="p">(</span><span class="n">that</span><span class="p">.</span><span class="na">messageKey</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">that</span><span class="p">.</span><span class="na">messageKey</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">null</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="kc">false</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="kc">true</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nd">@Override</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kd">public</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="nf">hashCode</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">messageKey</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">null</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">messageKey</span><span class="p">.</span><span class="na">hashCode</span><span class="p">()</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">0</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>That&rsquo;s all. You should have now an application that will try to load messages using the database message resource (not executing a query anytime, but reading the cached messages) and if message is not found in db it will try to look for it into property file. In this way you can create a page that allow you to override messages without restarting the application/web server.</p>
+]]></content:encoded></item><item><title>Java Applet used to print over Serial Port</title><link>https://blog.mornati.net/javaapplet-used-to-print-over-serial-port/</link><pubDate>Mon, 09 Feb 2009 23:00:00 +0000</pubDate><guid>https://blog.mornati.net/javaapplet-used-to-print-over-serial-port/</guid><description/><content:encoded><![CDATA[<p>What I want to share with you today is a way to print on a serial printer (in my case I used a barcode printer).</p>
+<p>Anyone starting to read this post could think: <em>&ldquo;Yes but is not too difficult to use serial port with Java&rdquo;</em>. Yes, but you have to think about another point: we are talking about a web application, and our printer is linked to the client (naturally&hellip; maybe my server is <strong>not</strong> directly accessible). And another interesting point is that our installed JRE <strong>could block</strong> access to computer ports. I say &ldquo;could&rdquo; but it surely does if you haven&rsquo;t set the &ldquo;policy&rdquo; file or added the necessary library to the JRE.</p>
+<p>Anyway&hellip; here is my experience.</p>
+
+<h2 class="relative group">Starting Point
+    <div id="starting-point" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#starting-point" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The starting point was <em>locate the necessary libraries</em>, and after some tests with the official Sun <a href="https://www.oracle.com/java/technologies/"  target="_blank" rel="noreferrer">javax.comm</a> library, I decided to use the <a href="http://rxtx.qbang.org/wiki"  target="_blank" rel="noreferrer">RXTX</a> library because it provides everything necessary to use serial ports on all operating systems.</p>
+<p>And now&hellip; all is very simple to do.</p>
+
+<h2 class="relative group">Applet
+    <div id="applet" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#applet" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>As I said before, we need &ldquo;something&rdquo; printed on the client machine. So we surely need a simple applet, maybe hidden.</p>
+<p>Inside the <strong>init</strong> method you just need to initialize your ports.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-java" data-lang="java"><span class="line"><span class="cl"><span class="nd">@Override</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">init</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">Enumeration</span><span class="w"> </span><span class="n">portList</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CommPortIdentifier</span><span class="p">.</span><span class="na">getPortIdentifiers</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">portList</span><span class="p">.</span><span class="na">hasMoreElements</span><span class="p">())</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="k">this</span><span class="p">.</span><span class="na">portId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">((</span><span class="n">CommPortIdentifier</span><span class="p">)</span><span class="w"> </span><span class="n">portList</span><span class="p">.</span><span class="na">nextElement</span><span class="p">());</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">e</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">e</span><span class="p">.</span><span class="na">printStackTrace</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="c1">// Opening port to test</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">CommPort</span><span class="w"> </span><span class="n">serialPort</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">this</span><span class="p">.</span><span class="na">portId</span><span class="p">.</span><span class="na">open</span><span class="p">(</span><span class="s">&#34;SerialPort&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">200</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">serialPort</span><span class="p">.</span><span class="na">close</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">ex</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">ex</span><span class="p">.</span><span class="na">printStackTrace</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>The second part of this code, <em>Opening port to test</em>, is <strong>necessary</strong> to let your applet always be ready to print. During my tests, if I didn&rsquo;t try to open the serial port after getting it, sometimes it did not work.</p>
+<p>After this, what you need is a simple method to print what you need. I post here my code that, as I said, is used to print a barcode.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-java" data-lang="java"><span class="line"><span class="cl"><span class="kd">public</span><span class="w"> </span><span class="kt">void</span><span class="w"> </span><span class="nf">printBarCode</span><span class="p">(</span><span class="n">String</span><span class="w"> </span><span class="n">code</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">CommPort</span><span class="w"> </span><span class="n">serialPort</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">this</span><span class="p">.</span><span class="na">portId</span><span class="p">.</span><span class="na">open</span><span class="p">(</span><span class="s">&#34;SerialPort&#34;</span><span class="p">,</span><span class="w"> </span><span class="n">200</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">PrintStream</span><span class="w"> </span><span class="n">out</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">PrintStream</span><span class="p">(</span><span class="n">serialPort</span><span class="p">.</span><span class="na">getOutputStream</span><span class="p">(),</span><span class="w"> </span><span class="kc">true</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">out</span><span class="p">.</span><span class="na">println</span><span class="p">(</span><span class="s">&#34;N\n&#34;</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">out</span><span class="p">.</span><span class="na">println</span><span class="p">(</span><span class="s">&#34;D13\n&#34;</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">out</span><span class="p">.</span><span class="na">println</span><span class="p">(</span><span class="s">&#34;S2\n&#34;</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">out</span><span class="p">.</span><span class="na">println</span><span class="p">(</span><span class="s">&#34;B240,2,0,K,4,5,83,B,\&#34;&#34;</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">code</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="s">&#34;\&#34;\n&#34;</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">out</span><span class="p">.</span><span class="na">println</span><span class="p">(</span><span class="s">&#34;P1\n&#34;</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">out</span><span class="p">.</span><span class="na">close</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">serialPort</span><span class="p">.</span><span class="na">close</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">ex</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">ex</span><span class="p">.</span><span class="na">printStackTrace</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>All information I&rsquo;m sending to print was obtained from the EPL printer manual. These are just the commands you need to set up the printer, page, and barcode style.</p>
+<p>If you need anything special, you can consider your applet <em>ready to use</em>. You may just package it in a JAR and add the JAR to your web server or web application.</p>
+
+<h2 class="relative group">Adding Applet to a Page
+    <div id="adding-applet-to-a-page" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#adding-applet-to-a-page" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Inside your page you can just add the applet using the <code>&lt;applet&gt;</code> tag or <code>&lt;object&gt;</code> tag. In my case I used the applet tag because the object tag gave me some problems. In all tests I&rsquo;ve done with the applet tag, it works correctly on both IE and Firefox with Windows and Linux.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-html" data-lang="html"><span class="line"><span class="cl"><span class="p">&lt;</span><span class="nt">applet</span> <span class="na">name</span><span class="o">=</span><span class="s">&#34;barcodeprinter&#34;</span>
+</span></span><span class="line"><span class="cl">        <span class="na">id</span><span class="o">=</span><span class="s">&#34;barcodeprinter&#34;</span>
+</span></span><span class="line"><span class="cl">        <span class="na">archive</span><span class="o">=</span><span class="s">&#34;/BarCodeApplet.jar&#34;</span>
+</span></span><span class="line"><span class="cl">        <span class="na">code</span><span class="o">=</span><span class="s">&#34;com.bytecode.priterapplet.BarCodePrinter&#34;</span>
+</span></span><span class="line"><span class="cl">        <span class="na">MAYSCRIPT</span><span class="o">=</span><span class="s">&#34;true&#34;</span>
+</span></span><span class="line"><span class="cl">        <span class="na">style</span><span class="o">=</span><span class="s">&#34;width: 1px; height: 1px; background: white;&#34;</span><span class="p">&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="p">&lt;/</span><span class="nt">applet</span><span class="p">&gt;</span></span></span></code></pre></div></div>
+<p><strong>Note</strong> the <code>mayscript</code> parameter. It is used to let your browser (JavaScript) interact with your applet. In fact, if you don&rsquo;t add it, what you can do is just load a page with an applet that starts printing a &ldquo;static text&rdquo;. Not so useful!</p>
+<p>More interesting is letting the user select the &ldquo;code&rdquo; to print. And you can do this with a <strong>very simple</strong> JavaScript code.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-javascript" data-lang="javascript"><span class="line"><span class="cl"><span class="o">&lt;</span><span class="nx">script</span> <span class="nx">type</span><span class="o">=</span><span class="s2">&#34;text/javascript&#34;</span><span class="o">&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="kd">function</span> <span class="nx">inventario</span><span class="p">(</span><span class="nx">code</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kd">var</span> <span class="nx">applet</span> <span class="o">=</span> <span class="nb">document</span><span class="p">.</span><span class="nx">getElementById</span><span class="p">(</span><span class="s2">&#34;barcodeprinter&#34;</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl">        <span class="k">if</span><span class="p">(</span><span class="nx">code</span> <span class="o">!=</span> <span class="s1">&#39;&#39;</span><span class="p">)</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">            <span class="nx">applet</span><span class="p">.</span><span class="nx">printBarCode</span><span class="p">(</span><span class="nx">code</span><span class="p">);</span>
+</span></span><span class="line"><span class="cl">        <span class="p">}</span>
+</span></span><span class="line"><span class="cl">    <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="o">&lt;</span><span class="err">/script&gt;</span></span></span></code></pre></div></div>
+<p>And to call your JavaScript:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-html" data-lang="html"><span class="line"><span class="cl"><span class="p">&lt;</span><span class="nt">a</span> <span class="na">href</span><span class="o">=</span><span class="s">&#34;#&#34;</span> <span class="na">onclick</span><span class="o">=</span><span class="s">&#34;inventario(&#39;selectedCode&#39;);&#34;</span><span class="p">&gt;</span>Selected Element<span class="p">&lt;/</span><span class="nt">a</span><span class="p">&gt;</span></span></span></code></pre></div></div>
+
+<h2 class="relative group">Configuring Client
+    <div id="configuring-client" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuring-client" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you try to use your applet without configuring your JRE, you couldn&rsquo;t print anything. What you need is to get the <em>RXTXcomm.jar</em> file and copy it to the <em>JRE_HOME/lib/ext</em> folder, and the correct library (DLL for Windows, .so for Linux) and copy it to the <em>JRE_HOME/bin</em> folder. For Mac, the procedure is a little bit different, but you can find the instructions for all operating systems directly on the RXTX website.</p>
+
+<h2 class="relative group">Enhancements
+    <div id="enhancements" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#enhancements" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>What I tried after this was the dynamic configuration of the client. What you can do is copy the DLL/SO file in a client folder, load it dynamically into the JRE, but anyway, you have to set, at least, the .policy file on the client. This is a security setting in Java: from a web applet you can&rsquo;t do what you want on a client computer.</p>
+<p>Anyway, here is a little example of what I&rsquo;ve done:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-java" data-lang="java"><span class="line"><span class="cl"><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">System</span><span class="p">.</span><span class="na">getProperty</span><span class="p">(</span><span class="s">&#34;os.name&#34;</span><span class="p">).</span><span class="na">toUpperCase</span><span class="p">().</span><span class="na">contains</span><span class="p">(</span><span class="s">&#34;WINDOWS&#34;</span><span class="p">))</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="n">libraryName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">DLL_SERIAL_NAME</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="n">libraryFile</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">System</span><span class="p">.</span><span class="na">getProperty</span><span class="p">(</span><span class="s">&#34;java.io.tmpdir&#34;</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">DLL_SERIAL_NAME</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">System</span><span class="p">.</span><span class="na">getProperty</span><span class="p">(</span><span class="s">&#34;os.name&#34;</span><span class="p">).</span><span class="na">toUpperCase</span><span class="p">().</span><span class="na">contains</span><span class="p">(</span><span class="s">&#34;LINUX&#34;</span><span class="p">))</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">System</span><span class="p">.</span><span class="na">getProperty</span><span class="p">(</span><span class="s">&#34;os.arch&#34;</span><span class="p">).</span><span class="na">contains</span><span class="p">(</span><span class="s">&#34;i386&#34;</span><span class="p">))</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">libraryName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SO_SERIAL_NAME_32</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">libraryName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SO_SERIAL_NAME_64</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="kt">char</span><span class="w"> </span><span class="n">fileSeparator</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">System</span><span class="p">.</span><span class="na">getProperty</span><span class="p">(</span><span class="s">&#34;file.separator&#34;</span><span class="p">).</span><span class="na">charAt</span><span class="p">(</span><span class="n">0</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="n">libraryFile</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">System</span><span class="p">.</span><span class="na">getProperty</span><span class="p">(</span><span class="s">&#34;java.io.tmpdir&#34;</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">fileSeparator</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">SO_SERIAL_NAME</span><span class="p">;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="p">(</span><span class="n">verifyLibraryExistence</span><span class="p">(</span><span class="n">libraryFile</span><span class="p">)))</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="n">copyResourceFromJar</span><span class="p">(</span><span class="n">libraryFile</span><span class="p">,</span><span class="w"> </span><span class="n">libraryName</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="n">System</span><span class="p">.</span><span class="na">load</span><span class="p">(</span><span class="n">libraryFile</span><span class="p">);</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span><span class="w"> </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">e</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="n">e</span><span class="p">.</span><span class="na">printStackTrace</span><span class="p">();</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>DLL and .so files are contained in the applet JAR.</p>
+<p>Hope this is useful to someone. Write to me if you have any kind of problem!</p>
+]]></content:encoded></item><item><title>Grails - Dynamic Plugins - Isolated Classloader</title><link>https://blog.mornati.net/grails-dynamic-plugins-isolated-classloader/</link><pubDate>Tue, 29 Jul 2008 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/grails-dynamic-plugins-isolated-classloader/</guid><description/><content:encoded><![CDATA[<p>In my <a href="https://blog.mornati.net/grails-dynamic-plugins-for-your-applications/" >previous post</a> about dynamic plugins in Grails, I mentioned the challenge of preventing JAR conflicts during plugin execution. I&rsquo;ve found a simple yet effective solution using isolated classloaders.</p>
+
+<h2 class="relative group">The Problem
+    <div id="the-problem" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-problem" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>When dynamically loading plugins at runtime, adding all plugin JAR files to the root classloader can cause conflicts between different versions of the same library. This approach doesn&rsquo;t scale well in a multi-plugin environment.</p>
+
+<h2 class="relative group">The Solution: Isolated ClassLoaders
+    <div id="the-solution-isolated-classloaders" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-solution-isolated-classloaders" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The solution is to create a dedicated <code>URLClassLoader</code> for each plugin, containing only the JARs that plugin needs. This isolates each plugin&rsquo;s dependencies from others and from the main application.</p>
+<p>Here&rsquo;s the implementation:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-groovy" data-lang="groovy"><span class="line"><span class="cl"><span class="kd">class</span> <span class="nc">DefaultPluginJob</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">    <span class="kd">static</span> <span class="n">triggers</span> <span class="o">=</span> <span class="o">{</span> <span class="o">}</span>
+</span></span><span class="line"><span class="cl">    <span class="kd">static</span> <span class="n">cachedClassLoader</span> <span class="o">=</span> <span class="o">[:]</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="kt">def</span> <span class="nf">execute</span><span class="o">(</span><span class="n">context</span><span class="o">)</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">        <span class="kt">def</span> <span class="n">libraryFolder</span> <span class="o">=</span> <span class="n">context</span><span class="o">.</span><span class="na">mergedJobDataMap</span><span class="o">.</span><span class="na">get</span><span class="o">(</span><span class="s2">&#34;libraryFolder&#34;</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">        
+</span></span><span class="line"><span class="cl">        <span class="k">if</span> <span class="o">(!</span><span class="n">cachedClassLoader</span><span class="o">[</span><span class="n">context</span><span class="o">.</span><span class="na">mergedJobDataMap</span><span class="o">.</span><span class="na">get</span><span class="o">(</span><span class="s2">&#34;jobName&#34;</span><span class="o">)])</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">            <span class="n">log</span><span class="o">.</span><span class="na">debug</span> <span class="s2">&#34;Constructing class loader for ${context.mergedJobDataMap.get(&#34;</span><span class="n">jobName</span><span class="s2">&#34;)}&#34;</span>
+</span></span><span class="line"><span class="cl">            
+</span></span><span class="line"><span class="cl">            <span class="kt">def</span> <span class="n">urls</span> <span class="o">=</span> <span class="o">[]</span>
+</span></span><span class="line"><span class="cl">            <span class="n">libraryFolder</span><span class="o">?.</span><span class="na">eachFile</span> <span class="o">{</span> <span class="n">library</span> <span class="o">-&gt;</span>
+</span></span><span class="line"><span class="cl">                <span class="n">log</span><span class="o">.</span><span class="na">debug</span> <span class="s2">&#34;Adding file ${library}&#34;</span>
+</span></span><span class="line"><span class="cl">                <span class="n">urls</span><span class="o">.</span><span class="na">add</span><span class="o">(</span><span class="n">library</span><span class="o">.</span><span class="na">toURL</span><span class="o">())</span>
+</span></span><span class="line"><span class="cl">            <span class="o">}</span>
+</span></span><span class="line"><span class="cl">            
+</span></span><span class="line"><span class="cl">            <span class="n">cachedClassLoader</span><span class="o">[</span><span class="n">context</span><span class="o">.</span><span class="na">mergedJobDataMap</span><span class="o">.</span><span class="na">get</span><span class="o">(</span><span class="s2">&#34;jobName&#34;</span><span class="o">)]</span> <span class="o">=</span> 
+</span></span><span class="line"><span class="cl">                <span class="k">new</span> <span class="nf">URLClassLoader</span><span class="o">(</span><span class="n">urls</span> <span class="k">as</span> <span class="n">URL</span><span class="o">[],</span> <span class="k">this</span><span class="o">.</span><span class="na">class</span><span class="o">.</span><span class="na">classLoader</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">        <span class="o">}</span>
+</span></span><span class="line"><span class="cl">        
+</span></span><span class="line"><span class="cl">        <span class="kt">def</span> <span class="n">file</span> <span class="o">=</span> <span class="n">context</span><span class="o">.</span><span class="na">mergedJobDataMap</span><span class="o">.</span><span class="na">get</span><span class="o">(</span><span class="s2">&#34;scriptFile&#34;</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">        <span class="n">Binding</span> <span class="n">binding</span> <span class="o">=</span> <span class="k">new</span> <span class="n">Binding</span><span class="o">(</span><span class="n">context</span><span class="o">.</span><span class="na">mergedJobDataMap</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">        <span class="n">GroovyShell</span> <span class="n">shell</span> <span class="o">=</span> <span class="k">new</span> <span class="n">GroovyShell</span><span class="o">(</span>
+</span></span><span class="line"><span class="cl">            <span class="n">cachedClassLoader</span><span class="o">[</span><span class="n">context</span><span class="o">.</span><span class="na">mergedJobDataMap</span><span class="o">.</span><span class="na">get</span><span class="o">(</span><span class="s2">&#34;jobName&#34;</span><span class="o">)],</span> 
+</span></span><span class="line"><span class="cl">            <span class="n">binding</span>
+</span></span><span class="line"><span class="cl">        <span class="o">)</span>
+</span></span><span class="line"><span class="cl">        <span class="kt">def</span> <span class="n">scriptResult</span> <span class="o">=</span> <span class="n">shell</span><span class="o">.</span><span class="na">evaluate</span><span class="o">(</span><span class="n">file</span><span class="o">.</span><span class="na">text</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">    <span class="o">}</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span></span></span></code></pre></div></div>
+
+<h2 class="relative group">How It Works
+    <div id="how-it-works" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-works" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li>
+<p><strong>Isolated ClassLoader Creation</strong>: For each plugin (identified by <code>jobName</code>), a new <code>URLClassLoader</code> is created containing only the JAR files from that plugin&rsquo;s <code>libraryFolder</code>.</p>
+</li>
+<li>
+<p><strong>Parent ClassLoader</strong>: Each plugin&rsquo;s classloader has the parent classloader set to the current class&rsquo;s classloader, allowing access to application classes while keeping plugin dependencies isolated.</p>
+</li>
+<li>
+<p><strong>ClassLoader Caching</strong>: ClassLoaders are cached in a static map to avoid recreating them for each job execution. This trades memory for performance - you use more memory to store classloaders, but gain significant performance by reusing them.</p>
+</li>
+<li>
+<p><strong>GroovyShell Integration</strong>: The isolated classloader is passed to <code>GroovyShell</code>, which uses it to execute the plugin script with the correct classpath.</p>
+</li>
+</ol>
+
+<h2 class="relative group">Implementation Notes
+    <div id="implementation-notes" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#implementation-notes" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This is the solution I&rsquo;m currently using in production. The classloader caching approach (suggested by Sergey) ensures that each plugin gets its own classloader only once, rather than creating a new one for every job execution.</p>
+<p>The trade-off is clear: you use more memory to maintain cached classloaders, but you gain better performance. In most cases, this is a worthwhile exchange.</p>
+
+<h2 class="relative group">Conclusion
+    <div id="conclusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#conclusion" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This approach effectively solves the JAR conflict problem while maintaining good performance through caching. Each plugin runs with its own isolated classpath, preventing version conflicts between different plugins.</p>
+<p>I&rsquo;m interested to hear your thoughts on this approach to running Java web applications with dynamic plugin support!</p>
+]]></content:encoded></item><item><title>Grails - Dynamic Plugins for your applications</title><link>https://blog.mornati.net/grails-dynamic-plugins-for-your-applications/</link><pubDate>Fri, 25 Jul 2008 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/grails-dynamic-plugins-for-your-applications/</guid><description/><content:encoded><![CDATA[<p>The new functionality offered by Groovy/Grails enables you to write highly dynamic applications with the ability to add new features to your web application at runtime! This approach moves us away from traditional JEE standards where libraries, scripts, classes, and other resources must be bundled in your WAR file or provided by the application server.</p>
+<p>I believe this traditional approach to development is outdated and could contribute to Java&rsquo;s decline. I&rsquo;m being dramatic, I know, but there&rsquo;s a lot of confusion within Java, Java standards, and the various Java projects. It&rsquo;s time for a change! :)</p>
+
+<h2 class="relative group">Introduction
+    <div id="introduction" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#introduction" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>This article explains how we&rsquo;re adding plugins (functions) to OpenSymbolic after application installation and, if desired, after web server startup (I&rsquo;m not sure what JBoss will think about this&hellip; I&rsquo;ll run some tests when everything is ready).</p>
+<p>Our goal was to create a way to add schedulable functions (Quartz Jobs) to our application, giving users the flexibility to choose which plugins they need and which they don&rsquo;t. In a future article, we&rsquo;ll explore the real-world usage in Symbolic.</p>
+
+<h2 class="relative group">First Step: Dynamic Job Scheduling
+    <div id="first-step-dynamic-job-scheduling" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#first-step-dynamic-job-scheduling" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><strong>Question:</strong> How can I add a Job dynamically to my scheduler?</p>
+<p><strong>Answer:</strong> At the moment, I can&rsquo;t! :(</p>
+<p><strong>Solution:</strong> I contacted <a href="http://www.linkedin.com/in/nebolsin"  target="_blank" rel="noreferrer">Sergey Nebolsin</a>, the Quartz plugin developer, explained my problem, and in <strong>ONE NIGHT</strong> (yes, ONE), he sent me the implementation.</p>
+<p><strong>Lesson learned:</strong> If I need something for the following day&hellip; I&rsquo;ll have to call Sergey!! :P (Really, thanks again for your work and help, Sergey!!)</p>
+
+<h2 class="relative group">Second Step: Writing the Code
+    <div id="second-step-writing-the-code" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#second-step-writing-the-code" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Let&rsquo;s see if I can actually implement what I&rsquo;m thinking.</p>
+
+<h3 class="relative group">Plugin Structure
+    <div id="plugin-structure" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#plugin-structure" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>All plugins are contained in a specific folder on the machine (configured in the application&rsquo;s configuration file):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">/etc/symbolic/plugins
+</span></span><span class="line"><span class="cl">   -&gt; /nagios_plugin
+</span></span><span class="line"><span class="cl">   -&gt; /msn_plugin
+</span></span><span class="line"><span class="cl">   -&gt; /dont_know_plugin</span></span></code></pre></div></div>
+<p>Each of these folders contains the necessary files. In my tests, each plugin has a configuration file and a script file.</p>
+
+<h3 class="relative group">Plugin Service Implementation
+    <div id="plugin-service-implementation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#plugin-service-implementation" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>With a simple script, I can scan these folders to find what I need:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-groovy" data-lang="groovy"><span class="line"><span class="cl"><span class="kn">import</span> <span class="nn">org.codehaus.groovy.grails.commons.ConfigurationHolder</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="kd">class</span> <span class="nc">PluginService</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">   <span class="kt">boolean</span> <span class="n">transactional</span> <span class="o">=</span> <span class="kc">false</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">   <span class="kd">static</span> <span class="n">CONFIG_FILE_EXT</span> <span class="o">=</span> <span class="s1">&#39;conf&#39;</span>
+</span></span><span class="line"><span class="cl">   <span class="kd">static</span> <span class="n">SCRIPT_FILE_EXT</span> <span class="o">=</span> <span class="s1">&#39;groovy&#39;</span>
+</span></span><span class="line"><span class="cl">   <span class="kd">static</span> <span class="n">LIB_FOLDER</span> <span class="o">=</span> <span class="s1">&#39;lib&#39;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">   <span class="kd">public</span> <span class="kt">void</span> <span class="nf">init</span><span class="o">()</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">       <span class="c1">// Scan Plugins Folder
+</span></span></span><span class="line"><span class="cl">       <span class="kt">def</span> <span class="n">pluginsFolder</span> <span class="o">=</span> <span class="n">ConfigurationHolder</span><span class="o">.</span><span class="na">config</span><span class="o">.</span><span class="na">plugin</span><span class="o">.</span><span class="na">folder</span>
+</span></span><span class="line"><span class="cl">       <span class="n">log</span><span class="o">.</span><span class="na">debug</span> <span class="s2">&#34;Scanning plugin folder: ${pluginsFolder}&#34;</span>
+</span></span><span class="line"><span class="cl">       
+</span></span><span class="line"><span class="cl">       <span class="k">if</span> <span class="o">(</span><span class="n">pluginsFolder</span><span class="o">)</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">           <span class="k">new</span> <span class="nf">File</span><span class="o">(</span><span class="n">pluginsFolder</span><span class="o">).</span><span class="na">eachDir</span> <span class="o">{</span> <span class="n">dir</span> <span class="o">-&gt;</span>
+</span></span><span class="line"><span class="cl">               <span class="n">log</span><span class="o">.</span><span class="na">debug</span> <span class="s2">&#34;Directory found: ${dir}&#34;</span>
+</span></span><span class="line"><span class="cl">               <span class="kt">def</span> <span class="n">dataMap</span> <span class="o">=</span> <span class="o">[:]</span>
+</span></span><span class="line"><span class="cl">               
+</span></span><span class="line"><span class="cl">               <span class="c1">// Read Plugin File and configure it
+</span></span></span><span class="line"><span class="cl">               <span class="n">dir</span><span class="o">.</span><span class="na">eachFile</span> <span class="o">{</span> <span class="n">file</span> <span class="o">-&gt;</span>
+</span></span><span class="line"><span class="cl">                   <span class="k">if</span> <span class="o">(</span><span class="n">file</span><span class="o">.</span><span class="na">isFile</span><span class="o">())</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">                       <span class="k">if</span> <span class="o">(</span><span class="n">file</span><span class="o">.</span><span class="na">name</span><span class="o">.</span><span class="na">contains</span><span class="o">(</span><span class="n">CONFIG_FILE_EXT</span><span class="o">))</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">                           <span class="n">log</span><span class="o">.</span><span class="na">debug</span> <span class="s2">&#34;File ${file.name} is the configuration file&#34;</span>
+</span></span><span class="line"><span class="cl">                           <span class="kt">def</span> <span class="n">pluginConfiguration</span> <span class="o">=</span> <span class="n">readConfigFile</span><span class="o">(</span><span class="n">file</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">                           <span class="n">dataMap</span><span class="o">[</span><span class="s1">&#39;pluginName&#39;</span><span class="o">]</span> <span class="o">=</span> <span class="n">pluginConfiguration</span><span class="o">.</span><span class="na">get</span><span class="o">(</span><span class="s2">&#34;job.name&#34;</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">                           <span class="n">dataMap</span><span class="o">[</span><span class="s1">&#39;cronString&#39;</span><span class="o">]</span> <span class="o">=</span> <span class="n">pluginConfiguration</span><span class="o">.</span><span class="na">get</span><span class="o">(</span><span class="s2">&#34;job.cron&#34;</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">                       <span class="o">}</span> <span class="k">else</span> <span class="k">if</span> <span class="o">(</span><span class="n">file</span><span class="o">.</span><span class="na">name</span><span class="o">.</span><span class="na">contains</span><span class="o">(</span><span class="n">SCRIPT_FILE_EXT</span><span class="o">))</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">                           <span class="n">log</span><span class="o">.</span><span class="na">debug</span> <span class="s2">&#34;File ${file.name} is the script file&#34;</span>
+</span></span><span class="line"><span class="cl">                           <span class="n">dataMap</span><span class="o">[</span><span class="s1">&#39;scriptFile&#39;</span><span class="o">]</span> <span class="o">=</span> <span class="n">file</span>
+</span></span><span class="line"><span class="cl">                       <span class="o">}</span> <span class="k">else</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">                           <span class="n">log</span><span class="o">.</span><span class="na">debug</span> <span class="s2">&#34;File ${file.name} will be ignored!&#34;</span>
+</span></span><span class="line"><span class="cl">                       <span class="o">}</span>
+</span></span><span class="line"><span class="cl">                   <span class="o">}</span> <span class="k">else</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">                       <span class="k">if</span> <span class="o">(</span><span class="n">file</span><span class="o">.</span><span class="na">name</span><span class="o">.</span><span class="na">equals</span><span class="o">(</span><span class="n">LIB_FOLDER</span><span class="o">))</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">                           <span class="n">log</span><span class="o">.</span><span class="na">debug</span> <span class="s2">&#34;Lib folder found... adding jars to classpath.&#34;</span>
+</span></span><span class="line"><span class="cl">                       <span class="o">}</span>
+</span></span><span class="line"><span class="cl">                   <span class="o">}</span>
+</span></span><span class="line"><span class="cl">               <span class="o">}</span>
+</span></span><span class="line"><span class="cl">               <span class="n">DefaultPluginJob</span><span class="o">.</span><span class="na">schedule</span><span class="o">(</span><span class="n">dataMap</span><span class="o">[</span><span class="s1">&#39;cronString&#39;</span><span class="o">],</span> <span class="n">dataMap</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">           <span class="o">}</span>
+</span></span><span class="line"><span class="cl">       <span class="o">}</span>
+</span></span><span class="line"><span class="cl">       <span class="k">else</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">           <span class="n">logger</span><span class="o">.</span><span class="na">info</span> <span class="s2">&#34;No plugins folder set. Nothing to load!&#34;</span>
+</span></span><span class="line"><span class="cl">       <span class="o">}</span>
+</span></span><span class="line"><span class="cl">   <span class="o">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">   <span class="kt">def</span> <span class="n">readConfigFile</span> <span class="o">=</span> <span class="o">{</span> <span class="n">file</span> <span class="o">-&gt;</span>
+</span></span><span class="line"><span class="cl">       <span class="n">Properties</span> <span class="n">prop</span> <span class="o">=</span> <span class="k">new</span> <span class="n">Properties</span><span class="o">()</span>
+</span></span><span class="line"><span class="cl">       <span class="k">if</span> <span class="o">(</span><span class="n">file</span><span class="o">)</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">           <span class="n">prop</span><span class="o">.</span><span class="na">load</span><span class="o">(</span><span class="k">new</span> <span class="n">FileInputStream</span><span class="o">(</span><span class="n">file</span><span class="o">))</span>
+</span></span><span class="line"><span class="cl">       <span class="o">}</span>
+</span></span><span class="line"><span class="cl">       <span class="n">prop</span>
+</span></span><span class="line"><span class="cl">   <span class="o">}</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span></span></span></code></pre></div></div>
+<p>It&rsquo;s just a simple test&hellip; there are many improvements to make! ;)</p>
+
+<h3 class="relative group">Default Plugin Job
+    <div id="default-plugin-job" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#default-plugin-job" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The <code>DefaultPluginJob</code> class is a simple Quartz Job that you can create in the standard Grails way. With a new plugin release made by Sergey, it has some static methods that you can use to add your job to the Quartz scheduler!</p>
+<p>Here&rsquo;s the Job code:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-groovy" data-lang="groovy"><span class="line"><span class="cl"><span class="kn">import</span> <span class="nn">org.quartz.JobDataMap</span>
+</span></span><span class="line"><span class="cl"><span class="kn">import</span> <span class="nn">org.quartz.JobExecutionContext</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="kd">class</span> <span class="nc">DefaultPluginJob</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">   <span class="kd">static</span> <span class="n">triggers</span> <span class="o">=</span> <span class="o">{</span> <span class="o">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">   <span class="kt">def</span> <span class="nf">execute</span><span class="o">(</span><span class="n">context</span><span class="o">)</span> <span class="o">{</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">       <span class="n">String</span> <span class="n">instName</span> <span class="o">=</span> <span class="n">context</span><span class="o">.</span><span class="na">getJobDetail</span><span class="o">().</span><span class="na">getName</span><span class="o">()</span>
+</span></span><span class="line"><span class="cl">       <span class="n">String</span> <span class="n">instGroup</span> <span class="o">=</span> <span class="n">context</span><span class="o">.</span><span class="na">getJobDetail</span><span class="o">().</span><span class="na">getGroup</span><span class="o">()</span>
+</span></span><span class="line"><span class="cl">       <span class="kt">def</span> <span class="n">file</span> <span class="o">=</span> <span class="n">context</span><span class="o">.</span><span class="na">mergedJobDataMap</span><span class="o">.</span><span class="na">get</span><span class="o">(</span><span class="s2">&#34;scriptFile&#34;</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">       <span class="n">Binding</span> <span class="n">binding</span> <span class="o">=</span> <span class="k">new</span> <span class="n">Binding</span><span class="o">()</span>
+</span></span><span class="line"><span class="cl">       <span class="n">GroovyShell</span> <span class="n">shell</span> <span class="o">=</span> <span class="k">new</span> <span class="n">GroovyShell</span><span class="o">(</span><span class="n">binding</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">       <span class="kt">def</span> <span class="n">scriptResult</span> <span class="o">=</span> <span class="n">shell</span><span class="o">.</span><span class="na">evaluate</span><span class="o">(</span><span class="n">file</span><span class="o">.</span><span class="na">text</span><span class="o">)</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">   <span class="o">}</span>
+</span></span><span class="line"><span class="cl"><span class="o">}</span></span></span></code></pre></div></div>
+<p>It seems very simple, doesn&rsquo;t it? :)</p>
+
+<h2 class="relative group">Third Step: Adding Libraries
+    <div id="third-step-adding-libraries" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#third-step-adding-libraries" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To create a real extension of your application, you may need to add libraries used by your script. You can&rsquo;t include all existing Java libraries in your application because someone might create a plugin that uses those libraries! ;)</p>
+<p>A simple solution we found is to add a <code>lib</code> sub-folder to your plugin folder where you can place all required libraries. The plugin server, while scanning folders, will add your JARs to the root class loader like this:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-groovy" data-lang="groovy"><span class="line"><span class="cl"><span class="k">this</span><span class="o">.</span><span class="na">class</span><span class="o">.</span><span class="na">classLoader</span><span class="o">.</span><span class="na">rootLoader</span><span class="o">.</span><span class="na">addURL</span><span class="o">(</span><span class="k">new</span> <span class="n">URL</span><span class="o">(</span><span class="s2">&#34;${file}&#34;</span><span class="o">))</span></span></span></code></pre></div></div>
+<p>Now you can use all classes contained in your added JAR files! :D</p>
+
+<h2 class="relative group">Future Considerations
+    <div id="future-considerations" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#future-considerations" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>What I need to solve now is a way to prevent JAR conflicts. Adding everything to the root class loader could cause problems for your application or other plugins.</p>
+<p>I think a solution could be to write something inside your job that adds your library only to your job instances during (before) execution of the script!</p>
+<p>If anyone has ideas about this&hellip; they&rsquo;re welcome! :P</p>
+]]></content:encoded></item></channel></rss>

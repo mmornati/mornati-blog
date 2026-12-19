@@ -1,0 +1,1385 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Raspberry-Pi on Mornati Blog</title><link>https://blog.mornati.net/tags/raspberry-pi/</link><description>Recent content in Raspberry-Pi on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Tue, 10 Nov 2026 19:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/raspberry-pi/rss.xml" rel="self" type="application/rss+xml"/><item><title>Who Is Really Using My Fibre? Mirroring Every Packet to a Raspberry Pi with ntopng</title><link>https://blog.mornati.net/who-is-really-using-my-fibre-mirroring-home-traffic-to-a-raspberry-pi/</link><pubDate>Tue, 10 Nov 2026 19:00:00 +0000</pubDate><guid>https://blog.mornati.net/who-is-really-using-my-fibre-mirroring-home-traffic-to-a-raspberry-pi/</guid><description>A follow-up to the home network monitoring post. Why per-port counters weren&amp;rsquo;t enough, why the switch must be able to mirror a port, why the Pi must be a 4 or newer with real Gigabit Ethernet and a second interface, how to cable it so every device crosses the mirrored link, how to configure the switch, the listen-only interface, ntopng and softflowd, what ntopng shows per device, and how six speed tests showed that the mystery traffic most likely lives only in the ISP box&amp;rsquo;s own counter. Every name, address and identifier is pseudonymized.</description><content:encoded><![CDATA[<p>In the <a href="https://blog.mornati.net/have-you-tried-turning-it-off-and-on-again-monitoring-a-home-network/" >previous post</a> I told the story of the reset that &ldquo;fixed&rdquo; the Wi-Fi and, along the way, made <strong>2 to 3 TB a day of mystery traffic</strong> disappear from the ISP box&rsquo;s counters. I ended it with a new Uptime Kuma monitor, &ldquo;internet traffic normal&rdquo;, and the slightly smug feeling that I would now notice if it came back.</p>
+<p>It came back the next morning.</p>
+<p>Not with a jump, but with a slow climb: about 1 Mbit/s just after the reset, 10 in the afternoon, 30 to 90 in the evening, 60 down and 120 up the following morning. Upload higher than download again, all night long. And this time I had a lot more data than the first time. With Claude reading OpenObserve through MCP, I could rule out the server (its whole network card was moving 0.14 Mbit/s down and 0.34 up), Plex (asked directly through its API: no streams, no transcodes) and every container. What I couldn&rsquo;t answer was the only question that mattered: <strong>if it&rsquo;s not the server, who is it?</strong></p>
+<p>Every number I had was <strong>per port</strong>, never <strong>per device</strong>. To know who talks to whom, you have to look at the packets. This post is about how I did that without touching the network&rsquo;s configuration, with a 30-euro switch and a Raspberry Pi I already had in a drawer, and how it plugs into the Uptime Kuma and OpenObserve setup from last time.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256s256-114.6 256-256S397.4 0 256 0zM256 128c17.67 0 32 14.33 32 32c0 17.67-14.33 32-32 32S224 177.7 224 160C224 142.3 238.3 128 256 128zM296 384h-80C202.8 384 192 373.3 192 360s10.75-24 24-24h16v-64H224c-13.25 0-24-10.75-24-24S210.8 224 224 224h32c13.25 0 24 10.75 24 24v88h16c13.25 0 24 10.75 24 24S309.3 384 296 384z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Everything in this post is pseudonymized,</strong> like last time and with the same fake names: the LAN is <code>192.168.50.0/24</code>, the ISP box is <code>.1</code>, the mesh main unit <code>.2</code>, the server <code>.5</code>, Home Assistant <code>.10</code>. The IPv6 prefix is from the documentation range, and device names are made up. The <strong>hardware models</strong> (switch, Pi, UPS board) are the real ones, because they are the part you might want to copy. Traffic volumes, rates and times are the real measurements.</span>
+</div>
+
+
+<h2 class="relative group">What I could already see, and what I couldn&rsquo;t
+    <div id="what-i-could-already-see-and-what-i-couldnt" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-i-could-already-see-and-what-i-couldnt" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>After the first investigation I had added one more source: <code>netwatch</code> (the DHCP watcher from the last post) now also logs in to the ISP box&rsquo;s local API every 20 seconds and reads the byte counters of each of its ports: the fibre, the four Ethernet ports, and its own Wi-Fi. That gave me this picture:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Source</th>
+					<th>Answers</th>
+					<th>Doesn&rsquo;t answer</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>ISP box, fibre counter</td>
+					<td>How much crosses the fibre</td>
+					<td>Who</td>
+			</tr>
+			<tr>
+					<td>ISP box, per-port counters</td>
+					<td>Which <strong>port</strong> of the box carries it</td>
+					<td>Which device behind the mesh on that port, and where it goes</td>
+			</tr>
+			<tr>
+					<td>Server&rsquo;s network card, container metrics</td>
+					<td>Whether the server is the source</td>
+					<td>Anything about the other 70 devices</td>
+			</tr>
+			<tr>
+					<td>Home Assistant (mesh integration)</td>
+					<td>Which device is on which access point, its signal</td>
+					<td>How much it transfers</td>
+			</tr>
+	</tbody>
+</table>
+<p>And that picture was very strange: the fibre carried tens of Mbit/s, sometimes more than 300, while <strong>all the box&rsquo;s LAN ports together stayed under 7 Mbit/s</strong> and its Wi-Fi at zero. Either the traffic came from inside the box itself, or the box&rsquo;s port counters were lying (some ISP boxes forward traffic in hardware without counting it on the LAN ports). There is only one way to separate those two explanations: <strong>put something on the cable that counts on its own.</strong></p>
+
+<h3 class="relative group">The options I considered
+    <div id="the-options-i-considered" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-options-i-considered" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>Unplug things one at a time and watch the graph.</strong> Free, and it works for an obvious culprit. But the traffic was bursty, it would cut the house off for each test, and it can&rsquo;t tell you <em>where</em> traffic goes.</li>
+<li><strong>The ISP box&rsquo;s own UI.</strong> Mine shows a device list, not traffic per device.</li>
+<li><strong>ARP spoofing</strong> from a Pi or the server, to make every device send its traffic through it. It needs no hardware, but no: it&rsquo;s IPv4 only (my ISP gives IPv6 too, and that would bypass it), it puts a Pi in the path of the whole house, and it can&rsquo;t see traffic the box makes itself, which was one of the two suspects.</li>
+<li><strong>An inline bridge</strong>: a Pi with two Ethernet ports on the cable. Same visibility as a mirror, but if the Pi hangs, the house goes offline.</li>
+<li><strong>Port mirroring.</strong> A switch copies all the traffic of one port to another port, where a capture device listens. The capture device is not in the path: if it crashes, nobody notices. Nothing on the network changes address or configuration. This is what I picked.</li>
+</ul>
+
+<h2 class="relative group">Port mirroring in one picture
+    <div id="port-mirroring-in-one-picture" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#port-mirroring-in-one-picture" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A managed switch can be told: &ldquo;every frame that enters or leaves port 1, also send a copy out of port 8&rdquo;. The device on port 8 receives traffic that isn&rsquo;t addressed to it; it only listens, never answers, and doesn&rsquo;t even need an IP address on that port.</p>
+<pre class="not-prose mermaid">flowchart LR
+  BOX["ISP box"] <-->|"real traffic"| P1["switch port 1<br/>(mirrored)"]
+  P1 <--> REST["ports 2-4<br/>mesh · server · Home Assistant"]
+  P1 -. "copy of everything in and out" .-> P8["switch port 8<br/>(mirror port)"]
+  P8 -.-> PI["Raspberry Pi<br/>listens only, no IP"]</pre><p>The trick is choosing <strong>which</strong> port to mirror. If port 1 is the <strong>only</strong> cable between the house and the ISP box, then every byte between any home device and the internet crosses it, and the Pi gets a copy of all of it, IPv4 and IPv6, wired and Wi-Fi. Traffic that stays inside the house (a phone watching Plex on the server, Home Assistant talking to the server) is switched locally and never crosses port 1, which is exactly what you want: less to process, and it has nothing to do with the internet bill.</p>
+
+<h2 class="relative group">The hardware
+    <div id="the-hardware" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-hardware" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">A switch that can mirror (this is the important part)
+    <div id="a-switch-that-can-mirror-this-is-the-important-part" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#a-switch-that-can-mirror-this-is-the-important-part" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p><strong>Not every device can mirror a port, and the one you already have probably can&rsquo;t.</strong> My ISP box can&rsquo;t. My mesh system can&rsquo;t either, and in access point mode it wouldn&rsquo;t help anyway. Unmanaged switches can&rsquo;t, by definition: they have no configuration at all. You need a <strong>managed</strong> or <strong>&ldquo;smart&rdquo;</strong> switch, and the feature is usually called <em>Port Mirroring</em>, sometimes <em>SPAN</em> or <em>Monitor port</em>. Check the datasheet before buying.</p>
+<p>I used a <strong>TP-Link TL-SG608E</strong>: 8 Gigabit ports, fanless, about 3 W, around 30 euros, from TP-Link&rsquo;s &ldquo;Easy Smart&rdquo; range, which supports port mirroring from its web UI. The <strong>E</strong> at the end matters: the TL-SG108 and TL-SG105 without the E look identical and are unmanaged, so they can&rsquo;t mirror. The 5-port TL-SG605E can do the same job if you count your ports carefully: uplink, mesh, server, Home Assistant and the mirror port take exactly five, and you have nothing left for anything else. I took the 8-port one.</p>
+
+<h3 class="relative group">A Raspberry Pi 4 or newer
+    <div id="a-raspberry-pi-4-or-newer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#a-raspberry-pi-4-or-newer" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The Pi does three things: receive the copy, show it live (ntopng), and summarize it into flow records for OpenObserve (softflowd). Which model matters more than it looks:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Model</th>
+					<th>Usable?</th>
+					<th>Why</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Pi 5</strong></td>
+					<td>yes</td>
+					<td>The most headroom</td>
+			</tr>
+			<tr>
+					<td><strong>Pi 4</strong></td>
+					<td><strong>yes</strong></td>
+					<td>Its built-in Ethernet is <strong>real Gigabit</strong> on its own controller, it has USB 3, four 64-bit cores, and the ntopng image runs on it. 4 GB is comfortable, 2 GB is fine for a home</td>
+			</tr>
+			<tr>
+					<td>Pi 3 B+</td>
+					<td>no</td>
+					<td>Its &ldquo;Gigabit&rdquo; port goes through USB 2, so in practice about 300 Mbit/s: it would lose most of the copy during any big download</td>
+			</tr>
+			<tr>
+					<td>Pi 1, 2, 3 B</td>
+					<td>no</td>
+					<td>100 Mbit/s Ethernet, and the oldest can&rsquo;t run 64-bit software</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Gigabit is not a luxury here.</strong> My fibre is 1 Gbit/s down <em>and</em> 1 Gbit/s up. The mirror port receives the copy of both directions on one cable, and the Pi&rsquo;s card must keep up with it. A 100 Mbit/s capture port would silently drop most of the copy as soon as someone downloads a game, and you&rsquo;d conclude that nothing happened. (Even with Gigabit, there&rsquo;s a physical limit, more on that in the limits section.)</p>
+<p>The second important thing is that <strong>the Pi needs two network interfaces</strong>. The Ethernet port connected to the mirror port only listens: it has no address and must never send anything. So something else has to carry SSH, the ntopng web page and the flow records sent to the server. On a Pi 4 that&rsquo;s free: <strong>its Wi-Fi</strong>. The management traffic goes Pi → mesh → switch → server and stays inside the house, so it never crosses the mirrored port and never pollutes the measurement. It&rsquo;s light (an SSH session, a web page, a few kbit/s of flow records), and if the Wi-Fi drops for a moment, the capture keeps running; only the UI and the export pause. If you prefer a cable, a USB 3 Gigabit adapter on a spare switch port does the same job.</p>
+<p>Mine is the Pi 4 (4 GB) that used to run Home Assistant before it moved to its own box, with what it already had: a <strong>Geekworm X857</strong> board with a 128 GB mSATA SSD (the Pi boots from it, which is much kinder to constant writes than an SD card) and a <strong>Geekworm X708</strong> UPS hat with 18650 cells. The UPS is optional. Its one real benefit: on a power cut, the Pi shuts down cleanly instead of corrupting its disk.</p>
+
+<h3 class="relative group">Shopping list
+    <div id="shopping-list" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#shopping-list" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Item</th>
+					<th>Notes</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Managed switch with port mirroring</td>
+					<td>TL-SG608E here; any switch whose datasheet says &ldquo;port mirroring&rdquo;</td>
+			</tr>
+			<tr>
+					<td>Raspberry Pi 4 (2 GB+) or Pi 5</td>
+					<td>64-bit OS required</td>
+			</tr>
+			<tr>
+					<td>Official power supply</td>
+					<td>15 W for a Pi 4, 27 W for a Pi 5; both are picky</td>
+			</tr>
+			<tr>
+					<td>SSD over USB 3 or a good A2 microSD</td>
+					<td>An SSD lasts longer with ntopng&rsquo;s constant writes</td>
+			</tr>
+			<tr>
+					<td>Case with a fan, or heatsinks</td>
+					<td>ntopng keeps the CPU busy</td>
+			</tr>
+			<tr>
+					<td><strong>Cat 5e or Cat 6</strong> patch cables</td>
+					<td>Check them. More on that below</td>
+			</tr>
+			<tr>
+					<td><em>Optional:</em> USB 3 Gigabit adapter</td>
+					<td>Only if you don&rsquo;t want to manage the Pi over Wi-Fi</td>
+			</tr>
+	</tbody>
+</table>
+
+<h2 class="relative group">Cabling
+    <div id="cabling" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cabling" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Before, the server and Home Assistant were plugged straight into the ISP box, next to the mesh. That&rsquo;s the most common home layout, and the trap is that <strong>mirroring the box-to-mesh cable would only show the Wi-Fi devices</strong>: the server and Home Assistant would never cross it.</p>
+<pre class="not-prose mermaid">flowchart LR
+  F(("Fibre")) --- BOX["ISP box<br/>192.168.50.1"]
+  BOX -- "Eth 1" --- SOLAR["Solar gateway"]
+  BOX -- "Eth 2" --- MESH["Mesh main unit (AP mode)<br/>192.168.50.2"]
+  BOX -- "Eth 3" --- SRV["Server<br/>192.168.50.5"]
+  BOX -- "Eth 4" --- HA["Home Assistant<br/>192.168.50.10"]
+  MESH -.- WIFI["Satellites and Wi-Fi devices"]</pre><p>After, <strong>the switch is the only cable to the ISP box</strong>, and everything plugs into the switch:</p>
+<pre class="not-prose mermaid">flowchart LR
+  F(("Fibre")) --- BOX["ISP box"]
+  BOX -- "Eth 1" --- SOLAR["Solar gateway<br/>(a few kbit/s, left alone)"]
+  BOX -- "Eth 2: the only other cable" --- P1
+  subgraph SW["Managed switch"]
+    P1["port 1: uplink<br/>MIRRORED in + out"]
+    P2["port 2"]
+    P3["port 3"]
+    P4["port 4"]
+    P8["port 8: mirror port"]
+  end
+  P2 --- MESH["Mesh + satellites + Wi-Fi devices"]
+  P3 --- SRV["Server"]
+  P4 --- HA["Home Assistant"]
+  P8 -. "copy of port 1" .-> ETH0["Pi eth0<br/>listen only, no IP"]
+  ETH0 --- PI["Raspberry Pi 4<br/>ntopng + softflowd"]
+  MESH -. "Wi-Fi: SSH, web UI, flows<br/>(stays inside the house)" .- PI</pre><table>
+	<thead>
+			<tr>
+					<th>Switch port</th>
+					<th>Goes to</th>
+					<th>Role</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>ISP box, Ethernet 2</td>
+					<td>Uplink, <strong>mirrored</strong></td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>Mesh main unit (its WAN port, as before)</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>Server</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>4</td>
+					<td>Home Assistant</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>5, 6, 7</td>
+					<td>free</td>
+					<td>Anything wired later (or the Pi&rsquo;s USB adapter)</td>
+			</tr>
+			<tr>
+					<td>8</td>
+					<td>Pi, <strong>built-in</strong> Ethernet port</td>
+					<td>Mirror port: receives the copy</td>
+			</tr>
+	</tbody>
+</table>
+<p>Nothing changes address: the ISP box still hands out the same IPs, and the DHCP reservations still apply. Rewiring takes five minutes of internet cut. To never create a loop, do it in this order: unplug the mesh, the server and Home Assistant from the box; plug them into ports 2, 3 and 4; then plug port 1 into the box. Check that a phone gets internet and the server answers.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M506.3 417l-213.3-364c-16.33-28-57.54-28-73.98 0l-213.2 364C-10.59 444.9 9.849 480 42.74 480h426.6C502.1 480 522.6 445 506.3 417zM232 168c0-13.25 10.75-24 24-24S280 154.8 280 168v128c0 13.25-10.75 24-23.1 24S232 309.3 232 296V168zM256 416c-17.36 0-31.44-14.08-31.44-31.44c0-17.36 14.07-31.44 31.44-31.44s31.44 14.08 31.44 31.44C287.4 401.9 273.4 416 256 416z"/></svg>
+</span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>Check the link speed, not just the link light.</strong> The first cable I used between the switch and the Pi linked at <strong>100 Mbit/s</strong>. Both ends only advertised 10/100: the cable had two working pairs out of four, which is enough for Fast Ethernet and not for Gigabit. Everything &ldquo;worked&rdquo;, and the Pi would have quietly lost the copy above 100 Mbit/s. <code>sudo ethtool eth0 | grep Speed</code> on the Pi must say <code>1000Mb/s</code>. A Cat 6 cable fixed it.</span>
+</div>
+
+
+<h2 class="relative group">Configuring the switch
+    <div id="configuring-the-switch" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuring-the-switch" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Easy Smart switches have a small web UI. The steps, before rewiring anything:</p>
+<ol>
+<li><strong>First login.</strong> Plug only a laptop into the switch. With no DHCP server around, the switch falls back to <code>192.168.0.1</code>: give the laptop a fixed address such as <code>192.168.0.10/24</code> and open <code>http://192.168.0.1</code>. The default login is <code>admin</code>/<code>admin</code>, and it forces a new password at once. Put it in your password manager.</li>
+<li><strong>IP setting.</strong> Leave DHCP on (the default). Once it&rsquo;s on the LAN, it gets an address from the ISP box; reserve one for it there (mine is <code>192.168.50.3</code>), so you can find it later.</li>
+<li><strong>Monitoring → Port Mirror.</strong> Enable mirroring, <strong>mirroring port = 8</strong>, and for <strong>port 1</strong> set both <strong>Ingress</strong> and <strong>Egress</strong> to <em>Enable</em>. Leave every other port disabled. Apply.</li>
+<li>Leave the rest at its defaults: no VLANs, no QoS. Loop prevention on is fine.</li>
+</ol>
+<p>Three things that surprised me:</p>
+<ul>
+<li><strong>Mirroring was off out of the box</strong>, even though I thought I had set it. After rewiring, the Pi only saw broadcasts. Always read the setting back after applying it.</li>
+<li><strong>There&rsquo;s no &ldquo;Save&rdquo; button.</strong> Easy Smart switches apply and keep changes immediately.</li>
+<li><strong>The Firmware Upgrade page has a &ldquo;Ready&rdquo; button that looks like an update is waiting.</strong> It isn&rsquo;t. It reboots the switch into an upload mode that waits for a firmware file you downloaded yourself, and <strong>while it waits, the switch doesn&rsquo;t pass traffic</strong>: the whole house goes offline. Mine already runs the only firmware TP-Link publishes for its hardware version. Check the vendor&rsquo;s download page, and only press it with a file in hand.</li>
+</ul>
+
+<h2 class="relative group">Setting up the Pi
+    <div id="setting-up-the-pi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#setting-up-the-pi" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">The system
+    <div id="the-system" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-system" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>With <strong>Raspberry Pi Imager</strong>, write <strong>Raspberry Pi OS Lite (64-bit)</strong>. In the Imager&rsquo;s settings: a hostname (mine is <code>netprobe</code>), your user, <strong>SSH with your public key only</strong>, your time zone, and your <strong>Wi-Fi</strong> network. Boot it <strong>without the Ethernet cable</strong>, close to a mesh unit, reserve its Wi-Fi address in the ISP box (mine is <code>192.168.50.30</code>), then:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sudo apt update <span class="o">&amp;&amp;</span> sudo apt full-upgrade -y
+</span></span><span class="line"><span class="cl">sudo apt install -y unattended-upgrades tcpdump ethtool
+</span></span><span class="line"><span class="cl">ip -br link   <span class="c1"># eth0 = built-in (the mirror), wlan0 = Wi-Fi (management)</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Wi-Fi power saving drops SSH and the flow export now and then: turn it off</span>
+</span></span><span class="line"><span class="cl">sudo nmcli con mod <span class="s2">&#34;</span><span class="k">$(</span>nmcli -g NAME,TYPE con show --active <span class="p">|</span> grep wireless <span class="p">|</span> cut -d: -f1<span class="k">)</span><span class="s2">&#34;</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">  802-11-wireless.powersave <span class="m">2</span></span></span></code></pre></div></div>
+<p>If you have an SSD, this is when you move the system to it and set the boot order (<code>rpi-eeprom-config</code>, <code>BOOT_ORDER=0xf14</code>: USB first, then the SD card).</p>
+
+<h3 class="relative group">The listen-only interface
+    <div id="the-listen-only-interface" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-listen-only-interface" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>This is the key part of the Pi&rsquo;s setup. <code>eth0</code> must come up, accept every frame (promiscuous mode, because the copied frames aren&rsquo;t addressed to the Pi), and have <strong>no address of its own</strong>, IPv4 or IPv6, so it never sends a single packet on the mirror port:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># A NetworkManager profile with no IPv4 and no IPv6 at all</span>
+</span></span><span class="line"><span class="cl">sudo nmcli con add <span class="nb">type</span> ethernet ifname eth0 con-name mirror <span class="se">\
+</span></span></span><span class="line"><span class="cl">  ipv4.method disabled ipv6.method disabled
+</span></span><span class="line"><span class="cl">sudo nmcli con up mirror
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Belt and braces: no IPv6 link-local address either</span>
+</span></span><span class="line"><span class="cl"><span class="nb">echo</span> <span class="s2">&#34;net.ipv6.conf.eth0.disable_ipv6 = 1&#34;</span> <span class="p">|</span> sudo tee /etc/sysctl.d/90-mirror-eth0.conf
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Promiscuous mode at every boot</span>
+</span></span><span class="line"><span class="cl"><span class="nb">echo</span> <span class="s1">&#39;ACTION==&#34;add&#34;, SUBSYSTEM==&#34;net&#34;, KERNEL==&#34;eth0&#34;, RUN+=&#34;/usr/sbin/ip link set eth0 promisc on&#34;&#39;</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">  <span class="p">|</span> sudo tee /etc/udev/rules.d/90-mirror-promisc.rules
+</span></span><span class="line"><span class="cl">sudo ip link <span class="nb">set</span> eth0 promisc on</span></span></code></pre></div></div>
+<p>Now cable <code>eth0</code> to switch port 8 and check that the copy arrives:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sudo ethtool eth0 <span class="p">|</span> grep -E <span class="s1">&#39;Speed|Duplex&#39;</span>   <span class="c1"># 1000Mb/s, Full</span>
+</span></span><span class="line"><span class="cl">sudo tcpdump -ni eth0 -c <span class="m">20</span>                  <span class="c1"># traffic of OTHER devices, not only the Pi&#39;s</span></span></span></code></pre></div></div>
+<p>If <code>tcpdump</code> only shows broadcasts (ARP, DHCP, mDNS), the mirroring isn&rsquo;t active on the switch.</p>
+
+<h3 class="relative group">ntopng, the live view
+    <div id="ntopng-the-live-view" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ntopng-the-live-view" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Current Raspberry Pi OS is based on Debian 13, which no longer ships ntopng. ntop publishes an official <strong>ARM64 Docker image</strong> with weekly builds and Redis bundled. I run it with a small compose file:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">services</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">ntopng</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">ntop/ntopng_arm64.dev:latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">container_name</span><span class="p">:</span><span class="w"> </span><span class="l">ntopng</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l">unless-stopped</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l">host         </span><span class="w"> </span><span class="c"># it must see eth0 directly</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">cap_add</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">NET_ADMIN, NET_RAW]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">ntopng-data:/var/lib/ntopng  </span><span class="w"> </span><span class="c"># time series</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">ntopng-redis:/var/lib/redis  </span><span class="w"> </span><span class="c"># users and preferences (!)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- -<span class="l">i</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">eth0                   </span><span class="w"> </span><span class="c"># the mirror port</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- -<span class="l">w</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;3000&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- --<span class="l">community            </span><span class="w"> </span><span class="c"># the free edition</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- --<span class="l">local-networks</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="m">192.168.50.0</span><span class="l">/24,2001:db8:50::/64  </span><span class="w"> </span><span class="c"># what &#34;home&#34; means, IPv4 and IPv6</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- -<span class="kc">n</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;1&#34;</span><span class="w">                     </span><span class="c"># name local hosts from DHCP and mDNS</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">ntopng-data</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w"> </span>}<span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">ntopng-redis</span><span class="p">:</span><span class="w"> </span>{<span class="w"> </span><span class="nt">external</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w"> </span>}</span></span></code></pre></div></div>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sudo apt install -y docker.io docker-compose <span class="o">&amp;&amp;</span> sudo usermod -aG docker <span class="s2">&#34;</span><span class="nv">$USER</span><span class="s2">&#34;</span>   <span class="c1"># log out and in</span>
+</span></span><span class="line"><span class="cl">docker volume create ntopng-data <span class="o">&amp;&amp;</span> docker volume create ntopng-redis
+</span></span><span class="line"><span class="cl">docker-compose up -d</span></span></code></pre></div></div>
+<p><strong>The second volume is the one people forget.</strong> ntopng keeps its users and preferences in its Redis. My first version only persisted the time series, which meant that the next image update would have reset everything, including the admin password, back to <code>admin</code>/<code>admin</code>.</p>
+<p>Open <code>http://192.168.50.30:3000</code>, log in with <code>admin</code>/<code>admin</code>, set a real password. Then four preferences that matter for a mirror:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Setting</th>
+					<th>Value</th>
+					<th>Why</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Interface → <strong>Mirrored Traffic</strong></td>
+					<td>on</td>
+					<td>The mirror port only receives. Without this, ntopng complains about &ldquo;RX only traffic&rdquo; and misreads connections</td>
+			</tr>
+			<tr>
+					<td><strong>DHCP range</strong></td>
+					<td><code>192.168.50.2-192.168.50.199</code></td>
+					<td>Tells ntopng which addresses are handed out dynamically</td>
+			</tr>
+			<tr>
+					<td><strong>Local broadcast domain hosts identifier</strong></td>
+					<td>MAC address</td>
+					<td>Devices keep their history when their DHCP address changes. This works because, with the mesh in AP mode and the box as the only router, the mirrored cable carries the devices&rsquo; real MAC addresses</td>
+			</tr>
+			<tr>
+					<td>Interface <strong>speed</strong></td>
+					<td>1000</td>
+					<td>For the utilization charts</td>
+			</tr>
+	</tbody>
+</table>
+<p>They&rsquo;re in the UI, or straight in Redis: <code>docker exec ntopng redis-cli set ntopng.prefs.ifid_0.is_traffic_mirrored 1</code>, then <code>redis-cli save</code> and a restart. ntopng will also suggest setting up &ldquo;Emergency notifications&rdquo;: I dismissed it, because alerts already go through OpenObserve and ntfy, and a second alerting system on top mostly adds noise.</p>
+
+  
+
+
+
+<div
+  
+    class="flex px-4 py-3 rounded-md shadow bg-primary-100 dark:bg-primary-900"
+  
+  >
+  <span
+    
+      class="text-primary-400 pe-3 flex items-center"
+    
+    >
+    <span class="relative block icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512">
+<path fill="currentColor" d="M144 144v48H304V144c0-44.2-35.8-80-80-80s-80 35.8-80 80zM80 192V144C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64V448c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64H80z"/></svg></span>
+  </span>
+
+  <span
+    
+      class="dark:text-neutral-300"
+    
+    ><strong>The Pi sees everything that crosses the uplink unencrypted:</strong> DNS names, plain HTTP, which device talks to which service and when. Treat it like the most sensitive box in the house. SSH keys only, unattended upgrades, ntopng never published through the tunnel, and a firewall. An automated security review caught that ntopng&rsquo;s port answered on <strong>every</strong> address of the Pi, <strong>including its public IPv6 address</strong>, with only the ISP box&rsquo;s IPv6 firewall in front of it. Now an nftables table only lets the home IPv4 network reach port 3000 and only the server read the metrics port, and drops both over IPv6. Also: the people you live with are on that cable too. Tell them.</span>
+</div>
+
+<div class="highlight-wrapper"><pre tabindex="0"><code class="language-nft" data-lang="nft">table inet netprobe {
+  chain input {
+    type filter hook input priority filter; policy accept;
+    tcp dport 9100 ip saddr 192.168.50.5 accept      # node exporter: the server only
+    tcp dport 9100 iifname &#34;lo&#34; accept
+    tcp dport 9100 drop
+    tcp dport 3000 ip saddr 192.168.50.0/24 accept   # ntopng: home IPv4 only
+    tcp dport 3000 iifname &#34;lo&#34; accept
+    tcp dport 3000 drop                              # including over IPv6
+  }
+}</code></pre></div>
+<p>It&rsquo;s its own table, with no <code>flush ruleset</code>, so the rules Docker adds are left alone.</p>
+
+<h3 class="relative group">softflowd, for history in OpenObserve
+    <div id="softflowd-for-history-in-openobserve" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#softflowd-for-history-in-openobserve" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>ntopng&rsquo;s free edition is great live, and keeps little history. For &ldquo;what happened last Tuesday at 3 a.m.&rdquo;, next to everything else in OpenObserve, the Pi also summarizes the copy into <strong>NetFlow</strong> records with <a href="https://github.com/irino/softflowd"  target="_blank" rel="noreferrer">softflowd</a>: one record per connection, with addresses, ports, protocol, bytes and packets, every minute for long connections.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">sudo apt install -y softflowd
+</span></span><span class="line"><span class="cl">sudo tee /etc/softflowd/default.conf &gt;/dev/null <span class="s">&lt;&lt;&#39;EOF&#39;
+</span></span></span><span class="line"><span class="cl"><span class="s">interface=eth0
+</span></span></span><span class="line"><span class="cl"><span class="s">options=-n 192.168.50.5:2055 -v 9 -t maxlife=60 -T full
+</span></span></span><span class="line"><span class="cl"><span class="s">EOF</span>
+</span></span><span class="line"><span class="cl">sudo systemctl <span class="nb">enable</span> --now softflowd@default</span></span></code></pre></div></div>
+<p>On the server, I didn&rsquo;t need a new tool: the <strong>OpenTelemetry Collector</strong> has a <code>netflow</code> receiver. A dedicated collector container listens on UDP 2055 and writes each flow as a log record into an OpenObserve stream <code>netflow</code>, kept 30 days:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">receivers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">netflow</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">scheme</span><span class="p">:</span><span class="w"> </span><span class="l">netflow</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">hostname</span><span class="p">:</span><span class="w"> </span><span class="m">0.0.0.0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">port</span><span class="p">:</span><span class="w"> </span><span class="m">2055</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">processors</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="c"># Only the Pi may feed this stream. The port is open to the LAN, so drop anything else.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="c"># (A spoofed source still passes: this stops a stray exporter, not a determined attacker.)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">filter/netprobe</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">logs</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">log_record</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="l">attributes[&#34;flow.sampler_address&#34;] != &#34;192.168.50.30&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="c"># Drop routing fields a home network never uses (AS numbers, BGP next hop, VLANs...)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">attributes/slim</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">actions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l">delete</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">pattern</span><span class="p">:</span><span class="w"> </span><span class="l">^flow\.(src_as|dst_as|bgp_next_hop|next_hop|src_vlan|dst_vlan|in_if|out_if|ip_tos)$</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">exporters</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">otlp_http</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">endpoint</span><span class="p">:</span><span class="w"> </span><span class="l">http://openobserve:5080/api/default</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">headers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">Authorization</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Basic ${env:OO_BASIC_AUTH}&#34;</span><span class="w">   </span><span class="c"># an ingest-only user</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">stream-name</span><span class="p">:</span><span class="w"> </span><span class="l">netflow</span></span></span></code></pre></div></div>
+<p>That filter also came from the security review: without it, any device on the LAN could send fake flows and pollute the history.</p>
+
+<h2 class="relative group">Plugging it into Uptime Kuma and OpenObserve
+    <div id="plugging-it-into-uptime-kuma-and-openobserve" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#plugging-it-into-uptime-kuma-and-openobserve" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A capture box that silently stops capturing is worse than none: you&rsquo;d read &ldquo;the house is quiet&rdquo; from a graph that is just empty. So the Pi gets the same treatment as everything else from the last post.</p>
+<pre class="not-prose mermaid">flowchart LR
+  subgraph PI["Raspberry Pi (netprobe)"]
+    ETH0["eth0 (mirror)"] --> NTOP["ntopng :3000<br/>live"]
+    ETH0 --> SFD["softflowd"]
+    NE["node exporter :9100<br/>+ UPS metrics"]
+  end
+  subgraph SRV["Server"]
+    NF["netflow collector<br/>UDP 2055"]
+    OC["OpenTelemetry collector"]
+    NW["netwatch<br/>box counters"]
+    OO["OpenObserve<br/>streams netflow, netwatch"]
+    KUMA["Uptime Kuma"]
+  end
+  SFD -- "NetFlow v9 over Wi-Fi" --> NF --> OO
+  OC -- "scrape" --> NE
+  OC --> OO
+  NW --> OO
+  KUMA -- "ping" --> PI
+  OO -- "alerts" --> NTFY["ntfy (phone)"]
+  KUMA --> NTFY</pre><p><strong>Uptime Kuma</strong>: one more ping monitor, &ldquo;netprobe (traffic-mirror Pi)&rdquo;, in the 🌐 Internet &amp; network group, so that &ldquo;the Pi is down&rdquo; shows up in the same place as &ldquo;the mesh is down&rdquo;.</p>
+<p><strong>OpenObserve alerts</strong>, to the same ntfy topic as the others:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Alert</th>
+					<th>Fires when</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>network_mirror_silent</code></td>
+					<td>No flow received for 15 minutes: the Pi, softflowd, the cable or the switch&rsquo;s mirror setting is gone</td>
+			</tr>
+			<tr>
+					<td><code>netprobe_silent</code></td>
+					<td>No metrics from the Pi for 10 minutes</td>
+			</tr>
+			<tr>
+					<td><code>netprobe_on_battery</code> / <code>netprobe_battery_low</code></td>
+					<td>Mains lost / under 30 % on battery (the UPS hat publishes its state as metrics)</td>
+			</tr>
+			<tr>
+					<td><code>netprobe_ssd_full</code></td>
+					<td>The Pi&rsquo;s disk over 85 %</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>SLOs</strong>: &ldquo;netflow freshness&rdquo; and &ldquo;netprobe reachability&rdquo; joined the network SLOs (DHCP, internet, mesh, DNS), on the dashboard only. Kuma already pages for the urgent ones.</p>
+<p><strong>Two new tabs on the Network dashboard</strong>: one for the Pi itself (CPU, temperature, SSD, the UPS&rsquo;s battery and mains) and <strong>&ldquo;Flows (mirror)&rdquo;</strong>: download and upload over time, top home devices, top internet hosts, top services, and the panel this was all built for, <strong>mirror vs fibre</strong>. Device names come from a join with netwatch&rsquo;s device inventory, so the tables say <code>laptop-01</code> rather than an address. The top-devices query looks like this:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-sql" data-lang="sql"><span class="line"><span class="cl"><span class="k">SELECT</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="k">CASE</span><span class="w"> </span><span class="k">WHEN</span><span class="w"> </span><span class="n">source_address</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">&#39;192.168.50.%&#39;</span><span class="w"> </span><span class="k">THEN</span><span class="w"> </span><span class="n">source_address</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">       </span><span class="k">ELSE</span><span class="w"> </span><span class="n">destination_address</span><span class="w"> </span><span class="k">END</span><span class="w">                         </span><span class="k">AS</span><span class="w"> </span><span class="n">device</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="k">SUM</span><span class="p">(</span><span class="k">CASE</span><span class="w"> </span><span class="k">WHEN</span><span class="w"> </span><span class="n">destination_address</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">&#39;192.168.50.%&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">           </span><span class="k">THEN</span><span class="w"> </span><span class="n">flow_io_bytes</span><span class="w"> </span><span class="k">ELSE</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">END</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">1</span><span class="n">e6</span><span class="w">             </span><span class="k">AS</span><span class="w"> </span><span class="n">mb_down</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="k">SUM</span><span class="p">(</span><span class="k">CASE</span><span class="w"> </span><span class="k">WHEN</span><span class="w"> </span><span class="n">source_address</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">&#39;192.168.50.%&#39;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">           </span><span class="k">THEN</span><span class="w"> </span><span class="n">flow_io_bytes</span><span class="w"> </span><span class="k">ELSE</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">END</span><span class="p">)</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mi">1</span><span class="n">e6</span><span class="w">             </span><span class="k">AS</span><span class="w"> </span><span class="n">mb_up</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">FROM</span><span class="w"> </span><span class="n">netflow</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">WHERE</span><span class="w"> </span><span class="p">(</span><span class="n">source_address</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">&#39;192.168.50.%&#39;</span><span class="p">)</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="p">(</span><span class="n">destination_address</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">&#39;192.168.50.%&#39;</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">device</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">mb_down</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">mb_up</span><span class="w"> </span><span class="k">DESC</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="k">LIMIT</span><span class="w"> </span><span class="mi">15</span></span></span></code></pre></div></div>
+<p>(The real one also counts the IPv6 prefix as &ldquo;home&rdquo;, and excludes broadcast and multicast, which cross the uplink but never leave the house.)</p>
+
+<h2 class="relative group">What ntopng shows
+    <div id="what-ntopng-shows" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-ntopng-shows" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Once the copy arrives, ntopng is the fun part. A few things I use it for.</p>
+<p><strong>&ldquo;Who&rsquo;s using the internet right now?&rdquo;</strong> <em>Hosts</em>, sorted by throughput. Click a device: its peers, its <strong>applications</strong> (ntopng&rsquo;s nDPI engine recognises Netflix, YouTube, iCloud, WhatsApp, Zoom, speed tests and a few hundred others from the traffic itself, not from DNS), the countries it talks to, and its live flows.</p>
+<p><strong>The first evening, per device.</strong> Here is the tally for 27 minutes, from the flows in OpenObserve, with what ntopng and the destination addresses&rsquo; owners said about each:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Device</th>
+					<th>Down</th>
+					<th>Up</th>
+					<th>What it was doing</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>laptop-01</code></td>
+					<td>462 MB</td>
+					<td>207 MB</td>
+					<td>Mostly <strong>a speed test</strong>: port 8080 to servers at several ISPs and a hosting provider, the classic pattern of a well-known speed test, including 185 MB of upload to one server. Plus Claude, writing this.</td>
+			</tr>
+			<tr>
+					<td><code>phone-03</code></td>
+					<td>333 MB</td>
+					<td>7 MB</td>
+					<td>A large CDN, the kind many apps download from. Some traffic through another CDN that matches Apple&rsquo;s iCloud Private Relay</td>
+			</tr>
+			<tr>
+					<td><code>laptop-02</code></td>
+					<td>254 MB</td>
+					<td>14 MB</td>
+					<td>One 83 MB download from a public cloud, Apple, two CDNs</td>
+			</tr>
+			<tr>
+					<td><code>work-laptop</code></td>
+					<td>51 MB</td>
+					<td>18 MB</td>
+					<td>Everything through a <strong>corporate security proxy</strong>: from the house&rsquo;s point of view, a work laptop talks to exactly one company</td>
+			</tr>
+			<tr>
+					<td>Server</td>
+					<td>18 MB</td>
+					<td>22 MB</td>
+					<td>The VPN provider, the Cloudflare tunnel for the public sites, Plex</td>
+			</tr>
+			<tr>
+					<td>Home Assistant</td>
+					<td>11 MB</td>
+					<td>2 MB</td>
+					<td>Ordinary cloud integrations</td>
+			</tr>
+			<tr>
+					<td>Everything else</td>
+					<td>under 5 MB each</td>
+					<td></td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>About 1.1 GB down and 0.3 GB up, for the whole house.</strong> Hold on to that number.</p>
+<p><strong>Chatty devices.</strong> Volume isn&rsquo;t the only thing worth looking at. A camera bridge was asking its vendor&rsquo;s cloud for the same DNS name <strong>about 20 times a minute</strong>. Negligible bandwidth, but that&rsquo;s the kind of thing that fills DNS logs, drains a battery on a battery-powered device, or hints at a retry loop.</p>
+<p><strong>The VPN kill switch, verified.</strong> In the last post I explained that the containers behind the VPN have no network if the VPN is down. From the mirror, the traffic of those containers shows only as the server talking to the VPN provider&rsquo;s address, never to anything else directly. That&rsquo;s the proof the design works, from outside the server.</p>
+<p><strong>Unknown devices.</strong> netwatch sends a push notification when a MAC address it has never seen joins the network. The next step is now one click: open that address in ntopng and see what it talks to, and how much, before deciding whether to approve it or block it.</p>
+<p><strong>Limits of what it can name.</strong> Phones and Macs increasingly use encrypted DNS or iCloud Private Relay, so the DNS names on the mirror don&rsquo;t say much about them. ntopng&rsquo;s nDPI helps (it recognizes many applications from TLS and traffic patterns), but encrypted traffic shows <strong>who talks to whom and how much</strong>, never the content. Which is how it should be.</p>
+
+<h2 class="relative group">So, who was using the fibre?
+    <div id="so-who-was-using-the-fibre" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#so-who-was-using-the-fibre" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Nobody at home.</p>
+<p>The mirror and the ISP box&rsquo;s own port counters agree, and they disagree completely with the fibre counter:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Same 30 seconds</th>
+					<th>Mbit/s</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Everything all home devices exchanged with the internet (the mirror, 649 packets/s)</td>
+					<td><strong>4</strong></td>
+			</tr>
+			<tr>
+					<td>The ISP box&rsquo;s LAN ports, by its own counters</td>
+					<td>5.6</td>
+			</tr>
+			<tr>
+					<td>The ISP box&rsquo;s <strong>fibre</strong></td>
+					<td><strong>106 down, 78 up</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Earlier the same evening: about 2 Mbit/s on the mirror while the fibre carried 30–95 down and 20–66 up, with bursts of 383 and 385. And over those 27 minutes of the per-device table, the house moved about 1.1 GB down and 0.3 GB up, while the fibre counter showed about <strong>16 GB down and 24 GB up</strong>. More than 90 % of what the fibre carried never reached a single cable in the house.</p>
+<p>Two leads that turned out to be wrong, because they deserve to be in the post too:</p>
+<ul>
+<li><strong>A stale DMZ.</strong> The box had a DMZ (and four port forwards) pointing to an address that hasn&rsquo;t existed since the mesh stopped being a router. A very plausible explanation for unsolicited traffic bouncing around. Claude switched it off through the box&rsquo;s API, measured, and the traffic didn&rsquo;t change at all. It stays off anyway, since it pointed at nothing.</li>
+<li><strong>Carrier-grade NAT.</strong> The box&rsquo;s settings page mentions CGN, where an ISP shares one public IPv4 between many customers. Could other customers&rsquo; traffic go through my box? No: the box has its own public IPv4 (not one from the shared <code>100.64.0.0/10</code> range), the tunnel CGN would use is inactive, and even with CGN the address sharing happens in the ISP&rsquo;s network, not in your box.</li>
+</ul>
+<p>At that point I was ready to write &ldquo;the box itself sends and receives it&rdquo; and call my ISP. Then I asked a question I should have asked at the start.</p>
+
+<h3 class="relative group">Who measures the fibre?
+    <div id="who-measures-the-fibre" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#who-measures-the-fibre" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p><strong>The box does. Only the box.</strong> Every &ldquo;fibre&rdquo; number in this story, the graph from the last post included, comes from the ISP box reporting on itself: netwatch reads the counters of its fibre interface through its local API, and Home Assistant reads the same box&rsquo;s counters over UPnP. Two tools, one witness. The mirror and the port counters say that the house uses a few Mbit/s, and only the fibre counter says the line carries hundreds. So there are two very different explanations:</p>
+<ol>
+<li><strong>The traffic is real</strong>, and the box itself produces it: a firmware fault, a loop, a service running on the box.</li>
+<li><strong>The counter is wrong</strong>, and nothing unusual crosses the fibre at all.</li>
+</ol>
+<p>From the inside you can&rsquo;t tell those two apart by reading more counters from the same box. You need a measurement that the box doesn&rsquo;t produce.</p>
+<p>A first hint was already in OpenObserve: netwatch pings a public resolver every minute, and the latency stayed at <strong>1–2 ms</strong> while the box claimed 100–190 Mbit/s of upload. A saturated link shows up as latency. But that&rsquo;s only a hint: on a fibre with around 800 Mbit/s of upload, 190 wouldn&rsquo;t necessarily show.</p>
+
+<h3 class="relative group">The speed test as an independent witness
+    <div id="the-speed-test-as-an-independent-witness" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-speed-test-as-an-independent-witness" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The clean test is to <strong>use the bandwidth the box claims is being used.</strong> The upload is the side that matters: on my offer it tops out around 800 Mbit/s. If the box were really pushing 300 Mbit/s up, a speed test running at the same moment couldn&rsquo;t get more than about 500. If the speed test gets full speed while the counter claims hundreds of Mbit/s of &ldquo;extra&rdquo; upload, that extra isn&rsquo;t on the fibre.</p>
+<p>I ran one from the server, against a test server inside my ISP&rsquo;s network: <strong>919 Mbit/s down, 776 up, 0.9 ms</strong>. 919 is about all a Gigabit Ethernet port can carry, and 776 is about 97 % of the upload cap. The mirror caught the test (782 MB up, 469 MB down, matching the speed test&rsquo;s own figures plus protocol overhead), so Claude could line it up with the box&rsquo;s counters over the same 40 seconds:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Same 40 s</th>
+					<th>Download</th>
+					<th>Upload</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Speed test, seen on the mirror</td>
+					<td>3.75 Gbit</td>
+					<td>6.25 Gbit</td>
+			</tr>
+			<tr>
+					<td>The box&rsquo;s port to the switch (its own counter)</td>
+					<td>3.9 Gbit</td>
+					<td>6.3 Gbit</td>
+			</tr>
+			<tr>
+					<td><strong>The box&rsquo;s fibre counter</strong></td>
+					<td><strong>12.6 Gbit</strong></td>
+					<td><strong>8.1 Gbit</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>The port counter matched the test within a few percent: the box counts its LAN side correctly. The fibre counter claimed more, as usual. But one test wasn&rsquo;t enough: the &ldquo;extra&rdquo; upload came in bursts, and it happened to be low (about 45 Mbit/s) during those 40 seconds.</p>
+<p>So Claude ran <strong>six speed tests back to back</strong> from the server, over about five minutes, each one paired with the fibre counter for its own seconds:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Test</th>
+					<th>Download (Mbit/s)</th>
+					<th>Upload (Mbit/s)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>1</td>
+					<td>921</td>
+					<td>768</td>
+			</tr>
+			<tr>
+					<td>2</td>
+					<td>920</td>
+					<td>764</td>
+			</tr>
+			<tr>
+					<td>3</td>
+					<td>922</td>
+					<td>779</td>
+			</tr>
+			<tr>
+					<td>4</td>
+					<td>914</td>
+					<td>766</td>
+			</tr>
+			<tr>
+					<td>5</td>
+					<td>914</td>
+					<td>780</td>
+			</tr>
+			<tr>
+					<td>6</td>
+					<td>922</td>
+					<td>775</td>
+			</tr>
+	</tbody>
+</table>
+<p>Full speed, six times out of six. Meanwhile the fibre counter claimed about <strong>150 Mbit/s of extra upload on average</strong>, with peaks of 200 to 460. In one 15-second gap between two tests, with no test running and nothing in the house sending, it reported <strong>464 Mbit/s of upload</strong>: about 870 MB in 15 seconds that nothing sent. <strong>Test 5 started right then, and got 780.</strong> If 460 Mbit/s of upload had really been on the line, it would have got about 340.</p>
+<pre class="not-prose mermaid">flowchart LR
+  Q{"The fibre counter says<br/>460 Mbit/s up extra"} --> T["Speed test<br/>at the same moment"]
+  T -->|"gets ~340"| R["The traffic is real:<br/>the box sends it"]
+  T -->|"gets 780 (what happened)"| C["The extra never takes bandwidth:<br/>a counting problem, or traffic<br/>that vanishes the instant it would matter"]</pre>
+<h3 class="relative group">What this traffic can be
+    <div id="what-this-traffic-can-be" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-this-traffic-can-be" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>What&rsquo;s proven: <strong>whatever the fibre counter shows never costs a single Mbit/s of bandwidth.</strong> What isn&rsquo;t: whether it exists at all. Only the ISP can see its side of the line. But some explanations fit the data much better than others:</p>
+<ul>
+<li><strong>A statistics bug in the box (the most likely).</strong> Counters are surprisingly easy to get wrong in home routers. Traffic forwarded by a hardware acceleration engine can skip a router&rsquo;s interface counters entirely (<a href="https://community.tp-link.com/en/home/forum/topic/796192"  target="_blank" rel="noreferrer">a TP-Link example</a>), and some acceleration engines count the same connection again each time it&rsquo;s offloaded (<a href="https://cdn.f5.com/product/bugtracker/ID562406.html"  target="_blank" rel="noreferrer">an F5 bug</a>). Counters can be wrong in both directions. On a box like mine, the &ldquo;fibre&rdquo; interface is a virtual link between the router and the optical part, which is exactly where that kind of accounting lives. It isn&rsquo;t a simple unit mix-up either: the ratio between fibre and ports keeps changing (3.2× on download and 1.3× on upload during the first test), where a bits-versus-bytes error would give a constant ×8.</li>
+<li><strong>The neighbours&rsquo; downstream traffic.</strong> On a GPON fibre, the <strong>downstream</strong> is a broadcast: every box on the same optical tree receives the same signal, and each one keeps only the frames tagged for it (and the unicast payloads are encrypted, so it can&rsquo;t read the others&rsquo;; <a href="https://www.cisco.com/c/en/us/support/docs/switches/catalyst-pon-series/216230-understand-gpon-technology.html"  target="_blank" rel="noreferrer">Cisco&rsquo;s GPON primer</a> explains it well). A counter placed before that filter would count the neighbours&rsquo; downloads. A forum contributor suggested exactly that for this box. It&rsquo;s plausible for the download side, but it <strong>can&rsquo;t explain the upload</strong>: upstream, each box only transmits in its own time slots, so there&rsquo;s nothing of the neighbours&rsquo; to count. And here, the upload was the bigger anomaly.</li>
+<li><strong>Real background traffic from the box that yields instantly</strong> to anything else. It isn&rsquo;t impossible, but hundreds of Mbit/s that disappear at the exact moment a speed test starts, six times in a row, is a lot of politeness for a firmware.</li>
+</ul>
+<p>My bet is the first one. And it changes the story of the <a href="https://blog.mornati.net/have-you-tried-turning-it-off-and-on-again-monitoring-a-home-network/" >last post</a> too: the &ldquo;2 to 3 TB a day&rdquo; came from the same counter, so it&rsquo;s very possible that they never existed either, and that the factory reset only reset a counter.</p>
+
+<h3 class="relative group">What changes
+    <div id="what-changes" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-changes" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>The fibre counter is no longer trusted.</strong> Uptime Kuma&rsquo;s &ldquo;internet traffic normal&rdquo; check read the same counter, so it could go red with nothing wrong. I&rsquo;m switching it to the sum of the box&rsquo;s LAN ports, which matched the mirror and the speed test within a few percent.</li>
+<li><strong>The figure that matters is what the devices use:</strong> the mirror, or the sum of the ports. The &ldquo;mirror vs fibre&rdquo; panel stays on the dashboard, as a record of how far off the box&rsquo;s own statistics are.</li>
+<li><strong>The question for the ISP is now precise:</strong> &ldquo;my box reports 100 to 460 Mbit/s of upload that no device sends, yet speed tests get full speed; what do <em>your</em> counters show for my line?&rdquo; Either answer is useful: a box that really sends traffic gets replaced, and a box whose statistics are wrong gets a firmware bug report.</li>
+<li><strong>One measurement detail:</strong> netwatch reads the fibre and the ports a few seconds apart, so a single 20-second sample can disagree during a short burst (once, a port even showed more than the fibre). Compare over a minute or more. The dashboard panels already average over 5 minutes.</li>
+</ul>
+<p>Without the mirror, I would have kept hunting for a misbehaving device that doesn&rsquo;t exist. Without the speed tests, I would have called my ISP to report traffic that, most likely, doesn&rsquo;t exist either. The lesson is the same as in the last post, one level deeper: <strong>a counter is a witness, not the truth. Before you believe it, find a second witness that doesn&rsquo;t share its interests.</strong></p>
+
+<h2 class="relative group">Limits and good practice
+    <div id="limits-and-good-practice" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#limits-and-good-practice" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><strong>Copy capacity.</strong> Port 1 carries up to 1 Gbit/s <strong>each way</strong>, and the mirror port can send 1 Gbit/s <strong>in total</strong>. During a full-speed download <em>and</em> upload at the same time, the switch drops some <em>copies</em>: ntopng under-counts that moment. The real traffic is never affected. For a home that&rsquo;s a corner case; if it isn&rsquo;t for you, mirror ingress and egress to two ports, or look at a network TAP.</li>
+<li><strong>The switch is now in the path</strong> of all wired traffic. It&rsquo;s fanless and simple, but if it ever dies, put the three cables back on the box as in the &ldquo;before&rdquo; picture.</li>
+<li><strong>The Pi is not in the path.</strong> If it crashes, nobody but the alerts notices.</li>
+<li><strong>It can&rsquo;t see inside the box.</strong> Traffic the box makes itself, and devices on the <strong>box&rsquo;s own Wi-Fi</strong>, never cross the mirrored cable. That&rsquo;s precisely what made the comparison conclusive, but keep the box&rsquo;s Wi-Fi off if you have a mesh, or you&rsquo;ll have a blind spot. (During the investigation I found mine switched back on. netwatch&rsquo;s counters showed nothing on it, so it wasn&rsquo;t the culprit, but it&rsquo;s one more radio for nothing.)</li>
+<li><strong>Only one router.</strong> This works so neatly because the box is the only router and the mesh runs in AP mode: the mirrored cable shows real device addresses and MACs. Behind a second router doing NAT, you&rsquo;d see one address for everything behind it.</li>
+<li><strong>Privacy.</strong> See the box above. It&rsquo;s a microscope on your household.</li>
+</ul>
+<p><strong>A cheaper variant without a Pi:</strong> plug a USB 3 Gigabit adapter into the server, cable it to the mirror port, and run ntopng and softflowd in containers there. It saves the Pi, but it puts the capture load on the box that already runs everything, and a server outage then also takes the traffic view down.</p>
+
+<h2 class="relative group">If you want to start
+    <div id="if-you-want-to-start" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#if-you-want-to-start" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li><strong>Get the per-port counters first.</strong> Your router&rsquo;s API, UPnP, or Home Assistant: graph how much the internet link carries. Most of the time you won&rsquo;t need anything else.</li>
+<li><strong>Buy a switch that can mirror.</strong> Check the datasheet for &ldquo;port mirroring&rdquo;, and check the letter at the end of the model name.</li>
+<li><strong>Make the switch the only cable to the box.</strong> Mirror that port, both directions.</li>
+<li><strong>A Pi 4 or newer, with a listen-only <code>eth0</code> and Wi-Fi for management.</strong> Check <code>ethtool</code> says 1000.</li>
+<li><strong>ntopng for the live view, softflowd for history.</strong> Persist ntopng&rsquo;s Redis, firewall its port.</li>
+<li><strong>Monitor the monitor.</strong> A ping in Uptime Kuma, a &ldquo;no flows for 15 minutes&rdquo; alert.</li>
+<li><strong>Compare the mirror with the fibre.</strong> When they disagree, you know where to look.</li>
+<li><strong>Find a second witness for the numbers that scare you.</strong> A speed test is a free one: if the line still delivers full speed while a counter claims it&rsquo;s busy, the counter is wrong.</li>
+</ol>
+
+<h2 class="relative group">How it was built
+    <div id="how-it-was-built" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-it-was-built" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>One long Claude Code session with Opus 5.5, in the same git repository that holds the server&rsquo;s Coolify configuration, over about a day. It started as &ldquo;why is the network consuming more than yesterday?&rdquo; asked through the OpenObserve MCP, and Claude did the elimination work: the containers, the server&rsquo;s card, Plex through its API, then the ISP box&rsquo;s API once I&rsquo;d logged into its UI in the browser pane. It was Claude who proposed the mirror port over ARP spoofing and an inline bridge, wrote the hardware guide (and corrected my first choice of switch, which had one port too few for the first plan), and then did the rest over SSH: the Pi&rsquo;s system on the SSD, a replacement for the UPS vendor&rsquo;s scripts that don&rsquo;t run on Debian 13, the listen-only interface, ntopng, softflowd, the collector, the dashboard tabs, the alerts and the SLOs. It configured the switch&rsquo;s mirroring through its web forms once I&rsquo;d logged in, and set ntopng&rsquo;s preferences through its Redis without needing my password. When I asked where the fibre numbers actually came from, it proposed using speed tests as an independent witness, ran six of them from the server and lined each one up with the box&rsquo;s counters, second by second, and it searched forums and GPON documentation for explanations. Automated security reviews on each commit found the two problems described above (the flows port open to the LAN, ntopng on the public IPv6), and both were fixed the same day. For this post, a separate session read that session and the repository and drafted the text with every identifier pseudonymized. My part: buying the switch, moving the cables (twice, because of the cable with two broken pairs), typing passwords, and soon, calling my ISP with a much better question than the one I had.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/who-is-really-using-my-fibre-mirroring-home-traffic-to-a-raspberry-pi/cover.jpg"/></item><item><title>Upgrade ConBee2 Firmware in HassOS</title><link>https://blog.mornati.net/upgrade-conbee2-firmware-in-hassos/</link><pubDate>Sun, 02 May 2021 07:50:09 +0000</pubDate><guid>https://blog.mornati.net/upgrade-conbee2-firmware-in-hassos/</guid><description/><content:encoded><![CDATA[<p>I&rsquo;ve been using deConz with Home Assistant for the last 9 months and discovered some strange things in the way deConz works. The strangest thing is the gateway firmware update (for me a ConBee II): even if you&rsquo;re running year-old firmware, in Phoscon you always get the message &ldquo;your version is updated&rdquo;.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="image.png"
+    src="https://blog.mornati.net/images/upgrade-conbee2-firmware-in-hassos/00-0CTdwfWJs.png"
+    ></figure>
+<p>The only way to get the latest firmware version is to use the manual upgrade process, which works in Home Assistant even if <a href="https://github.com/dresden-elektronik/deconz-rest-plugin/wiki/Update-deCONZ-manually#update-in-docker"  target="_blank" rel="noreferrer">the official documentation</a> says no.</p>
+<ol>
+<li>First of all you need to know what is the device name of your zigbee gateway. The easiest way is to check the Docker startup logs. It shows you the list of devices and the line with &lsquo;Serial&rsquo; is your gateway (mine is <code>/dev/ttyACM1</code>).</li>
+</ol>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">[s6-init] making user provided files available at /var/run/s6/etc...exited 0.
+</span></span><span class="line"><span class="cl">[s6-init] ensuring user provided files have correct perms...exited 0.
+</span></span><span class="line"><span class="cl">[fix-attrs.d] applying ownership &amp; permissions fixes...
+</span></span><span class="line"><span class="cl">[fix-attrs.d] done.
+</span></span><span class="line"><span class="cl">[cont-init.d] executing container initialization scripts...
+</span></span><span class="line"><span class="cl">[cont-init.d] firmware.sh: executing... 
+</span></span><span class="line"><span class="cl">[20:26:11] INFO: GCFFlasher V3_17 (c) dresden elektronik ingenieurtechnik gmbh
+</span></span><span class="line"><span class="cl">Path             | Vendor | Product | Serial     | Type
+</span></span><span class="line"><span class="cl">-----------------+--------+---------+------------+-------
+</span></span><span class="line"><span class="cl">/dev/ttyACM0     | 0x1CF1 | 0x0030  |            | ConBee II 
+</span></span><span class="line"><span class="cl">/dev/ttyACM1     | 0x1CF1 | 0x0030  | DE111111111  | ConBee II 
+</span></span><span class="line"><span class="cl">/dev/ttyAMA0     | 0x0000 | 0x0000  |            | RaspBee </span></span></code></pre></div></div>
+<ol start="2">
+<li>Stop the deConz Integration. You can do it on the interface&hellip;
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="image.png"
+    src="https://blog.mornati.net/images/upgrade-conbee2-firmware-in-hassos/01-lTlYRhOHWe.png"
+    ></figure>
+
+<strong>NOTE</strong> If you have &lsquo;Watchdog&rsquo; activated it may be better to disable it on the integration during this process. It could start the integration up unattended.</li>
+<li>SSH to Hass (standard SSH, not the OS-level one).</li>
+<li>Start the deConz container to use the Gateway flasher binary. Here, specify the device from step <code>1</code> and override the <code>entrypoint</code> which is configured to start the deConz app.</li>
+</ol>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">docker run --rm -ti --privileged=true --device /dev/ttyACM1:/dev/ttyACM1 -v /dev/bus/usb:/dev/bus/usb --entrypoint /bin/bash homeassistant/aarch64-addon-deconz:6.8.0</span></span></code></pre></div></div>
+<ol start="5">
+<li><a href="http://deconz.dresden-elektronik.de/deconz-firmware/"  target="_blank" rel="noreferrer">Download the latest firmware</a>, if it is not already contained in the Docker image (folder <code>/usr/share/deCONZ/firmware/</code>).</li>
+</ol>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">wget http://deconz.dresden-elektronik.de/deconz-firmware/deCONZ_ConBeeII_0x266b0700.bin.GCF</span></span></code></pre></div></div>
+<p><strong>NOTE</strong> The firmware in this example is the latest available released on 29/04/2021. If you have a different gateway from Dresden Elektronik, you can find the firmware at the same URL
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="image.png"
+    src="https://blog.mornati.net/images/upgrade-conbee2-firmware-in-hassos/02-QOqN82IrN.png"
+    ></figure>
+
+6. Upgrade the firmware with the following command</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">GCFFlasher_internal -d /dev/ttyACM1 -x 3 -f deCONZ_ConBeeII_0x266b0700.bin.GCF</span></span></code></pre></div></div>
+<p>The <code>-d</code> parameter corresponds to the device name found on the first step.
+The <code>-x</code> parameter is the log level. With value 3 you&rsquo;ll get lots of details
+The <code>-f</code> is where you should provide the firmware filename.
+After just a few seconds, you should see the firmware upgrade message.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">root@5b3be22b1c2c:/# GCFFlasher_internal -d /dev/ttyACM1 -x 3 -f deCONZ_ConBeeII_0x266b0700.bin.GCF
+</span></span><span class="line"><span class="cl">GCFFlasher V3_17 (c) dresden elektronik ingenieurtechnik gmbh
+</span></span><span class="line"><span class="cl">18:25:22:294 using firmware file: deCONZ_ConBeeII_0x266b0700.bin.GCF
+</span></span><span class="line"><span class="cl">18:25:22:348 ls dev: /dev/ttyACM0 (0x0000/0x0000) sn:
+</span></span><span class="line"><span class="cl">18:25:22:348 ls dev: /dev/ttyACM1 (0x0000/0x0000) sn:
+</span></span><span class="line"><span class="cl">18:25:22:349 ls dev: /dev/ttyAMA0 (0x0000/0x0000) sn:
+</span></span><span class="line"><span class="cl">Reboot device /dev/ttyACM1 (ConBee II)
+</span></span><span class="line"><span class="cl">18:25:23:362 query bootloader v1 ID after 1006 ms
+</span></span><span class="line"><span class="cl">18:25:23:863 close serial after 1507
+</span></span><span class="line"><span class="cl">18:25:24:874 query bootloader v3 ID after 2517 ms
+</span></span><span class="line"><span class="cl">18:25:24:874 TX c081027dffc0
+</span></span><span class="line"><span class="cl">18:25:25:375 close serial after 3018
+</span></span><span class="line"><span class="cl">18:25:25:385 query deCONZ firmware version
+</span></span><span class="line"><span class="cl">18:25:25:387 SLIP RX frame length: 9
+</span></span><span class="line"><span class="cl">deCONZ firmware version 26680700
+</span></span><span class="line"><span class="cl">18:25:25:388 send watchdog reset 2 seconds
+</span></span><span class="line"><span class="cl">18:25:25:388 TX c00b02000c0005002602000000baffc0
+</span></span><span class="line"><span class="cl">18:25:25:390 set watchdog ttl status: 0x00
+</span></span><span class="line"><span class="cl">18:25:25:395 wait reboot: 2100 ms
+</span></span><span class="line"><span class="cl">18:25:29:500 query bootloader v1 ID after 2004 ms
+</span></span><span class="line"><span class="cl">18:25:29:512 RX 60 bytes ASCII
+</span></span><span class="line"><span class="cl">R21B18 Bootloader
+</span></span><span class="line"><span class="cl">Vers: 2.07
+</span></span><span class="line"><span class="cl">build: Jun 17 2019
+</span></span><span class="line"><span class="cl">, 08:48:53
+</span></span><span class="line"><span class="cl"> after 2016 ms
+</span></span><span class="line"><span class="cl">18:25:29:513 bootloader start after 2016 ms
+</span></span><span class="line"><span class="cl">R21B18 Bootloader
+</span></span><span class="line"><span class="cl">Vers: 2.07
+</span></span><span class="line"><span class="cl">build: Jun 17 2019
+</span></span><span class="line"><span class="cl">18:25:29:515 GCF_ResetDeviceDone
+</span></span><span class="line"><span class="cl">18:25:29:517 bootloader v1 update firmware
+</span></span><span class="line"><span class="cl">flashing 164377 bytes: |==============================|
+</span></span><span class="line"><span class="cl">verify: .
+</span></span><span class="line"><span class="cl">SUCCESS
+</span></span><span class="line"><span class="cl">Wait 10 seconds until application starts
+</span></span><span class="line"><span class="cl">18:25:49:051 verify application is running
+</span></span><span class="line"><span class="cl">18:25:49:063 query deCONZ firmware version
+</span></span><span class="line"><span class="cl">18:25:49:065 SLIP RX frame length: 9
+</span></span><span class="line"><span class="cl">deCONZ firmware version 266B0700
+</span></span><span class="line"><span class="cl">18:25:49:065 ok, application is running
+</span></span><span class="line"><span class="cl">root@5b3be22b1c2c:/# exit</span></span></code></pre></div></div>
+<ol start="7">
+<li>Get back to the interface and start the integration as usual to bring back your zigbee network to normal.</li>
+</ol>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/upgrade-conbee2-firmware-in-hassos/cover.jpg"/></item><item><title>Home Assistant with RPi4 - Improvements</title><link>https://blog.mornati.net/home-assistant-with-rpi4-improvements/</link><pubDate>Sat, 24 Apr 2021 20:07:12 +0000</pubDate><guid>https://blog.mornati.net/home-assistant-with-rpi4-improvements/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I started with Home Assistant over RPi more or less 3 years ago. The reason was simple: I needed to add protocols for what I was using at home and in the Smart Home Box universe you should choose between a few protocols or an incredible price (and maybe anyway not all the protocols you want to use).</p>
+<p>At the beginning, my Hass was controlling only a couple of ZWave devices and now, after moving into a new house 8 months ago, everything is under Home Assistant control. This means no more external custom doomed boxes.</p>
+
+<h2 class="relative group">Why Centralize?
+    <div id="why-centralize" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-centralize" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The first reason: when you start adding smart devices you will have after a while a great number of custom applications to control each of them. Philips Hue, iRobot, Somfy, Netatmo, Xiaomi, Konyks, &hellip; it&rsquo;s crazy.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Screenshot_20210424_193804.jpeg"
+    src="https://blog.mornati.net/images/home-assistant-with-rpi4-improvements/00-t8wTBIt7L.jpeg"
+    ></figure>
+<p>There&rsquo;s a second reason: when we moved into the new house I started adding a lot of lights and accessories on the philips hue bridge. Quickly I had problems on some accessories disconnected or with an incredible lag answering to a command. On the <a href="https://www.philips-hue.com/en-us/p/hue-bridge/046677458478#:~:text=Add%20smart%20switches%2C%20sensors%2C%20and,and%20fully%20automate%20your%20home."  target="_blank" rel="noreferrer">Hue website</a> there is information I didn&rsquo;t see before: you can add <strong>up to 12 devices</strong> to the Hue Bridge. <strong>12 devices are really nothing</strong>! You have switches (!), movement captors, temperature captors, dry captors, &hellip; and only with switches I had more than 12 🤬</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="image.png"
+    src="https://blog.mornati.net/images/home-assistant-with-rpi4-improvements/01-lgGAKH76v.png"
+    ></figure>
+<p>So I moved my Philips Hue installation to Hass via the <a href="https://phoscon.de/en/conbee2"  target="_blank" rel="noreferrer">ConBeeII key</a>&hellip; that&rsquo;s rock!</p>
+
+<h2 class="relative group">So why more improvements?
+    <div id="so-why-more-improvements" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#so-why-more-improvements" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>There is a bad thing in the &ldquo;standard&rdquo; RPi installation: the SD Card. SD cards aren&rsquo;t designed for when you have a lot of writes&hellip; and Hass is writing a lot on the disk for logging, database information, &hellip; And when the lifecycle of the SD Card is ended it simply breaks and you will lose your SmartHome box.</p>
+<p>And another fact is about performances: SD Card compared to a standard SSD is very slow in IO. I didn&rsquo;t take the time to test on my configuration, but there are tons of posts on the net showing this. Just proposing <a href="https://www.tomshardware.com/news/raspberry-pi-4-ssd-test,39811.html"  target="_blank" rel="noreferrer">one</a>.</p>
+
+<h2 class="relative group">The Upgrade Kit
+    <div id="the-upgrade-kit" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-upgrade-kit" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Looking on the net, it seems that when you want to pimp up your RPi there is a leader on that: <a href="https://geekworm.com/"  target="_blank" rel="noreferrer">Geekworm</a>. You have lot of devices on their website to add the UPS &ldquo;function&rdquo;, connect a disk, a bigger box, &hellip; The only &ldquo;bad thing&rdquo; is that you don&rsquo;t get any documentation with the devices, but in the end, who cares when you have the internet? 😁</p>
+<p>I chose my kit in a couple of days especially checking a very important thing: the availability 😜 And I went for the <a href="https://geekworm.com/products/for-raspberry-pi-4-x857-msata-ssd-shield-x857-c1-case-x708-ups-power-mgnt-board-dc-5v-4a-power-supply-kit?_pos=4&amp;_sid=e49ee8fb6&amp;_ss=r"  target="_blank" rel="noreferrer">X857-C3</a></p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="image.png"
+    src="https://blog.mornati.net/images/home-assistant-with-rpi4-improvements/02-CsAQGEf9N.png"
+    ></figure>
+<p>That&rsquo;s in the end quite impressive&hellip; but I think nevermind the kit, you will always have a similar result: a module for the power management/UPS (with or without a battery kit), a module for the external disk (SATA or mSATA) and the external case.</p>
+<p>Assembling it with the proper video is quite simple&hellip; even without it is not so complex, but it&rsquo;s important to know where the cables need to be connected to the power supply board&hellip; and that&rsquo;s not easy without the proper board documentation.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="IMG_20210422_200543.jpg"
+    src="https://blog.mornati.net/images/home-assistant-with-rpi4-improvements/03-KCVRrPEhz.jpeg"
+    ></figure>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="IMG_20210422_204829.jpg"
+    src="https://blog.mornati.net/images/home-assistant-with-rpi4-improvements/04-FnqNlPbPg.jpeg"
+    ></figure>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="IMG_20210422_204158.jpg"
+    src="https://blog.mornati.net/images/home-assistant-with-rpi4-improvements/05-bnqosmGWn.jpeg"
+    ></figure>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="IMG_20210422_204832.jpg"
+    src="https://blog.mornati.net/images/home-assistant-with-rpi4-improvements/06-kF9JHoSRk.jpeg"
+    ></figure>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="IMG_20210422_205115.jpg"
+    src="https://blog.mornati.net/images/home-assistant-with-rpi4-improvements/07-AJchr0p_B.jpeg"
+    ></figure>
+
+<h2 class="relative group">Installation
+    <div id="installation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#installation" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Then the OS installation part: how can I move my operating system from the SD to the SSD without losing all the configuration&hellip; adding back all the devices, which are now more than one hundred, it is definitely not a thing I want to do 😁</p>
+<p>But <strong>Home Assistant really shines here</strong> you&rsquo;ll be ready in just a few minutes (less than 5 in my case).</p>
+<ol>
+<li>Start the RPi4 with a rasbian on an SD card.</li>
+<li>Upgrade the EEPROM to have the final bootloader version (you need it to select the proper boot order). Just check the <a href="https://www.raspberrypi.org/documentation/hardware/raspberrypi/booteeprom.md"  target="_blank" rel="noreferrer">official documentation</a> for it or any blog post on the net.</li>
+<li>Install a fresh HassOS version on the SSD (usually <em>/dev/sda</em> in your RPi4). The Hass documentation show you <a href="https://www.home-assistant.io/installation/raspberrypi"  target="_blank" rel="noreferrer">how to install using Balena Etcher</a> but this requires that you can connect the SSD to your laptop. In my case the mSATA via USB was not working&hellip; so I just made it on the CLI in Raspbian.</li>
+</ol>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">xz -dc hassos.img.xz | sudo dd of=/dev/sda</span></span></code></pre></div></div>
+<ol start="4">
+<li>Remove the SD Card and reboot. If all the previous steps were good, you will have a new Hass installation</li>
+<li>Copy from the original SDCard the latest snapshot (it is maybe important to make a fresh one just before starting this procedure as Step0!) into the <em>/backup</em> folder.</li>
+<li>Browse the Hass web interface into the snapshot restore page and you should see the copied one. Select it and restore&hellip;</li>
+<li>On the SSD, this takes just a few seconds for this operation&hellip; then the HassIO will reboot and you will get back your SmartHome Box!</li>
+</ol>
+
+<h2 class="relative group">Known Issues
+    <div id="known-issues" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#known-issues" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Known right now, but I spent a little bit (too much) to figure out why. The ConBeeII Key linked to the RPi4 USB is not working due to interferences with the <strike>mSATA disk (or SATA seems the same problem)</strike> USB3 port where I linked the external Disk. The problem, as explained in the <a href="https://www.intel.fr/content/www/fr/fr/products/docs/io/universal-serial-bus/usb3-frequency-interference-paper.html"  target="_blank" rel="noreferrer">Intel Whitepaper</a>, is related to the USB3 technical design.</p>
+<p>You have some information on the <a href="https://github.com/dresden-elektronik/deconz-rest-plugin/issues/1803"  target="_blank" rel="noreferrer">deconz GitHub repo</a>.</p>
+<p>The solution is just to move the ConBee2 stick away from the RPi, with a long USB cable.</p>
+<p>In the end, my installation looks the following&hellip; a bit crazy but it is working.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="image.png"
+    src="https://blog.mornati.net/images/home-assistant-with-rpi4-improvements/08-hnu7oSta_.png"
+    ></figure>
+<p>Hope this could help someone of you installing and configuring a secured smart home box. Feel free to contact me if you have any kind of questions or doubt about the procedure.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/home-assistant-with-rpi4-improvements/cover.jpg"/></item><item><title>Install Z-Wave Plus Z-Stick GEN5 — Aeon Labs in Home Assistant (RPi version)</title><link>https://blog.mornati.net/install-z-wave-plus-z-stick-gen5-aeon-labs-in-home-assistant-rpi-version/</link><pubDate>Mon, 10 Sep 2018 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/install-z-wave-plus-z-stick-gen5-aeon-labs-in-home-assistant-rpi-version/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>In this post, you can find how you can configure a Z-Wave device in your Home Assistant smart home controller and how you can then create your network adding new Z-Wave devices.</p>
+<p>Some months ago I decided to look for a Smart Home box to be ready to add devices to my home (until there I had only Philips Hue devices). In the end, I chose Home Assistant (because I&rsquo;m a geek? :)): it is OpenSource and easily extensible just adding devices on the computer on which you installed HAssio (in my case is my old RPi 2).</p>
+<p>Winter is coming and I started making my home climate-smart: I have a central boiler and for the attic (where there is my daughter room) we have an electric heater. So: let&rsquo;s start with the latter. After a long time looking around to choose which device and which protocol to use I decided to go with Z-Wave (I&rsquo;ll talk about the heater Z-Wave device in another post) and to use it I added to my Raspberry PI a Z-Wave Stick: <a href="https://www.amazon.fr/Contr%C3%B4leur-Z-Wave-Plus-Z-Stick-GEN5/dp/B00YETCNOE/ref=asc_df_B00YETCNOE&amp;tag=googshopfr-21&amp;linkCode=df0&amp;hvadid=51050688126&amp;hvpos=1o1&amp;hvnetw=g&amp;hvrand=5946787651369239016&amp;hvpone=&amp;hvptwo=&amp;hvqmt=&amp;hvdev=c&amp;hvdvcmdl=&amp;hvlocint=&amp;hvlocphy=9040859&amp;hvtargid=pla-124038450486&amp;psc=1"  target="_blank" rel="noreferrer">Z-Stick GEN5 — Aeon Labs</a>.</p>
+<p>It is automatically recognized by Home Assistant and you can configure it very quickly. Let&rsquo;s check together how you can install it.</p>
+
+<h2 class="relative group">Detecting the Device
+    <div id="detecting-the-device" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#detecting-the-device" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>To be ready to configure the USB stick you need before to identify the name/path of your Stick. It can be different based on your hardware.</p>
+<p><strong>First Method</strong></p>
+<ul>
+<li>
+<p>Connect the USB Stick to the RPi</p>
+</li>
+<li>
+<p>Connect to the RPi/Hassio via SSH</p>
+</li>
+<li>
+<p>Run the <code>dmesg</code> command You should see an output like the following:</p>
+</li>
+</ul>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">[ 5.227539] cdc_acm 1-1.5:1.0</span><span class="p">:</span><span class="w"> </span><span class="nt">ttyACM0</span><span class="p">:</span><span class="w"> </span><span class="l">USB ACM device</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">[ 5.229467] usbcore</span><span class="p">:</span><span class="w"> </span><span class="l">registered new interface driver cdc_acm</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">[ 5.229487] cdc_acm</span><span class="p">:</span><span class="w"> </span><span class="l">USB Abstract Control Model driver for USB modems and ISDN adapters</span></span></span></code></pre></div></div>
+<p>Which is giving you the name of the USB Stick: <code>ttyACM0</code> (and the device path <code>/dev/ttyACM0</code></p>
+<p><strong>Second Method</strong></p>
+<ul>
+<li>
+<p>Connect the USB Stick to the RPi</p>
+</li>
+<li>
+<p>Connect to the RPi/Hassio via SSH</p>
+</li>
+<li>
+<p>Run <code>hassio hw info</code>. This command is giving the information of the full hw of your PC</p>
+</li>
+</ul>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl">{<span class="w"> </span><span class="nt">&#34;result&#34;: &#34;ok&#34;, &#34;data&#34;: { &#34;serial&#34;: [ &#34;/dev/ttyAMA0&#34;, &#34;/dev/ttyACM0&#34; ], &#34;input&#34;: [], &#34;disk&#34;: [], &#34;gpio&#34;: [ &#34;gpiochip0&#34; ], &#34;audio&#34;: { &#34;0&#34;: { &#34;name&#34;: &#34;bcm2835 - bcm2835 ALSA&#34;, &#34;type&#34;: &#34;ALSA&#34;, &#34;devices&#34;: { &#34;0&#34;: &#34;digital audio playback&#34;, &#34;1&#34;: </span><span class="s2">&#34;digital audio playback&#34;</span><span class="w"> </span>}<span class="w"> </span>}<span class="w"> </span>}<span class="w"> </span>}<span class="w"> </span>}</span></span></code></pre></div></div>
+<p>This one is giving you the list of USB devices (two in my case) so you should know before to link the USB stick the name of what you already have.</p>
+
+<h2 class="relative group">Configuration
+    <div id="configuration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuration" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Once you have the information about your USB Stick you are ready to configure your Home Assistant installation. As you can see in the <a href="https://www.home-assistant.io/docs/z-wave/installation/"  target="_blank" rel="noreferrer">documentation</a>, it is quite simple. Add the following line (take care only to the network_key property !) to your <em>configuration.yml</em> file</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">zwave</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">usb_path</span><span class="p">:</span><span class="w"> </span><span class="l">/dev/ttyACM0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">debug</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">network_key</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;0xA5, 0xDC, 0x21, 0xE1, 0xB6, 0x1D, 0x26, 0xAA, 0x15, 0x47, 0xE9, 0x12, 0x9F, 0x46, 0x1D, 0x5A&#34;</span></span></span></code></pre></div></div>
+<p>The usb_path is the one you discovered in the previous step.</p>
+<p>The <em>network_key</em> is useful and recommended to secure your Z-Wave installation.</p>
+<blockquote><p><em>Security Z-Wave devices require a network key before being added to the network using the Add Secure Node button in the Z-Wave Network Management card. You must set the network_key configuration variable to use a network key before adding these devices.</em></p>
+</blockquote><p>As shown into the documentation you can simply generate a random one with a cli command:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">$ cat /dev/urandom <span class="p">|</span> tr -dc <span class="s1">&#39;0-9A-F&#39;</span> <span class="p">|</span> fold -w <span class="m">32</span> <span class="p">|</span> head -n <span class="m">1</span> <span class="p">|</span> sed -e <span class="s1">&#39;s/\(..\)/0x\1, /g&#39;</span> -e <span class="s1">&#39;s/, $//&#39;</span></span></span></code></pre></div></div>
+<p>All is done. You just need to restart your Hassio Host and all should work. You will have a new ZWave entry into the configuration menu.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/install-z-wave-plus-z-stick-gen5-aeon-labs-in-home-assistant-rpi-version/00-0_ZLCcODuPFB9Nm3eY.png"
+    ></figure>
+
+<h2 class="relative group">Adding Devices
+    <div id="adding-devices" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#adding-devices" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Add new devices to your Z-wave network is really easy and it can be done directly in the Hassio configuration menu.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/install-z-wave-plus-z-stick-gen5-aeon-labs-in-home-assistant-rpi-version/02-0_isFu2iZHZa76ZQsl.png"
+    ></figure>
+<p>Put your new device in &ldquo;discovery&rdquo; mode: normally should be enough to power it on but, if not, there&rsquo;s a button on the device to force a network discover.</p>
+<p>Then click on <strong>Add Secure Node</strong> button into Hassio. You should see the new node(s) into the Nodes combo box.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/install-z-wave-plus-z-stick-gen5-aeon-labs-in-home-assistant-rpi-version/04-0_mWdZDEtYXGdpcQTm.png"
+    ></figure>
+<p>All is done. Enjoy your new Z-Wave network.</p>
+<p><em>Originally published at</em> <a href="https://blog.mornati.net/install-zwave-home-assistant/"  target="_blank" rel="noreferrer"><em>https://blog.mornati.net</em></a> <em>on September 11, 2018.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/install-z-wave-plus-z-stick-gen5-aeon-labs-in-home-assistant-rpi-version/cover.jpg"/></item><item><title>PushBullet notifications for Kerberos.io</title><link>https://blog.mornati.net/pushbullet-notifications-for-kerberos-io/</link><pubDate>Tue, 26 Sep 2017 22:00:00 +0000</pubDate><guid>https://blog.mornati.net/pushbullet-notifications-for-kerberos-io/</guid><description/><content:encoded><![CDATA[
+<h2 class="relative group">Overview
+    <div id="overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><a href="https://kerberos.io/"  target="_blank" rel="noreferrer">Kerberos.io</a> is an affordable video surveillance system (probably the cheapest on the market) that you can install on a RaspberryPI and using it with a USB camera, an IP camera, or with the RPi camera.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/pushbullet-notifications-for-kerberos-io/00-0_k5Dygy7yzMbyimjt.jpg"
+    ></figure>
+
+<h2 class="relative group">Configuration
+    <div id="configuration" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuration" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>You can configure different kinds of notification when motion is detected.</p>
+<p>One of the available methods is the <strong>WebHook</strong> and, using this configuration, I created a <a href="https://github.com/mmornati/kerberosio-hooks"  target="_blank" rel="noreferrer">Hook project</a> (extensible by plugins) that sends notifications to PushBullet.
+The information about the installation and configuration is available on the project README file.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/pushbullet-notifications-for-kerberos-io/02-0_FQToXvq79WQCGr0L.png"
+    ></figure>
+
+<h2 class="relative group">Testing
+    <div id="testing" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#testing" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>If you want to make a simple test before linking the hook to Kerberos.io, or to debug if something isn&rsquo;t working correctly, you can make a post-call to the hook project using, for example, Postman.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Image for post"
+    src="https://blog.mornati.net/images/pushbullet-notifications-for-kerberos-io/04-0_sMY1of0rLWMHf6IH.png"
+    ></figure>
+<p>You should receive a Pushbullet message on all your linked devices (or on a specific device you selected), with the image taken by the Kerberos.io camera.</p>
+
+<h2 class="relative group">Future Plans
+    <div id="future-plans" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#future-plans" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The plugin system is already developed, and I plan to add other notifications like mail and TextMessage. I said it&rsquo;s WIP because I&rsquo;d like to improve it by enforcing interfaces and predefined functions for plugin development.</p>
+<p>Everything is open source. If you test or use it and you have any comments or improvements, don&rsquo;t hesitate to leave comments (here or better on <a href="https://github.com/mmornati/kerberosio-hooks"  target="_blank" rel="noreferrer">GitHub</a>).</p>
+<p><em>Originally published at</em> <a href="https://blog.mornati.net/pushbullet-notifications-for-kerberos-io/"  target="_blank" rel="noreferrer">https://blog.mornati.net</a> <em>on September 27, 2016.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/pushbullet-notifications-for-kerberos-io/cover.jpg"/></item></channel></rss>

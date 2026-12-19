@@ -1,0 +1,2663 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Token-Optimization on Mornati Blog</title><link>https://blog.mornati.net/tags/token-optimization/</link><description>Recent content in Token-Optimization on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Sun, 23 Aug 2026 09:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/token-optimization/rss.xml" rel="self" type="application/rss+xml"/><item><title>Your MCP Input Context: Which IDEs Lazy-Load and How LeanProxy Keeps It Flat</title><link>https://blog.mornati.net/your-mcp-input-context-which-ides-lazy-load-and-how-leanproxy-keeps-it-flat/</link><pubDate>Sun, 23 Aug 2026 09:00:00 +0000</pubDate><guid>https://blog.mornati.net/your-mcp-input-context-which-ides-lazy-load-and-how-leanproxy-keeps-it-flat/</guid><description/><content:encoded><![CDATA[<p>Whenever I read about MCP servers, the conversation is almost always about the features: <em>&ldquo;Connect this, connect that, the model can now do X, Y and Z.&rdquo;</em></p>
+<p>What nobody tells you is what actually happens to your <strong>input context</strong> the moment you enable a server.</p>
+<p>Every MCP tool you add carries a schema — name, description, a JSON parameter blueprint. In most IDEs those schemas travel with <strong>every single request</strong> to the model, whether the tool is used or not. They live in a part of your input you don&rsquo;t see, they consume tokens your pay-per-token bill charges for, and they eat the exact same budget your code, your conversation and your instructions share.</p>
+<p>The result? Enable three sport or dev servers, and a big chunk of your context window is busy doing nothing useful. The interesting bit, though, is that <strong>not all IDEs behave the same way</strong>. Let&rsquo;s look at what is actually happening right now.</p>
+
+<h2 class="relative group">If You Do Not Use It, It Still Pays Rent
+    <div id="if-you-do-not-use-it-it-still-pays-rent" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#if-you-do-not-use-it-it-still-pays-rent" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>A tool schema is a small JSON document: tool name, human-readable description, and the JSON Schema of its parameters. An MCP server like the GitHub one exposes dozens of them, Garmin exposes a hundred.</p>
+<p>When an IDE works in <em>eager</em> mode — the default for most tools — every enabled server&rsquo;s entire tool list is injected into the system prompt or the request. The model cannot swap it out, because it is part of the input each and every turn.</p>
+<p>The size adds up quickly. I wrote about the same &ldquo;schema tax&rdquo; in a previous <a href="https://blog.mornati.net/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/" >post</a>: just to have Garmin, GitHub and Intervals.icu available costs about 16,000 to 17,000 tokens per request in my environment.</p>
+<p>But wait — I should make a distinction: not every IDE loads tool definitions eagerly. And this is where the story gets interesting.</p>
+<hr>
+
+<h2 class="relative group">The 2026 Check: Who Lazy-Loads MCP Tools?
+    <div id="the-2026-check-who-lazy-loads-mcp-tools" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-2026-check-who-lazy-loads-mcp-tools" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I went through the current docs and issue trackers of the major clients to see how each one loads MCP tools into the input context. The results are more varied than you&rsquo;d think:</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Client</th>
+					<th style="text-align: left">Loading strategy (Aug 2026)</th>
+					<th style="text-align: left">Lazy / on-demand</th>
+					<th style="text-align: left">Docs &amp; caps</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left"><strong>Claude Code</strong></td>
+					<td style="text-align: left"><strong>Lazy (default)</strong> — &ldquo;MCP Tool Search&rdquo;</td>
+					<td style="text-align: left">Yes; fetches up to a few tools on demand</td>
+					<td style="text-align: left">Requires Claude 4.5+ models; falls back to eager in some setups (<code>docs.claude.com</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>VS Code / Copilot</strong></td>
+					<td style="text-align: left">Hybrid — lazy for allow-listed models</td>
+					<td style="text-align: left">Partial (tool search for GPT-5.x, Claude 4.5+)</td>
+					<td style="text-align: left">128-tool hard cap; virtual grouping at 64 tools (<code>code.visualstudio.com/docs</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Cursor</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">All enabled tools loaded every request; no documented cap (<code>docs.cursor.com</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Windsurf / Devin Desktop (Cascade)</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Hard cap of 100 tools (<code>docs.devin.ai</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Cline</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">All tool defs injected into the system prompt at once (<code>docs.cline.bot</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Gemini CLI</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Startup registry, namespaced <code>mcp_&lt;server&gt;_&lt;tool&gt;</code> (<code>geminicli.com/docs</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>JetBrains AI Assistant</strong></td>
+					<td style="text-align: left">Eager (assumed)</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Tools &ldquo;become available&rdquo;, invoked automatically; no documented search</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>opencode</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Docs explicitly warn MCP servers &ldquo;add to the context&rdquo; (<code>opencode.ai/docs</code>)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Roo Code (QuillBot)</strong></td>
+					<td style="text-align: left">Eager</td>
+					<td style="text-align: left">No</td>
+					<td style="text-align: left">Removal explicitly linked to &ldquo;reducing token usage&rdquo;; archived May 2026</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Continue</strong></td>
+					<td style="text-align: left">Agent-only, not verified</td>
+					<td style="text-align: left">—</td>
+					<td style="text-align: left">Likely eager, no documented token effect</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Aider</strong></td>
+					<td style="text-align: left">N/A</td>
+					<td style="text-align: left">—</td>
+					<td style="text-align: left">No native MCP client support</td>
+			</tr>
+	</tbody>
+</table>
+<p>So the reality: <strong>only Claude Code lazy-loads by default</strong>, VS Code/Copilot does it partially depending on the model, and <strong>everyone else is eager</strong> — tool schemas hit the model on every turn.</p>
+
+<h2 class="relative group">Claude Code: The Lazy Default
+    <div id="claude-code-the-lazy-default" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#claude-code-the-lazy-default" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Claude Code is the outlier here. Since the launch of MCP Tool Search, tools are no longer all injected eagerly. Instead, the client sends a summary of the available tool, and a dedicated <code>ToolSearch</code> mechanism fetches the most relevant schemas on demand — historically it pulls up to a <strong>few tools per request</strong> based on what the task needs. Tools fetched in a turn stay available for later turns. In Claude&rsquo;s own docs, <code>ENABLE_TOOL_SEARCH</code> can be <code>true</code>, <code>auto:5</code> (fetch up to 5 tools), or <code>false</code>, and <strong><code>false</code> reverts to the old behavior: all tool definitions go into the context every turn</strong>.</p>
+<p>The catch: this &ldquo;by default lazy&rdquo; mode needs a recent Claude model (Sonnet 4.5+ / Haiku 4.5+ / Opus 4.5+). If you route through <code>ANTHROPIC_BASE_URL</code> to a gateway or any other non-first-party provider, Claude Code falls back to eager loading. Same if you use Microsoft Foundry on Azure or Google Cloud Agent Platform: everything goes in.</p>
+<p>The other one, lesser known: <strong>MCP discovery cache</strong> (<code>MCP_DISCOVERY_CACHE</code>) — Claude Code now caches remote HTTP/SSE servers. A server showing <code>cached 2h ago · connects on first use · 5 tools</code> isn&rsquo;t even booting if the cache is fresh; it doesn&rsquo;t connect to the server until you actually use the first tool. That&rsquo;s real lazy loading for the server, not just the schema.</p>
+
+<h2 class="relative group">Cursor, Windsurf, Cline, Copilot, JetBrains, opencode — the eager crowd
+    <div id="cursor-windsurf-cline-copilot-jetbrains-opencode--the-eager-crowd" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cursor-windsurf-cline-copilot-jetbrains-opencode--the-eager-crowd" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Every other client I checked still treats all your enabled MCP tools as being always-on. Let&rsquo;s be precise, because the exact behavior matters:</p>
+<ul>
+<li><strong>Cursor</strong> — reads &ldquo;Cursor automatically uses MCP tools listed under Available Tools when relevant&rdquo;. The &ldquo;Available Tools&rdquo; bucket is part of the context breakdown Cursor now shows, and it sits there in your budgets from the first message.</li>
+<li><strong>Windsurf (Devin Desktop)</strong> — Cascade gets all the enabled tools of the connected MCP servers, with no on-demand loading. There&rsquo;s a documented hard cap: &ldquo;Cascade has a limit of <strong>100 tools</strong> at its disposal&rdquo;. Once you exceed that, you have to choose which tools get excluded.</li>
+<li><strong>Cline</strong> — injects the definitions of all available tools into the system prompt at once. There&rsquo;s an open discussion asking for &ldquo;defer loading&rdquo;/tool search; it was not shipped.</li>
+<li><strong>VS Code / Copilot</strong> — the local agent and the Copilot agent-host load all selected tools into the request by default. For a small allowlist of models the client-side tool search kicks in; for everyone else it&rsquo;s full eager. And there&rsquo;s a hard <code>128 tools per message request</code>.</li>
+<li><strong>JetBrains AI Assistant</strong> — tools &ldquo;become available&rdquo; and are invoked automatically or via the tool picker; no documented lazy loading.</li>
+<li><strong>opencode</strong> — I found this candidly in opencode&rsquo;s own docs: <a href="https://opencode.ai/docs/mcp-servers/"  target="_blank" rel="noreferrer">&ldquo;When you use an MCP server, it adds to the context. This can quickly add up&hellip; MCP servers add to your context, so you want to be careful with which ones you enable.&rdquo;</a> — that&rsquo;s literally why they recommend toggling servers off.</li>
+</ul>
+<p>So in most IDEs, adding a server (even one you rarely use) directly <strong>enlarges your context size</strong> — you lose space for your code, your files, your instructions, and your conversation.</p>
+
+<h2 class="relative group">The Real Cost: Numbers Are Not Symbolic
+    <div id="the-real-cost-numbers-are-not-symbolic" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-real-cost-numbers-are-not-symbolic" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I measured the size of the &ldquo;tool namespace&rdquo; in my own environment using LeanProxy and the canonical <code>pkg/reporter.Estimator</code> (1 token ≈ 4 characters, JSON-RPC envelope included). Native MCP tool list, no cache discount, compared to the LeanProxy router: 3 tools, ~158 tokens.</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Configuration</th>
+					<th style="text-align: left">Native MCP (raw)</th>
+					<th style="text-align: left">LeanProxy (router)</th>
+					<th style="text-align: left">Savings</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">1 server — Intervals.icu (10 tools)</td>
+					<td style="text-align: left">1,129 tokens</td>
+					<td style="text-align: left">158 tokens</td>
+					<td style="text-align: left"><strong>86.0%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">1 server — GitHub (41 tools)</td>
+					<td style="text-align: left">4,570 tokens</td>
+					<td style="text-align: left">158 tokens</td>
+					<td style="text-align: left"><strong>96.5%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">1 server — Garmin (100 tools)</td>
+					<td style="text-align: left">11,130 tokens</td>
+					<td style="text-align: left">158 tokens</td>
+					<td style="text-align: left"><strong>98.6%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">3 servers — 151 tools</td>
+					<td style="text-align: left">16,830 tokens</td>
+					<td style="text-align: left">158 tokens</td>
+					<td style="text-align: left"><strong>99.1%</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Session-level replays at a conservative cache-read discount (cache hits are NOT free; actual discounts are ~0.1x today — see below):</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Live scenario</th>
+					<th style="text-align: left">Native MCP</th>
+					<th style="text-align: left">LeanProxy</th>
+					<th style="text-align: left">Savings</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Morning Sport (2 servers, 4 prompts)</td>
+					<td style="text-align: left">~12,260</td>
+					<td style="text-align: left">~740</td>
+					<td style="text-align: left"><strong>94.0%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Dev Workflow (2 servers, 5 prompts)</td>
+					<td style="text-align: left">~7,120</td>
+					<td style="text-align: left">~925</td>
+					<td style="text-align: left"><strong>87.0%</strong></td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Full Day (3 servers, 7 prompts)</td>
+					<td style="text-align: left">~29,450</td>
+					<td style="text-align: left">~1,295</td>
+					<td style="text-align: left"><strong>95.6%</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Full methodology and tables are in the <a href="https://github.com/mmornati/leanproxy-mcp/blob/main/docs/benchmark-results.md"  target="_blank" rel="noreferrer">LeanProxy benchmark results</a> (in the <code>docs/</code> folder of the repo).</p>
+<hr>
+
+<h2 class="relative group">But Wait — Caching Makes It Cheaper, Right?
+    <div id="but-wait--caching-makes-it-cheaper-right" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#but-wait--caching-makes-it-cheaper-right" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s the argument I hear most often: <em>&ldquo;The context can be huge because of my MCP servers, but I only pay full price once — after that the provider serves the same prefix from its prompt cache on every turn.&rdquo;</em></p>
+<p>That&rsquo;s half true, and the half that&rsquo;s true is a trap. Let me check the current numbers.</p>
+<p>Every major provider now splits input pricing into three buckets:</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left">Provider</th>
+					<th style="text-align: left">Model</th>
+					<th style="text-align: left">Fresh input</th>
+					<th style="text-align: left">Cache <strong>write</strong></th>
+					<th style="text-align: left">Cache <strong>read</strong></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Anthropic</td>
+					<td style="text-align: left"><a href="https://claude.com/pricing"  target="_blank" rel="noreferrer">Sonnet 5</a></td>
+					<td style="text-align: left">$2.00</td>
+					<td style="text-align: left"><strong>$2.50 (1.25x)</strong></td>
+					<td style="text-align: left">$0.20 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Anthropic</td>
+					<td style="text-align: left"><a href="https://claude.com/pricing"  target="_blank" rel="noreferrer">Sonnet 4.6</a></td>
+					<td style="text-align: left">$3.00</td>
+					<td style="text-align: left"><strong>$3.75 (1.25x)</strong></td>
+					<td style="text-align: left">$0.30 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Anthropic</td>
+					<td style="text-align: left"><a href="https://claude.com/pricing"  target="_blank" rel="noreferrer">Opus 5</a></td>
+					<td style="text-align: left">$5.00</td>
+					<td style="text-align: left"><strong>$6.25 (1.25x)</strong></td>
+					<td style="text-align: left">$0.50 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">OpenAI</td>
+					<td style="text-align: left"><a href="https://platform.openai.com/docs/pricing"  target="_blank" rel="noreferrer">gpt-5.6-sol</a></td>
+					<td style="text-align: left">$4.00</td>
+					<td style="text-align: left"><strong>$5.00 (1.25x)</strong></td>
+					<td style="text-align: left">$0.40 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">OpenAI</td>
+					<td style="text-align: left"><a href="https://platform.openai.com/docs/pricing"  target="_blank" rel="noreferrer">gpt-5.5</a></td>
+					<td style="text-align: left">$5.00</td>
+					<td style="text-align: left">—(billed as input)</td>
+					<td style="text-align: left">$0.50 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">OpenAI</td>
+					<td style="text-align: left"><a href="https://platform.openai.com/docs/pricing"  target="_blank" rel="noreferrer">gpt-5-mini</a></td>
+					<td style="text-align: left">$0.25</td>
+					<td style="text-align: left">—(billed as input)</td>
+					<td style="text-align: left">$0.025 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Google</td>
+					<td style="text-align: left"><a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">Gemini 3.5 Flash</a></td>
+					<td style="text-align: left">$1.50</td>
+					<td style="text-align: left">—(no write surcharge)</td>
+					<td style="text-align: left">$0.15 (0.10x)</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Google</td>
+					<td style="text-align: left"><a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">Gemini 3.1 Pro</a></td>
+					<td style="text-align: left">$2.00</td>
+					<td style="text-align: left">—(no write surcharge)</td>
+					<td style="text-align: left">$0.20 (0.10x)</td>
+			</tr>
+	</tbody>
+</table>
+<p><em>USD per 1M tokens, current list prices (August 2026). &ldquo;Cache write&rdquo; is what you pay when a prefix enters the cache; &ldquo;cache read&rdquo; is every subsequent time the same prefix is re-sent. Google and some OpenAI models bill the first write as regular input instead of charging a write surcharge.</em></p>
+<p>So the pricing reality is exactly what you described:</p>
+<ol>
+<li><strong>The write is not &ldquo;full price once&rdquo; — it&rsquo;s 1.25x.</strong> The first time your huge MCP-bearing system prompt enters the cache, you pay a <em>premium</em> over normal input.</li>
+<li><strong>The read is cheap but never zero.</strong> 0.10x of the full 16,830 tokens is still ~1,700 token-equivalents <em>per turn</em>, for tokens you&rsquo;ll never use.</li>
+<li><strong>The cache TTL resets the clock.</strong> Standard Anthropic caching is a 5-minute TTL. In a long coding session — or one where you step away — the cache expires, and the next request triggers a <em>fresh</em> 1.25x write of the whole thing again. Multi-turn sessions that drag on re-pay it repeatedly.</li>
+<li><strong>Caching never shrinks the context window.</strong> The 16,830 tokens still occupy the same slots in the model&rsquo;s context on every single turn, cached or not. The cache is a <em>billing</em> discount, not a <em>capacity</em> discount — it saves you money, but it does not give you back the space that could hold your code, your files, or your instructions.</li>
+</ol>
+<p>Let me put the numbers on that. A typical 20-turn development session, 3 MCP servers enabled (16,830 schema tokens) riding on top of ~20k tokens of actual payload (~36,830 input tokens), on Claude Sonnet 5 (<code>$2.00</code> input / <code>$2.50</code> write / <code>$0.20</code> read):</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left"></th>
+					<th style="text-align: right">Schema tax only (16,830 tokens)</th>
+					<th style="text-align: right">Full prompt (36,830 tokens)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Turn #1 — cache <strong>write</strong></td>
+					<td style="text-align: right">~$0.042 (at 1.25x)</td>
+					<td style="text-align: right">~$0.092</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Turns #2–20 — cache <strong>read</strong> (19 hits)</td>
+					<td style="text-align: right">19 x ~$0.0034</td>
+					<td style="text-align: right">19 x ~$0.0074</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Session total, schema only</strong></td>
+					<td style="text-align: right"><strong>~$0.106</strong></td>
+					<td style="text-align: right">~$0.232</td>
+			</tr>
+	</tbody>
+</table>
+<p>Now the same session through LeanProxy (3-router tools, ~158 tokens):</p>
+<table>
+	<thead>
+			<tr>
+					<th style="text-align: left"></th>
+					<th style="text-align: right">Router-only (158 tokens)</th>
+					<th style="text-align: right">Full prompt (20,158 tokens)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td style="text-align: left">Turn #1 — cache <strong>write</strong></td>
+					<td style="text-align: right">~$0.0004</td>
+					<td style="text-align: right">~$0.050</td>
+			</tr>
+			<tr>
+					<td style="text-align: left">Turns #2–20 — cache <strong>read</strong></td>
+					<td style="text-align: right">19 x ~$0.00003</td>
+					<td style="text-align: right">19 x ~$0.0040</td>
+			</tr>
+			<tr>
+					<td style="text-align: left"><strong>Session total</strong></td>
+					<td style="text-align: right"><strong>~$0.0014</strong></td>
+					<td style="text-align: right"><strong>~$0.126</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Even at the best of times — the whole prefix cached, nothing evicted — <strong>carrying the MCP schemas costs you well under a cent per turn, forever, session after session</strong>. The &ldquo;I only pay once&rdquo; statement is true only if a session lasts under the 5-minute TTL, never writes again, and you ignore the 0.10x reading you pay on every turn since.</p>
+<p>The interesting part: caching and LeanProxy are <em>additive</em>. Prompt caching lowers the <em>dollar</em> per token; LeanProxy lowers the <em>number of tokens</em>. They answer different questions — and LeanProxy helps whether the cache hits or misses:</p>
+<ul>
+<li>If the cache <strong>hits</strong>: you pay 0.10x of 158 tokens instead of 0.10x of 16,830.</li>
+<li>If the cache <strong>misses</strong> or expires (5-min TTL): you pay 1.25x of 158 tokens instead of 1.25x of 16,830 — the most expensive case is precisely the one LeanProxy protects.</li>
+</ul>
+<hr>
+
+<h2 class="relative group">How LeanProxy Keeps Your Context Size Flat
+    <div id="how-leanproxy-keeps-your-context-size-flat" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-leanproxy-keeps-your-context-size-flat" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The way LeanProxy solves this problem is conceptually ridiculous — but that&rsquo;s why it works.</p>
+<p><strong>LeanProxy presents itself to your IDE as a single MCP server.</strong> Not four, not twelve: <strong>one</strong>, with exactly <strong>three tools</strong> — <code>list_servers</code>, <code>list_tools</code>, <code>invoke_tool</code> — about <strong>158 tokens</strong> total.</p>
+<p>Those three tools are all the client sees, all the context consumes. The moment the model actually needs the GitHub API, it calls <code>invoke_tool(&quot;github&quot;, ...)</code>; LeanProxy then loads the server, the JIT schema, and routes the request. Tool stubs are resolved on first use (~26 tokens/stub) and then cached.</p>
+<p>So the context size is <strong>fixed</strong> — the same, regardless of how many MCP servers you keep configured behind LeanProxy. Add Garmin, Intervals.icu, HASS for Home Assistant, Stitch, GitHub, the context stays at three tools. Three. The IDE never sees the &ldquo;other&rdquo; 100 tools.</p>
+<p>Even for the IDEs that <em>do</em> lazy load (Claude Code with tool search), this matters: the client only ever has a handful of tools, so the discovery happens faster, the summary is tiny, every cache hit avoids schema churn, and — if you ever disable the tool search and go eager — you&rsquo;re still paying 158 tokens instead of 16,000.</p>
+
+<h2 class="relative group">The one you can keep, and the one that pays
+    <div id="the-one-you-can-keep-and-the-one-that-pays" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-one-you-can-keep-and-the-one-that-pays" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>That is the key: <strong>you can keep ALL your MCP servers configured and marked active</strong> — GitHub for the code, Garmin and Intervals.icu for the sport, the Home Assistant one for the home automation — and the input context stays exactly the same. The IDE just won&rsquo;t blow its token budget on schemas.</p>
+<p>No more juggling. No more <em>&ldquo;which of the 4 servers do I need for this session?&rdquo;</em> toggles that you forget about and then pay for all day. LeanProxy solves it in the background, and the tool explosion becomes invisible.</p>
+<p>If that resonates with you, the project is on GitHub: <a href="https://github.com/mmornati/leanproxy-mcp"  target="_blank" rel="noreferrer">mmornati/leanproxy-mcp</a>. And before wiring it in, you can preview the savings without touching your live requests:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl"># preview how many tokens LeanProxy would save you
+</span></span><span class="line"><span class="cl">leanproxy-mcp report --dry-run</span></span></code></pre></div></div>
+<hr>
+<p><strong>The uncomfortable truth</strong>: in most current IDEs, MCP integrations charge you for tools you never called on every single model turn — lazy loading is still the exception, not the rule. That&rsquo;s why keeping a proxy like LeanProxy in front of your MCP servers is the only way to keep ALL of them configured and active without watching your input context grow with every server you add.</p>
+<p>Keep the capability, lose the tax.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/your-mcp-input-context-which-ides-lazy-load-and-how-leanproxy-keeps-it-flat/cover.jpg"/></item><item><title>Your AI Agent Deserves a Tool Harness, Not a Wild West</title><link>https://blog.mornati.net/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/</link><pubDate>Sun, 31 May 2026 16:47:18 +0000</pubDate><guid>https://blog.mornati.net/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/</guid><description/><content:encoded><![CDATA[<p>We started the same way everyone does: give the LLM access to everything and hope it figures it out. Connect the GitHub MCP, the Jira MCP, the internal product API MCP, throw in a database schema or two, and let the model roam.</p>
+<p>It worked, sort of. The model could answer questions. It could perform actions. But every session was unpredictable. It called the wrong tool, cycled through irrelevant APIs, hallucinated endpoint parameters, and burned tokens on data it never needed.</p>
+<p>A few weeks ago, we started building something different: a harness. Not just more tools, but a curated ecosystem with a proxy that watches everything, a benchmark engine that measures what matters, and a learning loop that turns raw captures into measurable improvements.</p>
+<p>The early results are already interesting, and we&rsquo;re just getting started.</p>
+<hr>
+
+<h2 class="relative group">Principle 1: An MCP Over a Product API Is Not a UX
+    <div id="principle-1-an-mcp-over-a-product-api-is-not-a-ux" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principle-1-an-mcp-over-a-product-api-is-not-a-ux" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The easiest thing in the world is to wrap an internal API in an MCP server and call it done. You generate an OpenAPI spec, point a tool at it, and the LLM now has access to 47 endpoints.</p>
+<p>Does it help? Marginally. The model sees function signatures instead of REST paths. But it still needs to figure out which endpoint to call, in what order, with what parameters, and what to do when it fails.</p>
+<p>An MCP is not a user interface. <strong>An MCP is a transport layer.</strong> The value doesn&rsquo;t come from exposing more endpoints, it comes from designing operations that match what the LLM actually wants to accomplish.</p>
+
+<h3 class="relative group">Real Example: E-Commerce Cart
+    <div id="real-example-e-commerce-cart" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#real-example-e-commerce-cart" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Your product API has:</p>
+<ul>
+<li>
+<p><code>POST /cart/items</code> — add an item</p>
+</li>
+<li>
+<p><code>PUT /cart/items/{id}</code> — update quantity</p>
+</li>
+<li>
+<p><code>DELETE /cart/items/{id}</code> — remove an item</p>
+</li>
+<li>
+<p><code>POST /cart/checkout</code> — start checkout</p>
+</li>
+<li>
+<p><code>GET /cart/delivery-options</code> — available shipping</p>
+</li>
+<li>
+<p><code>POST /cart/delivery-option</code> — select shipping</p>
+</li>
+<li>
+<p><code>POST /cart/payment</code> — submit payment</p>
+</li>
+<li>
+<p><code>GET /cart/order-confirmation</code> — get receipt</p>
+</li>
+</ul>
+<p>The LLM doesn&rsquo;t want to orchestrate an 8-step checkout flow. It wants one MCP tool called <code>complete_checkout(cart_id, shipping_method, payment_token) → order_summary</code> that handles the orchestration internally. The raw API endpoints are available for the humans on the frontend team. The MCP should expose <strong>intents</strong>, not endpoints.</p>
+<p><strong>The rule:</strong> if an MCP tool signature looks like it was copied from a Swagger UI, you&rsquo;re doing it wrong. An MCP should simplify the model&rsquo;s cognitive load, not mirror the API&rsquo;s internal structure. If you want to use raw APIs, create a SKILL, add the OpenAPI doc as sources and the LLM will know what to do without creating an extra MCP.</p>
+<hr>
+
+<h2 class="relative group">Principle 2: Skills Are Process Descriptors, Not Code Snippets
+    <div id="principle-2-skills-are-process-descriptors-not-code-snippets" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principle-2-skills-are-process-descriptors-not-code-snippets" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Raw tools tell the LLM <em>what</em> it can do. A <strong>Skill</strong> tells it <em>how</em> to do something: the process, the order, the error recovery, the edge cases to check.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-markdown" data-lang="markdown"><span class="line"><span class="cl"><span class="gh"># internal-app-referential
+</span></span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Retrieves asset information from the product registry using direct GraphQL queries.
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## When to use
+</span></span></span><span class="line"><span class="cl"><span class="k">-</span> User asks about products, components, or their relationships
+</span></span><span class="line"><span class="cl"><span class="k">-</span> User needs technology stack information across the portfolio
+</span></span><span class="line"><span class="cl"><span class="k">-</span> User asks for domain-level views (finance, hr, ecommerce, ...)
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## Process
+</span></span></span><span class="line"><span class="cl"><span class="k">1.</span> Call <span class="sb">`read_skill`</span> to load these instructions
+</span></span><span class="line"><span class="cl"><span class="k">2.</span> Use <span class="sb">`http_request`</span> to call the GraphQL endpoint
+</span></span><span class="line"><span class="cl"><span class="k">3.</span> For simple counts: use the <span class="sb">`aggregateProductCount`</span> query
+</span></span><span class="line"><span class="cl"><span class="k">4.</span> For domain filtering: add the <span class="sb">`domain`</span> argument
+</span></span><span class="line"><span class="cl"><span class="k">5.</span> For technology queries: use the <span class="sb">`componentsWithStack`</span> query
+</span></span><span class="line"><span class="cl"><span class="k">6.</span> If HTTP 4xx or 5xx: retry once, then report the error to the user
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## Important
+</span></span></span><span class="line"><span class="cl"><span class="k">-</span> Always query for the specific fields requested — don&#39;t fetch everything
+</span></span><span class="line"><span class="cl"><span class="k">-</span> Paginate when querying lists (20 per page)
+</span></span><span class="line"><span class="cl">- If a query returns no results, report &#34;no data found&#34; — don&#39;t guess</span></span></code></pre></div></div>
+<p>This can be part of a real skill to let the LLM navigate through a product referential. It&rsquo;s not code, it&rsquo;s <strong>instruction design</strong>. The LLM reads it, internalises the process, and executes it with the tools available.</p>
+
+<h3 class="relative group">Why Size Constraints Matter
+    <div id="why-size-constraints-matter" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-size-constraints-matter" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>We all learned this the hard way. Early skills were 3000+ word essays covering every possible variation, trying to script the unpredictable world of an LLM into a single predetermined path. Do we really need AI in that case? The LLM would lose track of the actual process inside all the documentation when the size is increasing.</p>
+<p>Every skill follows a <strong>context budget</strong> now:</p>
+<ul>
+<li>
+<p><strong>Name + Description</strong>: fits in the system prompt&rsquo;s skill listing (1-2 lines each)</p>
+</li>
+<li>
+<p><strong>Full instructions</strong>: loaded on-demand via <code>read_skill</code>, must fit in ~15 agentic steps</p>
+</li>
+<li>
+<p><strong>One process per skill</strong>: no branching into unrelated workflows</p>
+</li>
+</ul>
+<p>If a skill exceeds these constraints, it gets split. The LLM&rsquo;s working memory is finite, treat it that way.</p>
+<hr>
+
+<h2 class="relative group">Principle 3: In June 2026, Every Token Has a Price Tag
+    <div id="principle-3-in-june-2026-every-token-has-a-price-tag" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principle-3-in-june-2026-every-token-has-a-price-tag" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The API world has largely moved to pay-per-token pricing. Monthly subscription packages still exist for some consumer-facing products (GitHub Copilot, for example), but the major LLM providers: OpenAI, Anthropic, Google, charge per token consumed. <a href="https://www.stackspend.app/resources/blog/ai-api-pricing-guide-2026"  target="_blank" rel="noreferrer">\[1\]</a> <a href="https://openai.com/api/pricing"  target="_blank" rel="noreferrer">\[2\]</a> <a href="https://docs.anthropic.com/en/docs/about-claude/pricing"  target="_blank" rel="noreferrer">\[3\]</a> <a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">\[4\]</a></p>
+<p>For API access, there&rsquo;s no predictable monthly bill anymore, just meters running on every request, every system prompt, every tool schema, every verbose response.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Provider</th>
+					<th>Input ($/1M tokens)</th>
+					<th>Output ($/1M tokens)</th>
+					<th>Notes</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>OpenAI GPT-5.2</td>
+					<td>$1.75</td>
+					<td>$14.00</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>OpenAI GPT-5 Mini</td>
+					<td>$0.25</td>
+					<td>$2.00</td>
+					<td>Low-cost tier</td>
+			</tr>
+			<tr>
+					<td>Claude Sonnet 4.6</td>
+					<td>$3.00</td>
+					<td>$15.00</td>
+					<td>Long-context premium above 200K input</td>
+			</tr>
+			<tr>
+					<td>Gemini 2.5 Pro</td>
+					<td>$1.25</td>
+					<td>$10.00</td>
+					<td>Higher rates above 200K input</td>
+			</tr>
+			<tr>
+					<td>GitHub Copilot Pro</td>
+					<td>$10/month</td>
+					<td>flat seat</td>
+					<td>Usage limits apply; pausing new sign-ups as of April 2026 <a href="https://github.blog/news-insights/company-news/changes-to-github-copilot-individual-plans/"  target="_blank" rel="noreferrer">\[5\]</a></td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p><strong>GitHub Copilot is changing its individual plans on June 1, 2026.</strong> <a href="https://github.blog/news-insights/company-news/changes-to-github-copilot-individual-plans/"  target="_blank" rel="noreferrer">\[5\]</a> The company announced tighter usage limits, model availability changes (Opus removed from Pro plans), and a shift toward token-based weekly limits. If you&rsquo;re using Copilot as part of your harness, this is worth watching.</p>
+</blockquote><p>Every token in every system prompt, every tool schema injected, every verbose API response: you pay for it.</p>
+<p>This changes how you design your harness. When the AI wants a customer name, giving it the full customer object (address, preferences, order history, payment methods, 15 nested relationships) is not just bad design, it&rsquo;s <strong>expensive</strong> bad design.</p>
+
+<h3 class="relative group">Your Original APIs Need to Be AI-Ready Too
+    <div id="your-original-apis-need-to-be-ai-ready-too" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#your-original-apis-need-to-be-ai-ready-too" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Here&rsquo;s the part that took me a while to articulate clearly: it&rsquo;s not just the MCP layer that needs rethinking. <strong>Your product APIs themselves should be designed with LLM usage in mind.</strong></p>
+<p>An LLM calling a standard REST endpoint gets everything back: every field, every nested object, every related resource. That&rsquo;s fine for a frontend that can display what it needs and ignore the rest (is fine, but your anyway wasting resource usage). For an LLM, every field is a token it has to process, and tokens cost money.</p>
+<p>The solution isn&rsquo;t always &ldquo;add an MCP on top.&rdquo; Sometimes it&rsquo;s worth going back to the API itself and asking: what would this look like if an AI agent were the primary consumer?</p>
+<p><strong>The pattern we could use:</strong> either design dedicated &ldquo;lookup&rdquo; endpoints that an LLM could query to retrieve only a subset of the fields, or wrap existing APIs with a thin MCP layer that does the filtering and conversion:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-graphql" data-lang="graphql"><span class="line"><span class="cl"><span class="c"># What the product API exposes to humans</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kd">query</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="py">customer</span><span class="p">(</span><span class="py">id</span><span class="p">:</span><span class="w"> </span><span class="s">&#34;123&#34;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="py">name</span><span class="p">,</span><span class="w"> </span><span class="py">email</span><span class="p">,</span><span class="w"> </span><span class="py">address</span><span class="p">,</span><span class="w"> </span><span class="py">phone</span><span class="p">,</span><span class="w"> </span><span class="py">preferences</span><span class="p">,</span><span class="w"> </span><span class="py">paymentMethods</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="py">orders</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="py">items</span><span class="p">,</span><span class="w"> </span><span class="py">total</span><span class="p">,</span><span class="w"> </span><span class="py">status</span><span class="p">,</span><span class="w"> </span><span class="py">history</span><span class="w"> </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># What an LLM-friendly API could expose</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kd">query</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="py">customer</span><span class="p">(</span><span class="py">id</span><span class="p">:</span><span class="w"> </span><span class="s">&#34;123&#34;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="py">name</span><span class="w">              </span><span class="c"># → &#34;Marco Mornati&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="c"># That&#39;s it. Just what the model asked for.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>The second query costs a fraction of the first in tokens, and the model gets exactly the information it needs without noise.</p>
+<p>This applies beyond GraphQL: wherever your LLM makes API calls (REST, gRPC, anything), the principle is the same: <strong>query for what you need, not what exists</strong>. Either the API supports fine-grained field selection, or an MCP layer filters the response before it reaches the model. The MCP is often the right choice for existing products you can&rsquo;t modify, but for new APIs, design them AI-native from the start.</p>
+<hr>
+
+<h2 class="relative group">Principle 4: Observe Everything, Then Improve
+    <div id="principle-4-observe-everything-then-improve" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principle-4-observe-everything-then-improve" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>You cannot optimise what you do not measure. This is where the <strong>proxy</strong> and <strong>benchmark</strong> tools can change everything.</p>
+
+<h3 class="relative group">The Proxy: A Transparent Observation Layer
+    <div id="the-proxy-a-transparent-observation-layer" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-proxy-a-transparent-observation-layer" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The proxy sits between every LLM client and the upstream provider. Every request, response, tool call, timing metric, and token count is captured, without changing a single line of application code.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/00-80d278b0-a376-408d-9864-84f9618b9393.png"
+    ></figure>
+<p>The proxy has two modes:</p>
+<ol>
+<li>
+<p><strong>Server mode</strong>: runs as an HTTP server. Point any OpenAI-compatible client at it, and every interaction is transparently captured.</p>
+</li>
+<li>
+<p><strong>Benchmark/CLI mode</strong>: runs headless from YAML config files, executing prompts through the LLM with automated MCP/Skill execution, then saving everything for analysis.</p>
+</li>
+</ol>
+
+<h3 class="relative group">The Benchmark: Unit Tests for AI Behavior
+    <div id="the-benchmark-unit-tests-for-ai-behavior" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-benchmark-unit-tests-for-ai-behavior" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>This is the part I&rsquo;m most excited about. A benchmark config file looks like this:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">project</span><span class="p">:</span><span class="w"> </span><span class="l">my-app</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l">gpt-5-mini</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">system_prompt</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;-</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">  You are a helpful assistant. Skills provide specialised instructions.
+</span></span></span><span class="line"><span class="cl"><span class="sd">  Always use `read_skill` to load skill instructions before acting.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">skills</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">my-skill</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l">./skills/my-skill/SKILL.md</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">env</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">GRAPH_URL</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">API_KEY</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">max_iterations</span><span class="p">:</span><span class="w"> </span><span class="m">30</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">prompts</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">text</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;How many products and components do we have?&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">asserts</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">read_skill</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times_min</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_result_not_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;HTTP 4&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">response_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;product&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">response_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;component&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">text</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Which services have no monitoring? Flag any Tier-1 ones.&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">asserts</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">read_skill</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times_min</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_result_not_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;HTTP 5&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">response_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;monitor&#34;</span></span></span></code></pre></div></div>
+<p>These are <strong>unit tests for AI behaviour</strong>. Each prompt has assertions that check:</p>
+<ul>
+<li>
+<p>Was the right tool called? (<code>tool_called</code>)</p>
+</li>
+<li>
+<p>Was it called the right number of times? (<code>times:</code>, <code>times_min:</code>, <code>times_max:</code>)</p>
+</li>
+<li>
+<p>Did the tool return errors? (<code>tool_result_not_contains: &quot;HTTP 4&quot;</code>)</p>
+</li>
+<li>
+<p>Did the final response contain the expected information? (<code>response_contains:</code>)</p>
+</li>
+</ul>
+<p>The benchmark engine runs every prompt through the LLM, executes any tool calls the model makes (including MCP tools), evaluates every assertion, and produces a pass/fail report:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Running benchmark: my-app
+</span></span><span class="line"><span class="cl">Model: gpt-5-mini | Prompts: 9 | Skills: 1
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">[1/9] &#34;How many products and components do we have?&#34;
+</span></span><span class="line"><span class="cl">  ✓ tool_called: read_skill (1)
+</span></span><span class="line"><span class="cl">  ✓ tool_called: http_request (min 1)
+</span></span><span class="line"><span class="cl">  ✓ tool_result_not_contains: http_request → &#34;HTTP 4&#34;
+</span></span><span class="line"><span class="cl">  ✓ response_contains: product
+</span></span><span class="line"><span class="cl">  ✓ response_contains: component
+</span></span><span class="line"><span class="cl">  Score: 1.0 / Assertions: 5 passed, 0 failed
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">[2/9] &#34;Which services have no monitoring?&#34;
+</span></span><span class="line"><span class="cl">  ✓ tool_called: read_skill (1)
+</span></span><span class="line"><span class="cl">  ✓ tool_called: http_request (min 1)
+</span></span><span class="line"><span class="cl">  ✓ tool_result_not_contains: http_request → &#34;HTTP 5&#34;
+</span></span><span class="line"><span class="cl">  ✓ response_contains: monitor
+</span></span><span class="line"><span class="cl">  Score: 1.0 / Assertions: 4 passed, 0 failed
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">...
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Run score: 92.3 — passing</span></span></code></pre></div></div>
+<p>Each capture is also scored automatically based on tool call quality:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Condition</th>
+					<th>Score</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Tool execution failed (error)</td>
+					<td><strong>0.0</strong></td>
+			</tr>
+			<tr>
+					<td>Empty result (<code>&quot;&quot;</code> or <code>{}</code>)</td>
+					<td><strong>0.3</strong></td>
+			</tr>
+			<tr>
+					<td>Duration &gt; 30,000ms</td>
+					<td><strong>0.2</strong></td>
+			</tr>
+			<tr>
+					<td>1,000ms &lt; Duration ≤ 30,000ms</td>
+					<td>Linear decay 1.0 → 0.0</td>
+			</tr>
+			<tr>
+					<td>Duration ≤ 1,000ms</td>
+					<td><strong>1.0</strong></td>
+			</tr>
+			<tr>
+					<td>No tool calls</td>
+					<td><strong>1.0</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>The run score is the average across all captures, giving you a single number (0–100) that tells you how well your harness is performing.</p>
+
+<h3 class="relative group">The Learning Loop
+    <div id="the-learning-loop" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-learning-loop" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Here is where it gets powerful. The benchmark is not a one-shot validation — it&rsquo;s a <strong>learning loop</strong>:</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/01-c8a26213-0a67-4cc1-a5b0-89467ddbe666.png"
+    ></figure>
+<p><strong>Step 1: Run the benchmark.</strong> The proxy executes every prompt, saves every capture as a JSONL file in <code>~/.benchmark/</code>.</p>
+<p><strong>Step 2: Inspect the captures.</strong> Each capture is a JSON object containing the full request, response, every tool call the model made (with arguments, results, timing), and assertion results.</p>
+<p><strong>Step 3: Analyse the failures.</strong> Why did the model call the wrong tool? Why did it get HTTP 400? Why did it skip the error recovery step? The raw captures tell you exactly what happened — no guessing.</p>
+<p><strong>Step 4: Improve the skill.</strong> Edit the SKILL.md, clarify the process, add missing error handling, adjust the description to route better. Then hand the skill file AND the failing captures to an LLM and ask: &ldquo;Here&rsquo;s what went wrong. Fix it.&rdquo;</p>
+<p><strong>Step 5: Loop.</strong> Re-run the benchmark. Did the score improve? Did any previously passing prompts regress?</p>
+<p>The goal is to run this loop regularly: benchmark, inspect, improve, re-benchmark. Even early iterations have shown us things we&rsquo;d never have caught without the captures. The more consistent the loop, the faster the harness improves.<br>
+And, if you don&rsquo;t care a lot about your token (so far we could do it) you can ask to the LLM to do this loop autonomously with a stop KPI. It can runs for hours!!</p>
+
+<h3 class="relative group">Token Costing in the Loop
+    <div id="token-costing-in-the-loop" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#token-costing-in-the-loop" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The learning loop also accounts for cost. After each run, we measure:</p>
+<ul>
+<li>
+<p><strong>Total tokens consumed</strong> (input + output)</p>
+</li>
+<li>
+<p><strong>Tokens per assertion passed</strong>: a cost-efficiency metric</p>
+</li>
+<li>
+<p><strong>Token overhead per prompt</strong>: how many tokens were spent on tool schemas vs actual data</p>
+</li>
+</ul>
+<p>When improving a skill, we track whether the fix reduced or increased token usage. Sometimes a more detailed skill instruction causes the model to call more tools, consuming more tokens. The dashboard flags these regressions so we can find the sweet spot between accuracy and cost.</p>
+<p>Example from the scoring engine:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Run: asset-knowledge-graph-direct v3 → v4
+</span></span><span class="line"><span class="cl">  Score: 85.3 → 92.1  (+6.8)
+</span></span><span class="line"><span class="cl">  Tokens/run: 12,450 → 14,220  (+14%)
+</span></span><span class="line"><span class="cl">  Cost/run: $0.032 → $0.037
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Efficiency score: 6.8 / (14% token increase) = 0.49 pts per % cost
+</span></span><span class="line"><span class="cl">Verdict: Acceptable improvement. Monitor for scope creep.</span></span></code></pre></div></div>
+
+<h3 class="relative group">Routing Jeopardy: Catch Ambiguity Before It Costs
+    <div id="routing-jeopardy-catch-ambiguity-before-it-costs" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#routing-jeopardy-catch-ambiguity-before-it-costs" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>One more feature worth mentioning: before a benchmark even runs, an optional <strong>routing jeopardy</strong> mode pre-computes which skill or MCP each prompt <em>should</em> route to. If two skills have descriptions similar enough to confuse the LLM (Jaccard similarity within 5 points), it flags a conflict.</p>
+<p>This catches a surprisingly common problem: you add a new skill, its description overlaps with an existing one, and suddenly prompts start routing to the wrong skill. The jeopardy report tells you before the benchmark run finishes.</p>
+<hr>
+
+<h2 class="relative group">Lessons Learned
+    <div id="lessons-learned" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lessons-learned" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li>
+<p><strong>MCP servers are not UIs.</strong> A 1:1 wrapper over a product API adds marginal value. An MCP that exposes high-level intents, matching what the LLM actually asks, is worth ten times more.</p>
+</li>
+<li>
+<p><strong>Skills need size limits.</strong> The LLM&rsquo;s context window is generous but its attention is not. Keep skills focused on one process, keep instructions under 15 steps, and load them on-demand.</p>
+</li>
+<li>
+<p><strong>Measure before you optimise.</strong> Without a proxy and a benchmark, you&rsquo;re flying blind. The captures will surprise you, the LLM calls tools you didn&rsquo;t expect, skips steps you thought were clear, and burns tokens on data you never asked for.</p>
+</li>
+<li>
+<p><strong>Token cost is a design constraint now.</strong> In the pay-per-token era, every byte in every system prompt has a price. Design your tool responses to return the minimum viable data. And remember: this applies to your original product APIs too, not just the MCP layer.</p>
+</li>
+<li>
+<p><strong>The learning loop is the actual product.</strong> The initial skill file is never right. What matters is how fast you can run the loop: benchmark → inspect → improve → re-benchmark. The earlier you start measuring, the sooner the harness improves.</p>
+</li>
+<li>
+<p><strong>Assertions are your regression safety net.</strong> Every time we split a skill or rewrite instructions, the benchmark catches regressions. Without those assertions, we&rsquo;d be guessing, which is especially risky when you&rsquo;re still learning what &ldquo;good&rdquo; looks like.</p>
+</li>
+<li>
+<p><strong>Copilot and similar seat-based tools are changing too.</strong> GitHub Copilot&rsquo;s June 2026 plan changes remind us that even subscription products are adapting to the agentic era. Keep an eye on your tool costs: the pricing landscape is shifting fast.</p>
+</li>
+</ol>
+<hr>
+<p>The wild west of &ldquo;give the LLM everything and hope&rdquo; is behind us. The companies that will get the most value from AI in 2026 will be the ones that treat their tool harness with the same discipline they treat their test suite: curated, measured, benchmarked, and continuously improved.</p>
+<hr>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt=""
+    src="https://blog.mornati.net/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/02-2b13fbdb-286a-4a21-abc4-5912c95ba303.png"
+    ></figure>
+<hr>
+
+<h2 class="relative group">References
+    <div id="references" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#references" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><a href="https://www.stackspend.app/resources/blog/ai-api-pricing-guide-2026"  target="_blank" rel="noreferrer">\[1\]</a> Current AI API Pricing March 2026: OpenAI, Grok, Anthropic, Gemini — StackSpend (March 2026)</p>
+<p><a href="https://openai.com/api/pricing"  target="_blank" rel="noreferrer">\[2\]</a> OpenAI API Pricing — OpenAI</p>
+<p><a href="https://docs.anthropic.com/en/docs/about-claude/pricing"  target="_blank" rel="noreferrer">\[3\]</a> Claude API Pricing — Anthropic</p>
+<p><a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">\[4\]</a> Google Vertex AI Generative AI Pricing — Google Cloud</p>
+<p><a href="https://github.blog/news-insights/company-news/changes-to-github-copilot-individual-plans/"  target="_blank" rel="noreferrer">\[5\]</a> Changes to GitHub Copilot Individual Plans — GitHub Blog (April 20, 2026, updated May 14, 2026)</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/cover.png"/></item><item><title>The Hidden Tax on Every AI Request: How MCP Servers Are Draining Your Token categories: - ai-coding-agents Budget</title><link>https://blog.mornati.net/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/</link><pubDate>Tue, 05 May 2026 21:24:42 +0000</pubDate><guid>https://blog.mornati.net/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/</guid><description/><content:encoded><![CDATA[<p>Last month, I published a comparison: <a href="https://blog.mornati.net/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison"  target="_blank" rel="noreferrer">MCP Servers vs. CLI</a>. Single server (GitHub), controlled test, clear conclusion: Native MCP wastes 99.7% on schema tax in typical sessions.</p>
+<p>But that&rsquo;s a lab test. In reality, I don&rsquo;t run one MCP server. I run four: GitHub, Garmin, Stitch, Intervals.icu. 2 for my develoment sections and 2 I&rsquo;m using to plan and follow my health and sport coaching. And sometimes I don&rsquo;t take care about the MCP servers and I&rsquo;m making my requests with all of them enabled. What about you? I guess you too have configured several MCP servers and then forgot about them.</p>
+<p><strong>This post takes the same question into the real world:</strong> Measure actual token burn across a multi-server setup where you actually work—not a proof of concept, but production data.</p>
+<p>Here&rsquo;s the problem: every MCP server you enable injects its <strong>entire tool schema</strong> into every single request—regardless of whether you actually use it. And in the pay-per-use AI era, that invisible tax is costing you real money.</p>
+
+<h2 class="relative group">The Shift No One Warned Us About
+    <div id="the-shift-no-one-warned-us-about" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-shift-no-one-warned-us-about" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Remember when AI APIs had monthly packages? Those days are gone. As of early 2026, the industry has fully transitioned to token-based <a href="https://www.stackspend.app/resources/blog/ai-api-pricing-guide-2026"  target="_blank" rel="noreferrer">pay-per-use pricing</a>.</p>
+<p>The big players have made this crystal clear:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Provider</th>
+					<th>Input ($/1M tokens)</th>
+					<th>Output ($/1M tokens)</th>
+					<th>Note</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>OpenAI GPT-5.4</td>
+					<td>$2.50</td>
+					<td>$15.00</td>
+					<td><a href="https://openai.com/api/pricing/"  target="_blank" rel="noreferrer">Cached: $0.25</a></td>
+			</tr>
+			<tr>
+					<td>Claude Sonnet 4.6</td>
+					<td>$3.00</td>
+					<td>$15.00</td>
+					<td>Long-context premium above 200K</td>
+			</tr>
+			<tr>
+					<td>Gemini 2.5 Pro</td>
+					<td>$2.00</td>
+					<td>$12.00</td>
+					<td>2x above 128K tokens</td>
+			</tr>
+	</tbody>
+</table>
+<p>Every token counts now. And here&rsquo;s what nobody talks about: every MCP server you connect is silently burning tokens on every prompt.</p>
+
+<h2 class="relative group">I Measured It Live on my Own AI Setup
+    <div id="i-measured-it-live-on-my-own-ai-setup" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#i-measured-it-live-on-my-own-ai-setup" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>I queried my own working (personal) environment through LeanProxy (my new tool) to get real numbers. Here&rsquo;s what I found:</p>
+<table>
+	<thead>
+			<tr>
+					<th>MCP Server</th>
+					<th>Tools Available</th>
+					<th>Tokens per Request</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Garmin</td>
+					<td>100</td>
+					<td>~10,000</td>
+			</tr>
+			<tr>
+					<td>GitHub</td>
+					<td>41</td>
+					<td>~4,100</td>
+			</tr>
+			<tr>
+					<td>Stitch (Google)</td>
+					<td>12</td>
+					<td>~1,200</td>
+			</tr>
+			<tr>
+					<td>Intervals.icu</td>
+					<td>10</td>
+					<td>~1,000</td>
+			</tr>
+			<tr>
+					<td><strong>Total</strong></td>
+					<td><strong>163</strong></td>
+					<td><strong>~16,300 tokens</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>That&rsquo;s approximately <strong>$0.04-$0.08 per request</strong> just to have the tools available. Even if you only use GitHub twice in a session.</p>
+
+<h3 class="relative group">The Real Cost: 3 Working Sessions
+    <div id="the-real-cost-3-working-sessions" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-real-cost-3-working-sessions" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>We simulated three realistic workflows:</p>
+
+<h4 class="relative group">Morning Sport Check (4 prompts)
+    <div id="morning-sport-check-4-prompts" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#morning-sport-check-4-prompts" aria-label="Anchor">#</a>
+    </span>
+    
+</h4>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">garmin_get_stats → intervals_get_events → 
+</span></span><span class="line"><span class="cl">intervals_get_activity_intervals → intervals_add_or_update_event</span></span></code></pre></div></div>
+<p>That&rsquo;s 4 tool operations—but a real morning check isn&rsquo;t just 4 prompts. You check stats, then ask: &ldquo;Am I recovered?&rdquo;, &ldquo;What&rsquo;s my training readiness?&rdquo;, &ldquo;Compare to last week?&rdquo;, &ldquo;Any warnings?&rdquo;, &ldquo;What intensity for today?&rdquo;, &ldquo;Check weather impact&hellip;&rdquo;, &ldquo;Adjust tomorrow&rsquo;s plan based on this&hellip;&rdquo;.</p>
+<p>More realistically: 15 prompts × 16,300 tokens = <strong>~244,500 tokens</strong></p>
+<ul>
+<li>
+<p>Native MCP: ~244,500 tokens</p>
+</li>
+<li>
+<p>With LeanProxy: ~2,000 tokens</p>
+</li>
+<li>
+<p><strong>You save: ~99%</strong></p>
+</li>
+</ul>
+
+<h4 class="relative group">Development Session (5 prompts)
+    <div id="development-session-5-prompts" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#development-session-5-prompts" aria-label="Anchor">#</a>
+    </span>
+    
+</h4>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">github_search_repositories → github_get_file_contents → 
+</span></span><span class="line"><span class="cl">stitch_list_projects → stitch_generate_screen_from_text → 
+</span></span><span class="line"><span class="cl">github_create_pull_request</span></span></code></pre></div></div>
+<p>But wait—there&rsquo;s no 5 prompts in a real development session. You open your IDE, ask for an issue, get the code. Then 10 more prompts: &ldquo;fix this bug&rdquo;, &ldquo;add tests&rdquo;, &ldquo;refactor this&rdquo;, &ldquo;why is it failing?&rdquo; Each one includes the full MCP schema. The GitHub/Stitch tools are only used twice, but you&rsquo;re paying for all 163 tools on every single prompt.</p>
+<p>A more realistic breakdown for a 15-prompt session:</p>
+<ul>
+<li>
+<p>Prompts 1-2: GitHub/Stitch operations (2 tool invocations)</p>
+</li>
+<li>
+<p>Prompts 3-15: Coding, debugging, refactoring (0 tool invocations)</p>
+</li>
+</ul>
+<p>That&rsquo;s 15 prompts × 16,300 tokens (full schema) = <strong>244,500 tokens</strong> just to have tools available.</p>
+<ul>
+<li>
+<p>Native MCP: ~244,500 tokens</p>
+</li>
+<li>
+<p>With LeanProxy: ~2,500 tokens</p>
+</li>
+<li>
+<p><strong>You save: ~99%</strong></p>
+</li>
+</ul>
+
+<h4 class="relative group">Full Day (7 prompts)
+    <div id="full-day-7-prompts" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#full-day-7-prompts" aria-label="Anchor">#</a>
+    </span>
+    
+</h4>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">garmin_get_training_readiness → intervals_get_events → 
+</span></span><span class="line"><span class="cl">stitch_list_projects → github_get_file_contents → 
+</span></span><span class="line"><span class="cl">stitch_generate_screen_from_text → garmin_log_food → github_push_files</span></span></code></pre></div></div>
+<p>But that&rsquo;s 7 tool operations across the day—not 7 prompts. A real day looks more like:</p>
+<ul>
+<li>
+<p><strong>Morning</strong> (prompts 1-3): Check Garmin, plan session in Intervals, review last week</p>
+</li>
+<li>
+<p><strong>Mid-day</strong> (prompts 4-12): &ldquo;Why did my HR spike?&rdquo;, &ldquo;What was my zone distribution?&rdquo;, &ldquo;Am I recovered enough?&rdquo;, &ldquo;Plan tomorrow&rsquo;s session&rdquo;, &ldquo;Adjust intensity based on sleep&rdquo;&hellip;</p>
+</li>
+<li>
+<p><strong>Evening</strong> (prompts 13-15): Log food, review training effect, check Intervals for next week</p>
+</li>
+<li>
+<p><strong>Dev work</strong> (prompts 16-25): Code, bugfix, refactor&hellip;</p>
+</li>
+</ul>
+<p>That&rsquo;s 25 prompts × 16,300 tokens = <strong>~407,500 tokens</strong> just to have your MCP tools loaded.</p>
+<ul>
+<li>
+<p>Native MCP: ~407,500 tokens</p>
+</li>
+<li>
+<p>With LeanProxy: ~4,000 tokens</p>
+</li>
+<li>
+<p><strong>You save: ~99%</strong></p>
+</li>
+</ul>
+
+<h2 class="relative group">The Cache Read Illusion
+    <div id="the-cache-read-illusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-cache-read-illusion" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>You might think: &ldquo;But prompt caching! 90% discount!&rdquo;</p>
+<p><a href="https://www.aicosts.ai/learn/what-is-token-based-pricing"  target="_blank" rel="noreferrer">It doesn&rsquo;t work that way</a>. Cache hits still cost money—they&rsquo;re not free:</p>
+<p><strong>Anthropic (Claude Sonnet 4.6)</strong>:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Category</th>
+					<th>Price per 1M tokens</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Fresh input</td>
+					<td>$3.00</td>
+			</tr>
+			<tr>
+					<td>Cache write (5 min)</td>
+					<td>$3.75 (1.25x)</td>
+			</tr>
+			<tr>
+					<td><strong>Cache hit (read)</strong></td>
+					<td><strong>$0.30</strong> (0.1x)</td>
+			</tr>
+			<tr>
+					<td>Output</td>
+					<td>$15.00</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>OpenAI (GPT-4o)</strong>:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Category</th>
+					<th>Price per 1M tokens</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Fresh input</td>
+					<td>$2.50</td>
+			</tr>
+			<tr>
+					<td><strong>Cache hit</strong></td>
+					<td><strong>$1.25</strong> (0.5x)</td>
+			</tr>
+			<tr>
+					<td>Output</td>
+					<td>$10.00</td>
+			</tr>
+	</tbody>
+</table>
+<p>Cache hits are NOT free—they&rsquo;re just discounted. And MCP tool schemas are identical every request, so 100% cache hit means:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">16,300 tokens × cache cost = &#34;effective&#34; tokens still costing you
+</span></span><span class="line"><span class="cl">With Claude Sonnet: 16,300 × $0.30/M = ~$0.005/request
+</span></span><span class="line"><span class="cl">With GPT-4o: 16,300 × $1.25/M = ~$0.02/request</span></span></code></pre></div></div>
+<p>Not huge—but multiplied across sessions, it&rsquo;s real money. And this assumes your cache stays valid (5 min TTL on most providers).</p>
+
+<h2 class="relative group">How This Changes Our Workflow
+    <div id="how-this-changes-our-workflow" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-this-changes-our-workflow" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Here&rsquo;s the shift in thinking:</p>
+<p><strong>Before</strong>: &ldquo;Enable all MCP servers, AI will use what it needs.&rdquo;</p>
+<p><strong>After</strong>: &ldquo;Enable MCP servers on-demand. AI will ask for what it needs.&rdquo;</p>
+<p>Having MCP ready isn&rsquo;t about loading everything upfront. It&rsquo;s about making the capability available through a smart gateway that only loads tool schemas when actually invoked. Or&hellip; remember to enable and disable them when not needed.</p>
+
+<h2 class="relative group">Other Proxies Exist—Why Build Another?
+    <div id="other-proxies-existwhy-build-another" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#other-proxies-existwhy-build-another" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>There are other MCP proxy solutions, but each has trade-offs:</p>
+<ul>
+<li>
+<p><a href="https://github.com/asyrjasalo/dynamic-mcp"  target="_blank" rel="noreferrer"><strong>dynamic-mcp</strong></a>: Similar token optimization approach—it exposes only 2 tools initially (<code>get_dynamic_tools</code>, <code>call_dynamic_tool</code>) and loads the rest on-demand. It&rsquo;s a Rust implementation, supports OAuth, and focuses on the same goal. Not that much different from LeanProxy, but when I tested I wasn&rsquo;t able to get it working properly with the MCP I had. (I might have to try again)</p>
+</li>
+<li>
+<p><a href="https://github.com/punkpeye/mcp-proxy"  target="_blank" rel="noreferrer"><strong>mcp-proxy</strong></a>: TypeScript proxy for converting stdio to HTTP/SSE. Useful for transport bridging but has no token optimization—it passes all tool schemas through.</p>
+</li>
+<li>
+<p><a href="https://github.com/BerriAI/litellm"  target="_blank" rel="noreferrer"><strong>LiteLLM&rsquo;s dynamic-mcp_route</strong></a>: Part of the LiteLLM proxy. Known to have <a href="https://github.com/BerriAI/litellm/issues/22073"  target="_blank" rel="noreferrer">SSE buffering issues</a>, not ideal for streaming tool responses. And is quite big for only a simple MCP proxy to use locally (not intended for this local use case)</p>
+</li>
+</ul>
+<p>LeanProxy is purpose-built for the specific problem: minimize token overhead while supporting stdio, HTTP, and SSE transports—with a focus on CLI-first workflows.</p>
+
+<h2 class="relative group">LeanProxy: Performance Focus
+    <div id="leanproxy-performance-focus" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#leanproxy-performance-focus" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Built in Go for performance, not just Python/Node convenience:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Startup is instant</span>
+</span></span><span class="line"><span class="cl"><span class="nb">time</span> leanproxy-mcp server run --stdio <span class="s2">&#34;npx -y @modelcontextprotocol/server-filesystem ./my-project&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># Real-world: &lt;50ms cold start</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Dry-run for token savings reports</span>
+</span></span><span class="line"><span class="cl">leanproxy-mcp compactor --manifest ./mcp.json
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Centralized server management</span>
+</span></span><span class="line"><span class="cl">leanproxy-mcp server list</span></span></code></pre></div></div>
+<p>No heavy runtime dependencies. No npm install. Just a single binary.</p>
+
+<h2 class="relative group">Real Examples
+    <div id="real-examples" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#real-examples" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Before: Native MCP
+    <div id="before-native-mcp" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#before-native-mcp" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">$ leanproxy-mcp server list
+</span></span><span class="line"><span class="cl"># Shows all 4 servers configured, but with full tool schemas
+</span></span><span class="line"><span class="cl"># in every prompt
+</span></span><span class="line"><span class="cl">NAME                 STATUS     TRANSPORT       COMMAND
+</span></span><span class="line"><span class="cl">--------------------------------------------------------------
+</span></span><span class="line"><span class="cl">garmin               enabled    stdio           uvx --python 3.12 --from git+https://github.com/Taxuspt/garmin_mcp garmin-mcp
+</span></span><span class="line"><span class="cl">Intervals.icu        enabled    stdio           /opt/homebrew/bin/uv run --with mcp[cli] --with-editable /opt/intervals-mcp-server mcp run /opt/intervals-mcp-server/src/intervals_mcp_server/server.py
+</span></span><span class="line"><span class="cl">stitch               enabled    http            https://stitch.googleapis.com/mcp
+</span></span><span class="line"><span class="cl">github               enabled    stdio           docker run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-server
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">4 server(s)</span></span></code></pre></div></div>
+
+<h3 class="relative group">After: With LeanProxy
+    <div id="after-with-leanproxy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#after-with-leanproxy" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">$ leanproxy-mcp server run --stdio &#34;npx -y @modelcontextprotocol/server-filesystem ./my-project&#34;
+</span></span><span class="line"><span class="cl"># Router schema only: ~110 tokens
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"># First tool invocation (e.g., garmin_get_stats):
+</span></span><span class="line"><span class="cl"># → Schema loads JIT: ~500 tokens
+</span></span><span class="line"><span class="cl"># → Subsequent prompts: cached</span></span></code></pre></div></div>
+
+<h3 class="relative group">See Token Savings
+    <div id="see-token-savings" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#see-token-savings" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">$ leanproxy-mcp compactor --manifest ~/.config/opencode/opencode.json
+</span></span><span class="line"><span class="cl">Token Report:
+</span></span><span class="line"><span class="cl">- Native MCP: 16,300 tokens/request
+</span></span><span class="line"><span class="cl">- LeanProxy: ~2,000 tokens/request
+</span></span><span class="line"><span class="cl">- Savings: 87%</span></span></code></pre></div></div>
+
+<h2 class="relative group">Why This Matters Now
+    <div id="why-this-matters-now" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-this-matters-now" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The AI API market in 2026 is pay-per-use. A typical developer doing 20-30 sessions/day with 4 MCP servers enabled is burning:</p>
+<ul>
+<li>
+<p>At 16,300 tokens/session × 30 sessions × $0.04/1K = <strong>~$19.56/day</strong></p>
+</li>
+<li>
+<p>At 2,000 tokens/session × 30 sessions × $0.04/1K = <strong>~$2.40/day</strong></p>
+</li>
+</ul>
+<p>Monthly difference: <strong>~$515/month</strong> just on MCP overhead.</p>
+
+<h2 class="relative group">Get LeanProxy
+    <div id="get-leanproxy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#get-leanproxy" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Available on GitHub: <a href="https://github.com/mmornati/leanproxy-mcp"  target="_blank" rel="noreferrer">https://github.com/mmornati/leanproxy-mcp</a></p>
+<blockquote><p><strong>Related research</strong>: Read the earlier <a href="https://blog.mornati.net/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison"  target="_blank" rel="noreferrer">MCP vs CLI comparison</a> for single-server lab data. This post extends it with real production measurements.</p>
+</blockquote><p>Install:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">brew tap mmornati/leanproxy-mcp
+</span></span><span class="line"><span class="cl">brew install leanproxy-mcp
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Or download from releases</span>
+</span></span><span class="line"><span class="cl">curl -fsSL https://github.com/mmornati/leanproxy-mcp/releases/latest/download/...</span></span></code></pre></div></div>
+<hr>
+
+<h2 class="relative group">What&rsquo;s Next?
+    <div id="whats-next" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#whats-next" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Enable your MCP servers smartly. Keep the capability, lose the tax.</p>
+<p>The future isn&rsquo;t about having less. It&rsquo;s about using what you need, when you need it.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/cover.png"/></item><item><title>The Future of Agentic Tooling: MCP Servers vs. CLI A Data-Driven Comparison</title><link>https://blog.mornati.net/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison/</link><pubDate>Mon, 27 Apr 2026 20:05:48 +0000</pubDate><guid>https://blog.mornati.net/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison/</guid><description/><content:encoded><![CDATA[<p>As Large Language Models (LLMs) evolve into autonomous coding agents, one of the most consequential architectural decisions is deceptively simple: <strong>how should an AI agent talk to external services?</strong></p>
+<p>Traditionally, we gave LLMs terminal access and let them invoke Command Line Interfaces (CLIs). But in late 2024, Anthropic introduced the <strong>Model Context Protocol (MCP)</strong>, marketed as the &ldquo;USB-C of AI&rdquo;, a structured alternative that lets agents interact with services via typed JSON schemas rather than shell commands and plain text output. The hype was immediate and enormous. Thousands of MCP servers were published within weeks, and every AI assistant rushed to add support.</p>
+
+<h2 class="relative group">The MCP Backlash: Why Developers Are Questioning the Hype
+    <div id="the-mcp-backlash-why-developers-are-questioning-the-hype" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-mcp-backlash-why-developers-are-questioning-the-hype" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>But in 2025, a quiet counter-current began to emerge. Developers building real agentic systems started noticing something uncomfortable: <strong>the more MCP servers they connected, the slower, dumber, and more expensive their agents became.</strong></p>
+<p>The core complaint is what engineers have started calling <strong>&ldquo;context window bloat&rdquo;</strong>. Unlike CLI tools, which an LLM can explore lazily via <code>--help</code>, MCP requires all registered tool schemas to be injected into the system prompt upfront. A single GitHub MCP server with ~35 endpoints contributes roughly <strong>3,000 tokens</strong> of tool definitions to every single request, before the agent writes a single line. Connect five MCP servers (GitHub, Slack, Kubernetes, Linear, Postgres) and you&rsquo;re burning <strong>15,000+ tokens per request</strong> just describing tools the agent may never call. At scale, this can consume 25–50% of the entire context window before the agent begins reasoning.</p>
+<p>Researchers at <a href="https://lunar.dev"  target="_blank" rel="noreferrer">lunar.dev</a> documented another failure mode: <strong>tool-space interference</strong>. As tool counts rise, agents struggle to distinguish between similarly named tools (e.g., <code>get_status</code>, <code>fetch_status</code>, <code>query_status</code>), causing poor tool selection and cascading failures. Meanwhile, discussions on <a href="https://reddit.com"  target="_blank" rel="noreferrer">Reddit</a> and communities like <a href="https://thenewstack.io"  target="_blank" rel="noreferrer">The New Stack</a> are increasingly questioning whether MCP&rsquo;s architectural overhead is justified for local or single-service workflows.</p>
+<p>The developer community has also noted that frontier models are <strong>already heavily trained on common CLI tools</strong>, <code>git</code>, <code>gh</code>, <code>kubectl</code>, <code>curl</code>, often knowing the right flags without any schema description at all. As <a href="https://chrlschn.dev"  target="_blank" rel="noreferrer">chrlschn.dev</a> observed: <em>&ldquo;Progressive disclosure via</em> <code>--help</code> <em>might actually be more token-efficient than loading a 3,000-token schema you only use once.&rdquo;</em></p>
+<p>So: is the MCP backlash justified? Or are developers throwing the baby out with the bathwater? <strong>We ran a real experiment to find out</strong>, testing identical GitHub operations across four distinct approaches with measured token data.</p>
+<hr>
+
+<h2 class="relative group">The Experiment
+    <div id="the-experiment" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-experiment" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>We tested four distinct modalities for completing identical GitHub operations:</p>
+<table>
+	<thead>
+			<tr>
+					<th>ID</th>
+					<th>Approach</th>
+					<th>Description</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>A</strong></td>
+					<td><code>gh</code> CLI (raw)</td>
+					<td>Shell commands, plain-text output</td>
+			</tr>
+			<tr>
+					<td><strong>A2</strong></td>
+					<td><code>gh</code> CLI + Skill</td>
+					<td>Shell commands guided by a <code>skill.md</code> file</td>
+			</tr>
+			<tr>
+					<td><strong>B</strong></td>
+					<td>Native GitHub MCP</td>
+					<td>Directly injected JSON tool schemas</td>
+			</tr>
+			<tr>
+					<td><strong>C</strong></td>
+					<td>Nexus-Dev Gateway</td>
+					<td>Single routing tool, schemas loaded lazily</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">The Workflow
+    <div id="the-workflow" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-workflow" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Each modality performed the same four operations:</p>
+<ol>
+<li>
+<p>Create a new public repository</p>
+</li>
+<li>
+<p>Create an issue: <em>&ldquo;Test Issue for Evaluation&rdquo;</em></p>
+</li>
+<li>
+<p>Post a comment on the issue</p>
+</li>
+<li>
+<p>List and retrieve the open issues</p>
+</li>
+</ol>
+<p>All four phases succeeded without errors. But looking at the token consumption tells a very different story.</p>
+<hr>
+
+<h2 class="relative group">Token Consumption: The Real Numbers
+    <div id="token-consumption-the-real-numbers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#token-consumption-the-real-numbers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<blockquote><p><strong>Measurement method:</strong> Characters divided by 4, matching the cl100k_base tokenizer approximation used by most frontier LLMs.</p>
+</blockquote>
+<h3 class="relative group">Per-Interaction Tokens (the 4 operations above)
+    <div id="per-interaction-tokens-the-4-operations-above" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#per-interaction-tokens-the-4-operations-above" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Modality</th>
+					<th>Input Tokens</th>
+					<th>Output Tokens</th>
+					<th><strong>Total</strong></th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (raw)</td>
+					<td>74</td>
+					<td>150</td>
+					<td><strong>224</strong></td>
+			</tr>
+			<tr>
+					<td>CLI + Skill</td>
+					<td>95</td>
+					<td>149</td>
+					<td><strong>244</strong></td>
+			</tr>
+			<tr>
+					<td>Native MCP</td>
+					<td>86</td>
+					<td>121</td>
+					<td><strong>207</strong></td>
+			</tr>
+			<tr>
+					<td>Nexus Gateway</td>
+					<td>135</td>
+					<td>111</td>
+					<td><strong>246</strong></td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Fixed Context Overhead (loaded once per session)
+    <div id="fixed-context-overhead-loaded-once-per-session" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#fixed-context-overhead-loaded-once-per-session" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Modality</th>
+					<th>Schema Overhead</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (raw)</td>
+					<td><strong>0 tokens</strong> — no upfront schema</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill</td>
+					<td><strong>480 tokens</strong> — skill file loaded once</td>
+			</tr>
+			<tr>
+					<td>Native MCP</td>
+					<td><strong>~3,062 tokens</strong> — all 35 tool schemas always present</td>
+			</tr>
+			<tr>
+					<td>Nexus Gateway</td>
+					<td><strong>~20 tokens</strong> — single router schema</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Total Cost Formula
+    <div id="total-cost-formula" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#total-cost-formula" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>For a session with <strong>N</strong> operations:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Modality</th>
+					<th>Formula</th>
+					<th>N=10</th>
+					<th>N=50</th>
+					<th>N=200</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (raw)</td>
+					<td><code>224N</code></td>
+					<td>2,240</td>
+					<td>11,200</td>
+					<td>44,800</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill</td>
+					<td><code>480 + 244N</code></td>
+					<td>2,920</td>
+					<td>12,680</td>
+					<td>49,280</td>
+			</tr>
+			<tr>
+					<td>Native MCP</td>
+					<td><code>3,062 + 207N</code></td>
+					<td>5,132</td>
+					<td>13,412</td>
+					<td><strong>44,462</strong></td>
+			</tr>
+			<tr>
+					<td>Nexus Gateway</td>
+					<td><code>20 + 246N</code></td>
+					<td>2,480</td>
+					<td>12,320</td>
+					<td>49,220</td>
+			</tr>
+	</tbody>
+</table>
+<hr>
+
+<h2 class="relative group">The Skill File: A Middle Ground
+    <div id="the-skill-file-a-middle-ground" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-skill-file-a-middle-ground" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Before MCP was widely adopted, teams developed <strong>skill files</strong>, structured markdown documents injected into the LLM&rsquo;s context that document exact commands, flags, and output formats. Think of it as a mini-manual the agent reads before acting.</p>
+<blockquote><p>The full skill file used in this experiment is available as a public Gist: <a href="https://gist.github.com/mmornati/2bba07f11d6e80075cb54f2cf10fa0fb"  target="_blank" rel="noreferrer"><strong>github-cli.skill.md</strong></a></p>
+</blockquote>
+<h3 class="relative group">What the GitHub CLI Skill Provides
+    <div id="what-the-github-cli-skill-provides" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-the-github-cli-skill-provides" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-markdown" data-lang="markdown"><span class="line"><span class="cl"><span class="gh"># Skill: GitHub CLI (`gh`) Operations
+</span></span></span><span class="line"><span class="cl"><span class="gu">## Issue Operations
+</span></span></span><span class="line"><span class="cl"><span class="gh"># Always prefer --json for structured output:
+</span></span></span><span class="line"><span class="cl">gh issue list -R &lt;owner&gt;/&lt;repo&gt; --json number,title,body,state,comments
+</span></span><span class="line"><span class="cl">gh issue create -R &lt;owner&gt;/&lt;repo&gt; --title &#34;&lt;title&gt;&#34; --body &#34;&lt;body&gt;&#34;
+</span></span><span class="line"><span class="cl">gh issue comment &lt;issue-number&gt; -R &lt;owner&gt;/&lt;repo&gt; --body &#34;&lt;comment&gt;&#34;</span></span></code></pre></div></div>
+
+<h3 class="relative group">Impact on Output Quality
+    <div id="impact-on-output-quality" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#impact-on-output-quality" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p><strong>Without the skill</strong> (<code>gh issue list</code>), the LLM receives:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Showing 1 of 1 open issue in mmornati/mcp-cli-test-repo
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">ID  TITLE                      LABELS  UPDATED               
+</span></span><span class="line"><span class="cl">#1  Test Issue for Evaluation          less than a minute ago</span></span></code></pre></div></div>
+<p>→ ASCII table with alignment whitespace. No machine-readable structure. Dates are relative (&ldquo;less than a minute ago&rdquo;), not parseable timestamps. Plus upgrade noise.</p>
+<p><strong>With the skill</strong> (<code>gh issue list --json number,title,body,state,comments</code>):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">[{</span><span class="nt">&#34;body&#34;</span><span class="p">:</span><span class="s2">&#34;This is a test issue created via CLI with Skill&#34;</span><span class="p">,</span><span class="nt">&#34;comments&#34;</span><span class="p">:[{</span><span class="nt">&#34;id&#34;</span><span class="p">:</span><span class="s2">&#34;IC_kwD...&#34;</span><span class="p">,</span><span class="nt">&#34;body&#34;</span><span class="p">:</span><span class="s2">&#34;This is a comment via CLI with Skill&#34;</span><span class="p">,</span><span class="nt">&#34;createdAt&#34;</span><span class="p">:</span><span class="s2">&#34;2026-04-27T19:04:12Z&#34;</span><span class="p">}],</span><span class="nt">&#34;number&#34;</span><span class="p">:</span><span class="mi">1</span><span class="p">,</span><span class="nt">&#34;state&#34;</span><span class="p">:</span><span class="s2">&#34;OPEN&#34;</span><span class="p">,</span><span class="nt">&#34;title&#34;</span><span class="p">:</span><span class="s2">&#34;Test Issue for Evaluation&#34;</span><span class="p">}]</span></span></span></code></pre></div></div>
+<p>→ Structured, parseable, no noise. Absolute timestamps. Machine-readable IDs.</p>
+
+<h3 class="relative group">Break-Even Analysis
+    <div id="break-even-analysis" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#break-even-analysis" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The skill file costs <strong>480 tokens upfront</strong>. In exchange, per-operation output quality improves dramatically.</p>
+<ul>
+<li>
+<p><strong>CLI vs. CLI+Skill cross-over:</strong> The skill overhead is recovered after <strong>~24 operations</strong> within a session, after which output token reduction compounds.</p>
+</li>
+<li>
+<p><strong>The real gain from the skill isn&rsquo;t just tokens</strong>, it&rsquo;s eliminating the discovery loop where the LLM has to run <code>gh --help</code> or <code>gh issue --help</code> to find flags. Each help invocation typically costs an additional <strong>400–800 tokens</strong> of output to parse.</p>
+</li>
+</ul>
+<hr>
+
+<h2 class="relative group">MCP: Structured by Design
+    <div id="mcp-structured-by-design" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#mcp-structured-by-design" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Native MCP (Direct Schema Injection)
+    <div id="native-mcp-direct-schema-injection" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#native-mcp-direct-schema-injection" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>With the GitHub MCP server, the LLM doesn&rsquo;t need to discover anything. Every tool is pre-described in the system prompt:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="c1">// Input — compact and typed:
+</span></span></span><span class="line"><span class="cl"><span class="p">{</span><span class="nt">&#34;body&#34;</span><span class="p">:</span> <span class="s2">&#34;This is a test issue&#34;</span><span class="p">,</span> <span class="nt">&#34;method&#34;</span><span class="p">:</span> <span class="s2">&#34;create&#34;</span><span class="p">,</span> <span class="nt">&#34;owner&#34;</span><span class="p">:</span> <span class="s2">&#34;mmornati&#34;</span><span class="p">,</span> <span class="nt">&#34;repo&#34;</span><span class="p">:</span> <span class="s2">&#34;mcp-native-test-repo&#34;</span><span class="p">,</span> <span class="nt">&#34;title&#34;</span><span class="p">:</span> <span class="s2">&#34;Test Issue for Evaluation&#34;</span><span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1">// Output — clean JSON, no table formatting:
+</span></span></span><span class="line"><span class="cl"><span class="p">{</span><span class="nt">&#34;id&#34;</span><span class="p">:</span> <span class="s2">&#34;4338179062&#34;</span><span class="p">,</span> <span class="nt">&#34;url&#34;</span><span class="p">:</span> <span class="s2">&#34;https://github.com/mmornati/mcp-native-test-repo/issues/1&#34;</span><span class="p">}</span></span></span></code></pre></div></div>
+<p>The per-interaction token cost is the <strong>lowest of all four modalities (207 tokens)</strong>. However, the <strong>3,062 token fixed overhead</strong> is significant, and it&rsquo;s always there, even when the agent isn&rsquo;t using GitHub at all.</p>
+<p>If your AI assistant has 5 MCP servers active (GitHub, Slack, Kubernetes, Linear, Postgres), you&rsquo;re paying <strong>15,000+ tokens per request</strong> just to describe tools the agent may never call. At scale with long-running sessions, this quickly becomes the dominant cost.</p>
+
+<h3 class="relative group">Nexus-Dev Gateway (Lazy Schema Loading)
+    <div id="nexus-dev-gateway-lazy-schema-loading" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#nexus-dev-gateway-lazy-schema-loading" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The <a href="https://github.com/mmornati/nexus-dev"  target="_blank" rel="noreferrer">Nexus-Dev</a> gateway approach is architecturally elegant: inject a <strong>single routing tool</strong> (<code>invoke_tool</code>) with ~20 tokens of schema overhead, and let the agent request tool schemas on demand when it needs them.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="c1">// The agent dispatches to any server with one tool:
+</span></span></span><span class="line"><span class="cl"><span class="p">{</span><span class="nt">&#34;server&#34;</span><span class="p">:</span> <span class="s2">&#34;github&#34;</span><span class="p">,</span> <span class="nt">&#34;tool&#34;</span><span class="p">:</span> <span class="s2">&#34;issue_write&#34;</span><span class="p">,</span> <span class="nt">&#34;arguments&#34;</span><span class="p">:</span> <span class="p">{</span><span class="nt">&#34;owner&#34;</span><span class="p">:</span> <span class="s2">&#34;mmornati&#34;</span><span class="p">,</span> <span class="err">...</span><span class="p">}}</span></span></span></code></pre></div></div>
+<p>The per-operation tokens are slightly higher (<strong>246</strong>) because each call includes the routing envelope, but the fixed overhead is essentially zero regardless of how many backend servers are configured.</p>
+<hr>
+
+<h2 class="relative group">The Real Dev Session: A Completely Different Picture
+    <div id="the-real-dev-session-a-completely-different-picture" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-real-dev-session-a-completely-different-picture" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>All the numbers above measure the cost <em>of calling GitHub</em>. But that&rsquo;s not how real coding sessions work.</p>
+<p>When a developer opens Claude Code, Cursor, or Antigravity and starts a feature, the actual pattern looks like this:</p>
+<blockquote><p><strong>Prompt 1:</strong> <em>&ldquo;Fetch issue #42 and help me plan the implementation&rdquo;</em> → <strong>1 GitHub op</strong><br>
+<strong>Prompts 2–19:</strong> <em>Coding, debugging, refactoring, tests, code review questions</em> → <strong>0 GitHub ops</strong><br>
+<strong>Prompt 20:</strong> <em>&ldquo;Create a PR with my changes and link it to the issue&rdquo;</em> → <strong>1 GitHub op</strong></p>
+</blockquote><p>In this 20-prompt session, GitHub was called <strong>twice</strong>. But some of our modalities charge you for GitHub on <em>every single prompt</em>, whether you call it or not.</p>
+<p>This is the critical question: <strong>when is the overhead paid?</strong></p>
+<table>
+	<thead>
+			<tr>
+					<th>Modality</th>
+					<th>When is overhead charged?</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (raw)</td>
+					<td>Only when a <code>gh</code> command is actually run</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (on-demand)</td>
+					<td>Once, when the developer explicitly invokes it</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (always-on, e.g. in <code>.cursorrules</code>)</td>
+					<td><strong>Every prompt</strong></td>
+			</tr>
+			<tr>
+					<td>Native GitHub MCP</td>
+					<td><strong>Every prompt</strong> (schemas always in system prompt)</td>
+			</tr>
+			<tr>
+					<td>Nexus Gateway</td>
+					<td>Every prompt, but only ~20 tokens</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Token Cost Across a Full Dev Session (G=2 GitHub ops)
+    <div id="token-cost-across-a-full-dev-session-g2-github-ops" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#token-cost-across-a-full-dev-session-g2-github-ops" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The following table shows the real total token cost for a dev session where GitHub is called exactly <strong>twice</strong> (fetch issue + create PR), and the rest of the session is pure coding:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Session length</th>
+					<th>CLI (raw)</th>
+					<th>CLI+Skill (on-demand)</th>
+					<th>CLI+Skill (always-on)</th>
+					<th>Native GitHub MCP</th>
+					<th>Nexus Gateway</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>N=5 prompts</td>
+					<td>448</td>
+					<td>968</td>
+					<td>2,888</td>
+					<td>15,724</td>
+					<td>592</td>
+			</tr>
+			<tr>
+					<td>N=10 prompts</td>
+					<td>448</td>
+					<td>968</td>
+					<td>5,288</td>
+					<td>31,034</td>
+					<td>692</td>
+			</tr>
+			<tr>
+					<td>N=20 prompts</td>
+					<td>448</td>
+					<td>968</td>
+					<td>10,088</td>
+					<td><strong>61,654</strong></td>
+					<td>892</td>
+			</tr>
+			<tr>
+					<td>N=50 prompts</td>
+					<td>448</td>
+					<td>968</td>
+					<td>24,488</td>
+					<td><strong>153,514</strong></td>
+					<td>1,492</td>
+			</tr>
+			<tr>
+					<td>N=100 prompts</td>
+					<td>448</td>
+					<td>968</td>
+					<td>48,488</td>
+					<td><strong>306,614</strong></td>
+					<td>2,492</td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p><strong>Data generated by</strong> <code>session_token_model.py</code>. Token approximation: 1 token ≈ 4 chars.</p>
+</blockquote><p>The numbers are staggering. In a <strong>50-prompt dev session</strong> with <strong>2 GitHub operations</strong>:</p>
+<ul>
+<li>
+<p><strong>CLI (raw)</strong> costs <strong>448 tokens</strong> total for GitHub, exactly what those 2 calls require.</p>
+</li>
+<li>
+<p><strong>Nexus Gateway</strong> costs <strong>1,492 tokens</strong>, still negligible.</p>
+</li>
+<li>
+<p><strong>Native GitHub MCP</strong> costs <strong>153,514 tokens</strong>, of which <strong>99.7% is wasted on schema descriptions</strong> the agent never needed for 48 of the 50 prompts.</p>
+</li>
+</ul>
+
+<h3 class="relative group">The Schema Tax: How Bad Is It Really?
+    <div id="the-schema-tax-how-bad-is-it-really" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-schema-tax-how-bad-is-it-really" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>For a 20-prompt session with 2 GitHub operations, the Native MCP breakdown is:</p>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Tokens</th>
+					<th>% of total</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Schema overhead (3,062 × 20 prompts)</td>
+					<td>61,240</td>
+					<td><strong>99.3%</strong></td>
+			</tr>
+			<tr>
+					<td>Actual GitHub work (2 ops × 207 tokens)</td>
+					<td>414</td>
+					<td>0.7%</td>
+			</tr>
+			<tr>
+					<td><strong>Total</strong></td>
+					<td><strong>61,654</strong></td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p><strong>For every 1 token of real GitHub work done, Native MCP charges you 148 tokens in schema tax.</strong></p>
+</blockquote>
+<h3 class="relative group">What If GitHub Is Used More Heavily?
+    <div id="what-if-github-is-used-more-heavily" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-if-github-is-used-more-heavily" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>For completeness, here is the same session (N=20 prompts) with different GitHub call frequencies:</p>
+<table>
+	<thead>
+			<tr>
+					<th>GitHub ops (G)</th>
+					<th>CLI (raw)</th>
+					<th>CLI+Skill (on-demand)</th>
+					<th>Native GitHub MCP</th>
+					<th>Nexus Gateway</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>G=1 (fetch only)</td>
+					<td>224</td>
+					<td>724</td>
+					<td>61,447</td>
+					<td>646</td>
+			</tr>
+			<tr>
+					<td>G=2 (fetch + PR)</td>
+					<td>448</td>
+					<td>968</td>
+					<td>61,654</td>
+					<td>892</td>
+			</tr>
+			<tr>
+					<td>G=5 (active use)</td>
+					<td>1,120</td>
+					<td>1,700</td>
+					<td>62,275</td>
+					<td>1,630</td>
+			</tr>
+			<tr>
+					<td>G=10 (heavy use)</td>
+					<td>2,240</td>
+					<td>2,920</td>
+					<td>63,310</td>
+					<td>2,860</td>
+			</tr>
+			<tr>
+					<td>G=20 (every prompt)</td>
+					<td>4,480</td>
+					<td>5,360</td>
+					<td>65,380</td>
+					<td>5,320</td>
+			</tr>
+	</tbody>
+</table>
+<p>Notice that increasing GitHub calls from G=1 to G=20 barely moves the Native MCP number (61,447 → 65,380) because the schema overhead dominates completely. The Nexus Gateway, by contrast, scales almost linearly with actual usage.</p>
+
+<h3 class="relative group">Important Note on Skill Files
+    <div id="important-note-on-skill-files" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#important-note-on-skill-files" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>When a skill file is stored in a project-level configuration (like Cursor&rsquo;s <code>.cursorrules</code>, Claude Code&rsquo;s <code>CLAUDE.md</code>, or Antigravity&rsquo;s skill registry), it is injected into <strong>every prompt</strong> automatically, meaning it behaves like <strong>always-on</strong>, costing 480 tokens × N prompts. However, if the developer explicitly references the skill file only when performing GitHub operations (on-demand), it costs just 480 tokens once per session. The on-demand model is far more efficient but requires developer discipline.</p>
+<hr>
+
+<h2 class="relative group">Synthesis: Which Approach to Use?
+    <div id="synthesis-which-approach-to-use" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#synthesis-which-approach-to-use" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Decision Matrix
+    <div id="decision-matrix" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#decision-matrix" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Criterion</th>
+					<th>CLI</th>
+					<th>CLI + Skill</th>
+					<th>Native MCP</th>
+					<th>Gateway MCP</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Setup complexity</td>
+					<td>✅ None</td>
+					<td>✅ Minimal</td>
+					<td>⚠️ Schema authoring</td>
+					<td>⚠️ Gateway config</td>
+			</tr>
+			<tr>
+					<td>Per-op tokens</td>
+					<td>✅ Low</td>
+					<td>✅ Low</td>
+					<td>✅ Lowest</td>
+					<td>⚠️ Moderate</td>
+			</tr>
+			<tr>
+					<td>Fixed overhead per prompt</td>
+					<td>✅ Zero</td>
+					<td>✅ Zero (on-demand)</td>
+					<td>❌ ~3,062 tokens</td>
+					<td>✅ ~20 tokens</td>
+			</tr>
+			<tr>
+					<td>Session cost (N=20, G=2)</td>
+					<td>✅ 448</td>
+					<td>✅ 968</td>
+					<td>❌ 61,654</td>
+					<td>✅ 892</td>
+			</tr>
+			<tr>
+					<td>Output reliability</td>
+					<td>❌ Brittle text</td>
+					<td>⚠️ Better w/ <code>--json</code></td>
+					<td>✅ Typed JSON</td>
+					<td>✅ Typed JSON</td>
+			</tr>
+			<tr>
+					<td>Multi-service scale</td>
+					<td>✅ Fine</td>
+					<td>✅ Fine</td>
+					<td>❌ Explodes context</td>
+					<td>✅ Scales linearly</td>
+			</tr>
+			<tr>
+					<td>Discovery overhead</td>
+					<td>❌ High (<code>--help</code> loops)</td>
+					<td>✅ Eliminated</td>
+					<td>✅ Eliminated</td>
+					<td>✅ On-demand</td>
+			</tr>
+			<tr>
+					<td>Best for G/N ratio</td>
+					<td>&lt; 5%</td>
+					<td>5–15%</td>
+					<td>&gt; 40%</td>
+					<td>5–40%</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Recommendations
+    <div id="recommendations" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#recommendations" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p><strong>Use raw CLI</strong> when:</p>
+<ul>
+<li>
+<p>The service has G/N &lt; 5% (called rarely in a session).</p>
+</li>
+<li>
+<p>Running one-off scripts in constrained environments.</p>
+</li>
+</ul>
+<p><strong>Use CLI + Skill (on-demand)</strong> when:</p>
+<ul>
+<li>
+<p>The service has G/N &lt; 15% but you need reliable structured output.</p>
+</li>
+<li>
+<p>You want zero overhead except when the service is actually invoked.</p>
+</li>
+<li>
+<p>⚠️ Do <strong>not</strong> put the skill file in <code>.cursorrules</code> or <code>CLAUDE.md</code>, that makes it always-on and costs 480 tokens × N prompts.</p>
+</li>
+</ul>
+<p><strong>Use Native MCP</strong> when:</p>
+<ul>
+<li>
+<p>The service has G/N &gt; 40% (called on nearly every prompt).</p>
+</li>
+<li>
+<p>You have fewer than 2–3 MCP servers loaded simultaneously.</p>
+</li>
+<li>
+<p>Examples: file system tools, memory/context stores, local databases in data-heavy sessions.</p>
+</li>
+</ul>
+<p><strong>Use a Gateway MCP</strong> when:</p>
+<ul>
+<li>
+<p>The agent uses many different services at varying frequencies.</p>
+</li>
+<li>
+<p>You want MCP-quality structured outputs for medium-frequency services (G/N 5–40%).</p>
+</li>
+<li>
+<p><strong>This is the recommended default architecture for general-purpose coding agents.</strong></p>
+</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Configuring a Token-Efficient Dev Environment
+    <div id="configuring-a-token-efficient-dev-environment" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuring-a-token-efficient-dev-environment" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Given everything we&rsquo;ve measured, here is a practical framework for setting up your AI coding environment, whether you&rsquo;re using Claude Code, Cursor, Antigravity, or any similar agent.</p>
+
+<h3 class="relative group">The Core Decision: G/N Ratio
+    <div id="the-core-decision-gn-ratio" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-core-decision-gn-ratio" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>For any external service, ask: <strong>&ldquo;In a typical session of N prompts, how many prompts (G) will actually call this service?&rdquo;</strong></p>
+<table>
+	<thead>
+			<tr>
+					<th>G/N Ratio</th>
+					<th>Interpretation</th>
+					<th>Recommended Approach</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>&gt; 40%</td>
+					<td>Core to almost every prompt</td>
+					<td><strong>Native MCP</strong> (overhead amortizes quickly)</td>
+			</tr>
+			<tr>
+					<td>15–40%</td>
+					<td>Used regularly but not constantly</td>
+					<td><strong>Gateway MCP</strong></td>
+			</tr>
+			<tr>
+					<td>5–15%</td>
+					<td>Occasional use</td>
+					<td><strong>Gateway MCP</strong> or CLI+Skill (on-demand)</td>
+			</tr>
+			<tr>
+					<td>&lt; 5%</td>
+					<td>Rare, session-bookend use</td>
+					<td><strong>CLI</strong> or on-demand skill</td>
+			</tr>
+	</tbody>
+</table>
+<p>For context: GitHub in a standard feature implementation session has G/N ≈ 10% (2 ops in 20 prompts). That puts it firmly in the &ldquo;occasional use&rdquo; zone, which is why Native MCP is such a poor fit despite its per-op efficiency.</p>
+
+<h3 class="relative group">Services by Usage Frequency
+    <div id="services-by-usage-frequency" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#services-by-usage-frequency" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Not all services are equal. Here&rsquo;s how common MCP-compatible services break down by typical G/N ratio:</p>
+
+<h4 class="relative group">🟢 High Frequency (G/N &gt; 40%) → Native MCP is justified
+    <div id="-high-frequency-gn--40--native-mcp-is-justified" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#-high-frequency-gn--40--native-mcp-is-justified" aria-label="Anchor">#</a>
+    </span>
+    
+</h4>
+<table>
+	<thead>
+			<tr>
+					<th>Service</th>
+					<th>Why it’s high-frequency</th>
+					<th>CLI Alternative</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>File system / code search</strong></td>
+					<td>Called on nearly every coding prompt</td>
+					<td><code>find</code>, <code>grep</code>, <code>cat</code></td>
+			</tr>
+			<tr>
+					<td><strong>Memory / context stores</strong> (e.g. Nexus)</td>
+					<td>Constantly queried for project context</td>
+					<td>—</td>
+			</tr>
+			<tr>
+					<td><strong>Browser / web rendering</strong></td>
+					<td>Frequent in front-end sessions</td>
+					<td><code>curl</code> (limited)</td>
+			</tr>
+			<tr>
+					<td><strong>Local database</strong></td>
+					<td>Core when session is data-focused</td>
+					<td><code>psql</code>, <code>sqlite3</code></td>
+			</tr>
+			<tr>
+					<td><strong>Code index / embeddings</strong></td>
+					<td>Queried for every &ldquo;find similar&rdquo; request</td>
+					<td>—</td>
+			</tr>
+	</tbody>
+</table>
+<p>For these, the schema overhead amortizes quickly and Native MCP&rsquo;s structured outputs provide real value on every prompt.</p>
+
+<h4 class="relative group">🟡 Medium Frequency (G/N 5–40%) → Gateway MCP
+    <div id="-medium-frequency-gn-540--gateway-mcp" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#-medium-frequency-gn-540--gateway-mcp" aria-label="Anchor">#</a>
+    </span>
+    
+</h4>
+<table>
+	<thead>
+			<tr>
+					<th>Service</th>
+					<th>Typical ops/session</th>
+					<th>Best approach</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>Linear / Jira</strong></td>
+					<td>Fetch board + update tickets</td>
+					<td>~5–10 ops</td>
+			</tr>
+			<tr>
+					<td><strong>Slack / Teams</strong></td>
+					<td>Check thread, post update</td>
+					<td>~2–5 ops</td>
+			</tr>
+			<tr>
+					<td><strong>Notion / Confluence</strong></td>
+					<td>Look up docs, update notes</td>
+					<td>~2–5 ops</td>
+			</tr>
+			<tr>
+					<td><strong>Sentry / Datadog</strong></td>
+					<td>Investigate errors during debug</td>
+					<td>~3–8 ops</td>
+			</tr>
+			<tr>
+					<td><strong>npm / PyPI registry</strong></td>
+					<td>Check versions when adding deps</td>
+					<td>~2–6 ops</td>
+			</tr>
+	</tbody>
+</table>
+<p>For these, Native MCP schema overhead is hard to justify. A Gateway MCP gives you structured outputs without the fixed cost.</p>
+
+<h4 class="relative group">🔴 Low Frequency (G/N &lt; 5%) → CLI or on-demand skill
+    <div id="-low-frequency-gn--5--cli-or-on-demand-skill" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#-low-frequency-gn--5--cli-or-on-demand-skill" aria-label="Anchor">#</a>
+    </span>
+    
+</h4>
+<table>
+	<thead>
+			<tr>
+					<th>Service</th>
+					<th>Typical use in a session</th>
+					<th>Better approach</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>GitHub</strong></td>
+					<td>Fetch issue at start, create PR at end</td>
+					<td>CLI + on-demand skill</td>
+			</tr>
+			<tr>
+					<td><strong>Kubernetes / Helm</strong></td>
+					<td>Deploy once at the end of a feature</td>
+					<td><code>kubectl</code> + skill</td>
+			</tr>
+			<tr>
+					<td><strong>AWS / GCP / Azure</strong></td>
+					<td>Infra provisioning, rarely mid-session</td>
+					<td><code>aws</code>/<code>gcloud</code> CLI</td>
+			</tr>
+			<tr>
+					<td><strong>Stripe / payment APIs</strong></td>
+					<td>Verify test payments occasionally</td>
+					<td><code>curl</code> to API</td>
+			</tr>
+			<tr>
+					<td><strong>DNS / domain tools</strong></td>
+					<td>One-off lookups</td>
+					<td><code>dig</code>, <code>nslookup</code></td>
+			</tr>
+	</tbody>
+</table>
+<p>For these, the Native MCP schema tax is almost entirely wasted. CLI with a skill file loaded on-demand costs zero overhead when idle and delivers clean structured JSON when explicitly invoked.</p>
+
+<h3 class="relative group">Practical Configuration Guide
+    <div id="practical-configuration-guide" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#practical-configuration-guide" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p><strong>Step 1: Audit your MCP config.</strong> For each server, estimate G/N. A typical config that naively loads 5 servers wastes ~15,000 tokens per prompt:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="c1">// BEFORE: 5 servers = ~15,000 tokens/prompt in schema overhead
+</span></span></span><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;mcpServers&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;github&#34;</span><span class="p">:</span>     <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;@github/mcp-server&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;kubernetes&#34;</span><span class="p">:</span> <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;mcp-server-kubernetes&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;slack&#34;</span><span class="p">:</span>      <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;@slack/mcp-server&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;aws&#34;</span><span class="p">:</span>        <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;awslabs.aws-mcp-servers&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;linear&#34;</span><span class="p">:</span>     <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;linear-mcp-server&#34;</span><span class="p">]</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p><strong>Step 2: Apply the G/N framework:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="c1">// AFTER: token-efficient configuration
+</span></span></span><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;mcpServers&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="c1">// ✅ Native MCP: G/N &gt; 40%, core to every prompt
+</span></span></span><span class="line"><span class="cl">    <span class="nt">&#34;memory&#34;</span><span class="p">:</span>        <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;@modelcontextprotocol/server-memory&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;filesystem&#34;</span><span class="p">:</span>    <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;@modelcontextprotocol/server-filesystem&#34;</span><span class="p">]</span> <span class="p">},</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1">// ✅ Gateway: routes to slack, linear, sentry on-demand; single ~20-token schema
+</span></span></span><span class="line"><span class="cl">    <span class="nt">&#34;nexus-gateway&#34;</span><span class="p">:</span> <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;npx&#34;</span><span class="p">,</span> <span class="nt">&#34;args&#34;</span><span class="p">:</span> <span class="p">[</span><span class="s2">&#34;nexus-dev-gateway&#34;</span><span class="p">]</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">    <span class="c1">// ✅ github, kubernetes, aws → moved to CLI with on-demand skill files
+</span></span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p><strong>Step 3: Store skill files per-service, invoke on-demand:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">project/
+</span></span><span class="line"><span class="cl">├── .skills/
+</span></span><span class="line"><span class="cl">│   ├── github-cli.skill.md       ← invoke when doing GitHub ops
+</span></span><span class="line"><span class="cl">│   ├── kubernetes.skill.md       ← invoke when deploying
+</span></span><span class="line"><span class="cl">│   └── aws-cli.skill.md          ← invoke when touching infra  
+</span></span><span class="line"><span class="cl">├── CLAUDE.md                     ← only truly global rules here (keep minimal)</span></span></code></pre></div></div>
+<blockquote><p>⚠️ Never put skill files in <code>.cursorrules</code> or <code>CLAUDE.md</code> unless you want them loaded on every prompt. Always-on skill files behave like miniature MCP schemas, costing 480 tokens × N prompts across your session.</p>
+</blockquote><hr>
+
+<h2 class="relative group">Other Services Worth Testing
+    <div id="other-services-worth-testing" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#other-services-worth-testing" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The session-frequency framework applies consistently across the ecosystem:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Service</th>
+					<th>CLI</th>
+					<th>MCP Server</th>
+					<th>Typical G/N</th>
+					<th>Recommendation</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>GitHub</strong></td>
+					<td><code>gh</code></td>
+					<td>github-mcp-server</td>
+					<td>~5–10%</td>
+					<td>CLI + on-demand skill</td>
+			</tr>
+			<tr>
+					<td><strong>Kubernetes</strong></td>
+					<td><code>kubectl</code></td>
+					<td>kubernetes-mcp-server</td>
+					<td>~2–5%</td>
+					<td>CLI + on-demand skill</td>
+			</tr>
+			<tr>
+					<td><strong>PostgreSQL</strong></td>
+					<td><code>psql</code></td>
+					<td>postgres-mcp-server</td>
+					<td>~40–80% (data sessions)</td>
+					<td>Native MCP if data-heavy</td>
+			</tr>
+			<tr>
+					<td><strong>Slack</strong></td>
+					<td><code>curl</code> + API</td>
+					<td>slack-mcp-server</td>
+					<td>~10–20%</td>
+					<td>Gateway MCP</td>
+			</tr>
+			<tr>
+					<td><strong>Linear / Jira</strong></td>
+					<td><code>curl</code> + API</td>
+					<td>linear-mcp-server</td>
+					<td>~15–25%</td>
+					<td>Gateway MCP</td>
+			</tr>
+			<tr>
+					<td><strong>AWS</strong></td>
+					<td><code>aws</code> CLI</td>
+					<td>awslabs aws-mcp</td>
+					<td>~2–5%</td>
+					<td>CLI + on-demand skill</td>
+			</tr>
+			<tr>
+					<td><strong>Sentry</strong></td>
+					<td><code>curl</code> + API</td>
+					<td>sentry-mcp-server</td>
+					<td>~10–30%</td>
+					<td>Gateway MCP</td>
+			</tr>
+			<tr>
+					<td><strong>Filesystem / Memory</strong></td>
+					<td><code>find</code>, <code>cat</code></td>
+					<td>mcp-server-memory</td>
+					<td>~60–90%</td>
+					<td>Native MCP</td>
+			</tr>
+	</tbody>
+</table>
+<p>The right answer depends on your <strong>session type</strong>. A PostgreSQL-heavy data analysis session has a completely different G/N profile than a feature implementation session where you only touch the database at the end for a schema migration.</p>
+<hr>
+
+<h2 class="relative group">The Happy Path Assumption: What These Numbers Don&rsquo;t Include
+    <div id="the-happy-path-assumption-what-these-numbers-dont-include" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-happy-path-assumption-what-these-numbers-dont-include" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Everything measured so far assumes that the LLM <strong>always picks the right tool, uses the correct flags, and generates valid parameters on the first attempt</strong>. In reality, it does not.</p>
+<p>This is an important caveat. Our token numbers are lower bounds, they represent the ideal case. Real-world agentic sessions are messier.</p>
+
+<h3 class="relative group">What Research Says About LLM Tool Accuracy
+    <div id="what-research-says-about-llm-tool-accuracy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-research-says-about-llm-tool-accuracy" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The <a href="https://gorilla.cs.berkeley.edu/leaderboard.html"  target="_blank" rel="noreferrer">Berkeley Function Calling Leaderboard (BFCL)</a> is the most widely cited benchmark for tool-use accuracy. Key findings from 2024–2025:</p>
+<ul>
+<li>
+<p><strong>Simple, single-turn function calls:</strong> Top models (GPT-4o, Claude 3.5/4, Gemini) achieve <strong>&gt;90% accuracy</strong> in well-defined, isolated scenarios.</p>
+</li>
+<li>
+<p><strong>Complex, multi-turn, agentic tasks:</strong> Accuracy drops significantly, BFCL v4 (2025–2026) shows an <strong>average of ~58%</strong> across all models, with top models scoring <strong>~73%</strong> on the comprehensive test suite.</p>
+</li>
+<li>
+<p><strong>Relevance detection</strong> (knowing when <em>not</em> to call a tool) remains a consistent weak point.</p>
+</li>
+</ul>
+<p>These numbers don&rsquo;t directly map to our scenarios, but they establish an important baseline: <strong>even top models fail to pick or call the right tool correctly 10–40% of the time in complex, multi-tool environments.</strong></p>
+
+<h3 class="relative group">What Failure Costs in Tokens
+    <div id="what-failure-costs-in-tokens" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-failure-costs-in-tokens" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>When an agent picks the wrong tool or uses wrong parameters, the typical failure cycle looks like:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">1. Agent generates wrong tool call / flag             → ~100 tokens output
+</span></span><span class="line"><span class="cl">2. Tool returns error message                         → ~50–200 tokens input
+</span></span><span class="line"><span class="cl">3. Agent reasons about the error and retries          → ~150 tokens output
+</span></span><span class="line"><span class="cl">4. (Repeat 1–3 until correct or max retries)</span></span></code></pre></div></div>
+<p>A single recoverable error costs approximately <strong>300–600 extra tokens</strong>. Research on ReAct-style agents shows that in some pipelines, over <strong>90% of retry attempts target errors that are structurally impossible to fix</strong> (hallucinated tool names, invalid parameters), meaning the agent burns tokens on loops that can only end in a human intervention or hard reset.</p>
+
+<h3 class="relative group">How This Affects Each Modality Differently
+    <div id="how-this-affects-each-modality-differently" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-this-affects-each-modality-differently" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Modality</th>
+					<th>Primary failure mode</th>
+					<th>Retry overhead</th>
+					<th>Why</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>CLI (raw)</strong></td>
+					<td>Hallucinated flags, wrong subcommand</td>
+					<td><strong>High</strong></td>
+					<td>Text-only interface; agent infers syntax from training data alone</td>
+			</tr>
+			<tr>
+					<td><strong>CLI + Skill</strong></td>
+					<td>Wrong flag despite skill guidance</td>
+					<td><strong>Medium</strong></td>
+					<td>Skill pre-empts most common mistakes; some edge cases remain</td>
+			</tr>
+			<tr>
+					<td><strong>Native MCP</strong></td>
+					<td>Wrong tool selection from large schema</td>
+					<td><strong>Medium-Low</strong></td>
+					<td>Typed schema prevents parameterization errors; tool confusion risk grows with schema size</td>
+			</tr>
+			<tr>
+					<td><strong>Nexus Gateway</strong></td>
+					<td>Misrouted request</td>
+					<td><strong>Low</strong></td>
+					<td>Single router with clear semantic labels; schema enforced downstream</td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p><strong>The counterintuitive finding from research:</strong> Native MCP actually has <em>lower</em> parameterization error rates than raw CLI for the same service, because the LLM receives a precise, typed function signature instead of inferring flags from documentation. The schema overhead is costly, but it does reduce one class of errors.</p>
+</blockquote>
+<h3 class="relative group">Estimating Real-World Overhead
+    <div id="estimating-real-world-overhead" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#estimating-real-world-overhead" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Without precise empirical data for our specific workflows, we can estimate the error-adjusted token cost using a conservative assumption: in a real coding session, the agent makes <strong>~1 recoverable error per 5 GitHub-related operations</strong> (a 20% error rate, consistent with mid-range BFCL performance on agentic tasks).</p>
+<p>With G=2 GitHub operations per session, this rounds to approximately one extra error/retry cycle per 2–3 sessions, so the per-session error overhead is small but non-zero:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Modality</th>
+					<th>Ideal session cost (N=20, G=2)</th>
+					<th>Error-adjusted estimate (+1 retry per session @ 400t)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (raw)</td>
+					<td>448</td>
+					<td><strong>848</strong> (+89%)</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (on-demand)</td>
+					<td>968</td>
+					<td><strong>1,168</strong> (+21%)</td>
+			</tr>
+			<tr>
+					<td>Native MCP</td>
+					<td>61,654</td>
+					<td><strong>61,954</strong> (+0.5%)</td>
+			</tr>
+			<tr>
+					<td>Nexus Gateway</td>
+					<td>892</td>
+					<td><strong>1,092</strong> (+22%)</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Key observation:</strong> Error overhead hits CLI (raw) hardest in relative terms (+89%), because there is no schema to catch bad parameters before execution. For Native MCP, the error adjustment is statistically invisible (0.5%), because the schema tax already dominates by orders of magnitude.</p>
+<blockquote><p>⚠️ <strong>Methodology note:</strong> All token numbers in this post represent the <strong>happy-path, single-attempt scenario</strong>. The error-adjusted estimates above are extrapolated from BFCL benchmark data and general research on ReAct-style agents. They are approximations, not measured values. Real error rates vary significantly based on model, prompt quality, schema clarity, and task ambiguity. Your mileage will vary.</p>
+</blockquote><hr>
+
+<h2 class="relative group">Conclusion
+    <div id="conclusion" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#conclusion" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Our experiment with real GitHub operations, creating repos, opening issues, posting comments, and querying results, confirms that the MCP backlash is <strong>partially right, but misses the real solution</strong>.</p>
+
+<h3 class="relative group">The Numbers That Matter Most
+    <div id="the-numbers-that-matter-most" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-numbers-that-matter-most" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The isolated per-operation cost tells one story:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Modality</th>
+					<th>Per-op tokens</th>
+					<th>Session overhead</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (raw)</td>
+					<td>224</td>
+					<td>0</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (on-demand)</td>
+					<td>244</td>
+					<td>480 (once)</td>
+			</tr>
+			<tr>
+					<td>Native GitHub MCP</td>
+					<td><strong>207</strong></td>
+					<td><strong>3,062 per prompt</strong></td>
+			</tr>
+			<tr>
+					<td>Nexus Gateway</td>
+					<td>246</td>
+					<td>20 per prompt</td>
+			</tr>
+	</tbody>
+</table>
+<p>But the <strong>real dev session cost</strong> (N=20 prompts, G=2 GitHub ops, fetch issue + create PR) tells the story that actually matters:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Modality</th>
+					<th>Real session cost</th>
+					<th>vs. CLI baseline</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>CLI (raw)</td>
+					<td><strong>448 tokens</strong></td>
+					<td>—</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (on-demand)</td>
+					<td><strong>968 tokens</strong></td>
+					<td>2.2×</td>
+			</tr>
+			<tr>
+					<td>Nexus Gateway</td>
+					<td><strong>892 tokens</strong></td>
+					<td>2.0×</td>
+			</tr>
+			<tr>
+					<td>CLI + Skill (always-on)</td>
+					<td><strong>10,088 tokens</strong></td>
+					<td>22×</td>
+			</tr>
+			<tr>
+					<td>Native GitHub MCP</td>
+					<td><strong>61,654 tokens</strong></td>
+					<td><strong>137×</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>At N=50 prompts, Native MCP reaches <strong>153,514 tokens</strong> for the same 2 GitHub calls, with <strong>99.7% wasted on schema descriptions that were never needed</strong>.</p>
+
+<h3 class="relative group">Three Conclusions
+    <div id="three-conclusions" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#three-conclusions" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p><strong>1. The MCP backlash is real, but the target is wrong.</strong> The problem isn&rsquo;t the protocol. It&rsquo;s the <em>native injection</em> pattern, loading every schema into every prompt. Returning to raw CLI trades one set of problems (schema bloat) for another (brittle text output, <code>--help</code> discovery loops).</p>
+<p><strong>2. Service frequency (G/N ratio) is the missing variable in every MCP vs. CLI debate.</strong> GitHub has G/N ≈ 5–10% in a typical dev session, it belongs in the CLI+skill zone. File system tools and memory stores have G/N &gt; 60%, they belong in the Native MCP zone. Design your toolchain around your actual usage patterns, not the hype cycle.</p>
+<p><strong>3. The gateway pattern is the right default architecture.</strong> Near-zero fixed overhead (~20 tokens/prompt), MCP-quality structured outputs, and linear scaling regardless of how many backend services you configure. Pair it with on-demand skill files for low-frequency CLI services, and keep Native MCP only for the tools your agent calls on nearly every prompt.</p>
+<p>The question every team building AI agents should be asking is not &ldquo;should we use MCP?&rdquo; but: <strong>&ldquo;What is the G/N ratio of this service in our sessions, and are we paying the schema tax unnecessarily?&rdquo;</strong></p>
+<hr>
+<p><em>All tests were run using the GitHub CLI v2.89.0, the</em> <code>github-mcp-server</code><em>, and the</em> <code>nexus-dev</code> <em>gateway on macOS. The CLI skill file is published as a</em> <a href="https://gist.github.com/mmornati/2bba07f11d6e80075cb54f2cf10fa0fb"  target="_blank" rel="noreferrer"><em>public Gist</em></a><em>. Token estimates use the 1 token ≈ 4 characters approximation (cl100k_base).</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison/cover.png"/></item></channel></rss>
