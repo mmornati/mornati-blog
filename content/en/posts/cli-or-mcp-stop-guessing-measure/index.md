@@ -132,7 +132,7 @@ With a CLI, the model slips more often: a flag that doesn't exist, an approximat
 Two details surprised me:
 
 - **The skill is not magic.** On Garmin it halves the tokens, but a third of the calls fail. On Postgres it costs slightly more than the bare CLI.
-- **The router has its own flaw.** In the `mcp-proxy` arm, the analysis flags many tool names that don't exist as such in the server (76 per 100 calls on Postgres), which the proxy accepted anyway. The tasks pass, but I still have to dig into this one.
+- **A measurement can be wrong too.** In the `mcp-proxy` arm, the analysis flagged 76 non-existent tool names per 100 calls on Postgres. The model wasn't inventing anything: since version 1.4, leanproxy's search displayed `postgres_execute_sql`, the model copied that name, and the proxy stripped the prefix. My analysis was the one that didn't know this form. Once fixed, none are left, on any service.
 
 ## 7. The proxy: worth it on large tool lists, not elsewhere
 

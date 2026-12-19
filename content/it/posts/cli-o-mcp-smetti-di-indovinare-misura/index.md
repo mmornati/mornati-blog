@@ -132,7 +132,7 @@ Con una CLI il modello sbaglia più spesso: un'opzione che non esiste, una sinta
 Due dettagli mi hanno sorpreso:
 
 - **La skill non è magica.** Su Garmin dimezza i token, ma un terzo delle chiamate fallisce. Su Postgres costa un po' di più della CLI da sola.
-- **Il router ha un suo difetto.** Nel braccio `mcp-proxy`, l'analisi segnala molti nomi di strumenti che non esistono tali e quali nel server (76 ogni 100 chiamate su Postgres), che il proxy ha comunque accettato. I compiti riescono, ma è un punto che devo ancora approfondire.
+- **Anche una misura può sbagliare.** Nel braccio `mcp-proxy`, l'analisi segnalava 76 nomi di strumenti inesistenti ogni 100 chiamate su Postgres. Il modello non inventava niente: dalla versione 1.4, la ricerca di leanproxy mostrava `postgres_execute_sql`, il modello copiava quel nome e il proxy toglieva il prefisso. Era la mia analisi a non conoscere questa forma. Una volta corretta, non ne resta nessuno, su nessun servizio.
 
 ## 7. Il proxy: conviene con le liste grandi, non altrove
 
