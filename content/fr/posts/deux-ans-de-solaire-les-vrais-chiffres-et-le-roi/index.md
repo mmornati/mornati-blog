@@ -25,6 +25,8 @@ J'ai 24 mois de données mesurées : rapports de production mensuels des micro-o
 
 > Avertissement rapide avant les chiffres : je ne suis ni installateur, ni électricien, ni conseiller financier. Les chiffres ci-dessous sont ceux de mon propre foyer et ne correspondront pas aux vôtres. Les tarifs varient selon le pays, le contrat et l'année. Rien ici n'est un conseil en investissement.
 
+> **Mise à jour du 20 décembre 2026.** Les chiffres de recharge VE de cet article étaient faux : mon extraction ignorait presque toute la recharge de nuit. Je les ai recalculés, toujours jusqu'au 10 août 2026. La production, le surplus, le gain et le ROI ne changent pas. Le [tableau de bord](/solar-analysis/) va maintenant au-delà de cette date, ses totaux sont donc plus élevés que ceux d'ici.
+
 ## TL;DR — les chiffres clés
 
 | Métrique | Valeur |
@@ -65,7 +67,7 @@ Le tableau récapitulatif ci-dessous provient du bloc « Bilan annuel » du tabl
 Quelques observations :
 
 1. **La production est plus stable entre années que prévu.** L'Année 1 (sept 2024 → août 2025) a été légèrement plus ensoleillée que l'Année 2 (5 963 kWh vs 6 498 kWh), mais la fenêtre glissante 12 mois (6 429 kWh) se situe pile entre les deux, ce qui suggère essentiellement du bruit météo plutôt qu'une tendance baissière.
-2. **La part d'autoconsommation reste dans la bande 60 %.** Environ 60,8 % de chaque kWh produit est consommé sur place. *Biais important : ce 60,8 % est un chiffre réconcilié ancré sur la facture OA Année 1 et sur le registre Linky « énergie active injectée » — voir la section méthodologie. En interrogeant VictoriaMetrics (la base long-terme derrière HA), la borne a absorbé environ **588 kWh** de solaire sur les 17 mois qui ont suivi son installation (avril 2025 → août 2026, voir les tableaux de la section VE). Cela représente **+5 pp** d'autoconsommation *réelle* au-dessus du total 24 mois — raison pour laquelle le 60,8 % se lit mieux comme un *plancher* que comme la valeur actuelle.*
+2. **La part d'autoconsommation reste dans la bande 60 %.** Environ 60,8 % de chaque kWh produit est consommé sur place. *Biais important : ce 60,8 % est un chiffre réconcilié ancré sur la facture OA Année 1 et sur le registre Linky « énergie active injectée » — voir la section méthodologie. En interrogeant VictoriaMetrics (la base long-terme derrière HA), la voiture a absorbé environ **593 kWh** de solaire entre avril 2025 et le 10 août 2026 (voir la section VE). Cela représente environ 5 % de la production des 24 mois, et c'est déjà compris dans les 60,8 % : ce que la voiture consomme sur place ne passe jamais par le compteur d'injection.*
 3. **Le surplus augmente lentement** (2 431 → ~2 458 kWh). Cela suit la dominante estivale de l'Année 2 — plus de soleil aux heures de pointe, plus d'export. La production annuelle est un peu inférieure, mais la part qui arrive quand personne n'est à la maison est plus grande.
 
 ## Comment je fais confiance aux chiffres
@@ -101,7 +103,7 @@ Plus le tableau récapitulatif annuel, un rollup sur 12 mois complets, une compa
 
 ## La borne V2C Trydan et la boucle de recharge VE
 
-Le plus gros changement comportemental du foyer après l'installation solaire a été la borne V2C Trydan dans le garage, qui recharge à tour de rôle l'une des deux voitures électriques. Elle est configurée en **mode « full solar »** (terme de l'appli V2C ; sous Home Assistant cela se traduit par le `select.charge_mode` à `mixed` — qui ne gère ici que le switch de phases — et le switch dynamic intensity modulation activé, qui implémente le comportement « pas de plancher réseau »). La borne ne tire que le courant que le surplus solaire permet, descend jusqu'au minimum et s'arrête quand la production est trop faible. Elle **ne tire pas** de plancher 2 kW du réseau en usage normal — il existe une autre config V2C qui le fait, mais ce n'est pas celle utilisée ici. Si la voiture reste branchée la nuit et que la fenêtre HC s'ouvre, la borne reprend une charge pleine grille à 11 kW pour atteindre le SoC cible ; ce sentier est rarement emprunté en pratique (voir le graphique par heure plus bas).
+Le plus gros changement comportemental du foyer après l'installation solaire a été la borne V2C Trydan dans le garage, qui recharge à tour de rôle l'une des deux voitures électriques. Elle est configurée en **mode « full solar »** (terme de l'appli V2C ; sous Home Assistant cela se traduit par le `select.charge_mode` à `mixed` — qui ne gère ici que le switch de phases — et le switch dynamic intensity modulation activé, qui implémente le comportement « pas de plancher réseau »). La borne ne tire que le courant que le surplus solaire permet, descend jusqu'au minimum et s'arrête quand la production est trop faible. Elle **ne tire pas** de plancher 2 kW du réseau en usage normal — il existe une autre config V2C qui le fait, mais ce n'est pas celle utilisée ici. Si la voiture reste branchée la nuit et que la fenêtre HC s'ouvre, la borne reprend une charge pleine grille à 11 kW pour atteindre le SoC cible. En pratique, c'est le cas le plus fréquent : **environ 69 % de l'énergie de recharge passe entre 22 h et 6 h** (voir le graphique par heure du [tableau de bord](/solar-analysis/)).
 
 Concrètement, la Trydan est aujourd'hui paramétrée ainsi :
 
@@ -113,21 +115,26 @@ Concrètement, la Trydan est aujourd'hui paramétrée ainsi :
 
 En mode « full solar », la voiture devient la charge la plus élastique de la maison. Quand une matinée ensoleillée vire à un après-midi nuageux, la Trydan baisse l'intensité de 16 A par phase vers le minimum 6 A ; si une rafale nuageuse tombe pendant que la voiture tire encore un peu, le résiduel est en effet pris sur le réseau — mais seulement jusqu'à ce que la modulation dynamique d'intensité décide de **mettre la session en pause** (ce qui arrive dès que le surplus passe sous ~1,4 kW / 6 A). Le cadrage honnête n'est donc pas « l'essentiel du surplus OA est du solaire que la voiture n'a pas pu absorber » mais plutôt : **la VE absorbe une part réelle mais bornée du surplus** (voir les chiffres plus bas).
 
-Cela recadre assez fortement le chiffre de 60,8 % : c'est la part de production *sortie des panneaux et consommée sur place* — VE comprise. Quand on sépare, la situation sur les 17 mois qui ont suivi l'installation de la borne donne :
+Cela recadre assez fortement le chiffre de 60,8 % : c'est la part de production *sortie des panneaux et consommée sur place* — VE comprise. Quand on sépare, la situation depuis l'installation de la borne donne :
 
-| Poste (avril 2025 → août 2026) | kWh | part de la production |
+| Où va la production (avril 2025 → 10 août 2026) | kWh | part de la production |
 | --- | ---: | ---: |
-| VE depuis solaire (`min(charge_power, photovoltaic_power)`) | **588** | ~4,7 % |
-| Reste du foyer depuis solaire (frigo, box, cuisson, eau chaude, cumulus midi…) | ~3 000 | ~24 % |
-| Autoconsommation totale | ~3 590 | ~29 % |
-| Surplus exporté (facturé OA) | ~4 889 | ~39 % |
-| VE depuis réseau (charge nuit, pics au-delà du solaire) | ~2 388 | ~19 % |
-| Reste du foyer depuis réseau (import Linky) | ~1 594 | ~13 % |
-| **Production totale** | **~12 461** | **100 %** |
+| VE depuis solaire (`min(charge_power, photovoltaic_power)`) | **593** | ~6 % |
+| Reste du foyer depuis solaire (frigo, box, cuisson, eau chaude, cumulus midi…) | ~4 984 | ~49 % |
+| Surplus exporté (facturé OA) | ~4 556 | ~45 % |
+| **Production totale** | **~10 134** | **100 %** |
 
-Le 60,8 % du tableau de bord est un titre 24 mois (sept 2024 → août 2026) qui inclut les deux postes. Sur les 17 mois avec VE, la part VE-solaire représente **~12 % du surplus OA** — un vrai morceau, mais pas « la majorité ». Les ~88 % restants du surplus sont bien du *vrai* headroom que le reste du foyer n'a pas pu absorber. Le tableau de bord ne sépare pas encore ces deux flux ; la facture OA et le registre Linky « énergie injectée » voient la même chose quel que soit le destinataire final. Les séparer proprement demande un petit script de post-traitement qui tire `sensor.evse_10_0_0_120_charge_power` et `sensor.evse_10_0_0_120_photovoltaic_power` de VictoriaMetrics — *les données sont là*, il manque juste la couche d'affichage.
+| D'où vient l'import réseau (même période) | kWh | part de l'import |
+| --- | ---: | ---: |
+| VE depuis réseau (charge de nuit, pics au-delà du solaire) | ~2 635 | ~16 % |
+| Reste du foyer depuis réseau | ~14 116 | ~84 % |
+| **Import Linky total** | **~16 751** | **100 %** |
 
-> **Note d'honnêteté sur les données.** Le recorder long-terme de Home Assistant sur les capteurs v2c ne conserve qu'environ 7 jours, ce qui est trop court pour des agrégats annuels. Pour obtenir les chiffres 17 mois ci-dessus, je suis descendu d'un niveau jusqu'à **VictoriaMetrics** (la base long-terme vers laquelle HA exporte via InfluxDB). La même donnée est aussi capturée par deux `utility_meter` déjà câblés dans la config live (`sensor.car_daily_energy`, `sensor.car_monthly_energy_meter`, `sensor.car_daily_solar_energy`, `sensor.car_monthly_solar_energy` — ce dernier est `min(charge_power, photovoltaic_power) / 1000`). La part solaire ~20 % du tableau ci-dessus est un *plancher* : le pas 1 h de VM sous-compte les bursts courts et les journées où l'exporteur n'a livré qu'un seul échantillon, donc la part réelle est probablement quelques points au-dessus. La part solaire diurne 73 % sort de la même base et est plus robuste.
+Au total, la voiture a reçu **~3 228 kWh**, dont **~18 % de solaire**.
+
+Le 60,8 % du tableau de bord est un titre 24 mois (sept 2024 → août 2026) qui inclut les deux postes. Depuis l'arrivée de la borne, la part est de ~55 % : cette période compte deux printemps et presque deux étés, donc plus d'export. La VE-solaire équivaut à **~13 % du surplus exporté** sur la même période : un vrai morceau, mais la voiture laisse encore partir l'essentiel du surplus. La facture OA et le registre Linky « énergie injectée » ne voient pas cette séparation ; le tableau de bord la montre dans sa section VE, à partir des données de VictoriaMetrics.
+
+> **Note d'honnêteté sur les données.** Le recorder long-terme de Home Assistant sur les capteurs v2c ne conserve qu'environ 7 jours, ce qui est trop court pour des agrégats annuels. Pour obtenir les chiffres VE ci-dessus, je suis descendu d'un niveau jusqu'à **VictoriaMetrics** (la base long-terme vers laquelle HA exporte via InfluxDB). La même donnée est aussi capturée par deux `utility_meter` déjà câblés dans la config live (`sensor.car_daily_energy`, `sensor.car_monthly_energy_meter`, `sensor.car_daily_solar_energy`, `sensor.car_monthly_solar_energy` — ce dernier est `min(charge_power, photovoltaic_power) / 1000`). La première version de cet article échantillonnait ces données une fois par heure et écartait les heures sans relevé photovoltaïque. Or ce capteur n'envoie rien la nuit : presque toute la recharge nocturne disparaissait du calcul par heure, d'où une part solaire diurne annoncée à 73 %. En intégrant chaque relevé, j'obtiens **~60 % de solaire entre 6 h et 22 h**, et un total qui recoupe le compteur d'énergie de la borne à moins de 1 %.
 
 ## Les deux cumulus et la fenêtre HC de midi
 
@@ -183,7 +190,7 @@ La version courte : **le solaire dans le centre-sud/nord de la France est rentab
 
 - **Source production :** rapport mensuel des micro-onduleurs, total 12 461 kWh sur 24 mois. Le compteur ECU HA indique 12 476,8 kWh (≈0,13 % d'écart, dans le bruit des resets ; la valeur micro-onduleurs est ce qui est payé, c'est donc la valeur canonique ici).
 - **Import réseau :** relevés mensuels du gestionnaire de réseau (exacts). La répartition HP/HC mensuelle est interpolée linéairement à partir des registres Linky « index HP » / « index HC » — assez précise à résolution mensuelle, pas utilisable pour l'analyse journalière.
-- **Autoconsommation :** Année 1 réconciliée exactement avec les 2 431 kWh du surplus OA sur facture. Année 2 estimée à partir du registre Linky « énergie active injectée » (2 457,9 kWh) sous le plafond Tier 1 de 9 600 kWh/an. **Biais important :** le 60,8 % est l'autoconsommation *au niveau maison* que la facture OA et le registre Linky « énergie injectée » voient. La VE ajoute ~5 pp par-dessus quand elle absorbe du solaire qui aurait sinon été exporté (~588 kWh de VE-solaire sur les 17 mois avec borne, ~12 % du surplus OA total 24 mois). Le tableau de bord tient déjà compte implicitement de l'absorption VE-solaire via `sensor.car_daily_solar_charging` dans le modèle amont, mais ne la fait pas *ressortir* en ligne séparée. Le tableau de bord et le 60,8 % sont cohérents entre eux ; ils ne sont pas une image complète de là où vont réellement les kWh.
+- **Autoconsommation :** Année 1 réconciliée exactement avec les 2 431 kWh du surplus OA sur facture. Année 2 estimée à partir du registre Linky « énergie active injectée » (2 457,9 kWh) sous le plafond Tier 1 de 9 600 kWh/an. **Biais important :** le 60,8 % est l'autoconsommation *au niveau maison* que la facture OA et le registre Linky « énergie injectée » voient. Le solaire absorbé par la VE (~593 kWh d'avril 2025 au 10 août 2026) est déjà dedans, il ne s'y ajoute pas. La répartition mensuelle reste un modèle calé sur ces totaux annuels, et la séparation entre VE et reste du foyer vient des capteurs de la borne, pas de la facture.
 - **Tarifs :** option base EDF, TTC. HP 0,2110 €, HC 0,1624 €, revente OA 0,1301 €. Votre contrat en diffère presque certainement.
 - **Biais — comparaison avant/après import réseau :** la période « avant » couvre janvier → août 2024 (8 mois), la période « après » couvre septembre 2024 → 10 août 2026 (≈23,6 mois). Les deux ne sont pas symétriques saisonnièrement, le foyer a fait l'acquisition d'une borne VE entre les deux, et la demande de chauffage se concentre sur les mois d'hiver. La comparaison est illustrative ; traitez le passage 41,3 → 37,2 kWh/jour comme une *direction* plus que comme une *magnitude*.
 - **Pas un conseil financier.** Je partage les données de mon propre foyer. Faites vos propres chiffres avec vos tarifs et votre profil de consommation avant toute décision.
