@@ -25,6 +25,8 @@ I have 24 months of measured data: monthly production reports from the inverters
 
 > Quick disclosure before the numbers: I am not an installer, an electrician, or a financial adviser. The figures below are my own household's data, and they will not match yours. Tariffs vary by country, by contract, and by year. Nothing here is investment advice.
 
+> **Update, 20 December 2026.** The EV charging figures in this post were wrong: my extraction dropped nearly all of the night charging. I have recomputed them, still up to 10 August 2026. Production, surplus, gain and ROI are unchanged. The [dashboard](/solar-analysis/) now runs past that date, so its totals are higher than the ones here.
+
 ## TL;DR — the headline numbers
 
 | Metric | Value |
@@ -65,7 +67,7 @@ The summary table below is taken from the dashboard's "Yearly summary" block, wh
 A few things stand out:
 
 1. **Production was flatter across years than expected.** Year 1 looked a touch sunnier than Year 2 — Sept 2024 to Aug 2025 was 6,498 kWh vs. 5,963 kWh Sept 2025 to Aug 2026 — but the rolling 12-month window (6,429 kWh) sits neatly in between, suggesting mostly weather noise rather than a downward drift.
-2. **Self-consumption share stays in the 60 % band.** Roughly 60.8 % of every kWh produced was used on-site. *Caveat: this 60.8 % is a reconciled figure anchored to the Year-1 OA invoice and the Linky "active energy injected" register — see the methodology section. Pulling from VictoriaMetrics (the long-term store behind HA), the EV absorbed roughly **588 kWh** of solar over the 17 months since the Trydan was installed (April 2025 → August 2026, see the EV-section tables below). That is about **+5 pp** of true self-consumption on top of the 24-month total — which is why the 60.8 % figure is best read as a *floor*, not a true present-day value.*
+2. **Self-consumption share stays in the 60 % band.** Roughly 60.8 % of every kWh produced was used on-site. *Caveat: this 60.8 % is a reconciled figure anchored to the Year-1 OA invoice and the Linky "active energy injected" register — see the methodology section. Pulling from VictoriaMetrics (the long-term store behind HA), the EV absorbed roughly **593 kWh** of solar between April 2025 and 10 August 2026 (see the EV section below). That is about 5 % of the 24-month production, and it is already inside the 60.8 %: what the car uses on-site never goes through the export register.*
 3. **Surplus is creeping up** (2,431 → ~2,458 kWh). That tracks with summer-heavy Year 2 — more peak-hour sun, more export. Year 2 production itself is slightly lower, but the share of it that arrives when nobody's home is higher.
 
 ## How I trust the numbers
@@ -101,7 +103,7 @@ Plus the yearly summary table, a 12-complete-months rollup, a before/after grid-
 
 ## The V2C Trydan and the EV charging loop
 
-The biggest single behavioural change in this household after the panels went up was the V2C Trydan wallbox in the garage, which charges whichever of the two EVs is plugged in. It is configured in **full solar mode** (the V2C app's wording; in Home Assistant this looks like the `select.charge_mode` set to `mixed` — which only controls phase switching, plus the dynamic intensity modulation switch on, which is what actually implements the no-grid-floor behaviour): the wallbox draws only as much current as the surplus solar allows, throttling down to the minimum and pausing entirely when the production is too low. The wallbox does **not** pull a 2 kW floor from the grid in normal day-to-day use — there is an alternative V2C config that does, but it is not the one in use here. When the car is plugged in overnight and the HC window opens, the wallbox will resume a full-grid charge at 11 kW to reach the target SoC; that path is rarely taken in practice (see the hour-of-day chart below).
+The biggest single behavioural change in this household after the panels went up was the V2C Trydan wallbox in the garage, which charges whichever of the two EVs is plugged in. It is configured in **full solar mode** (the V2C app's wording; in Home Assistant this looks like the `select.charge_mode` set to `mixed` — which only controls phase switching, plus the dynamic intensity modulation switch on, which is what actually implements the no-grid-floor behaviour): the wallbox draws only as much current as the surplus solar allows, throttling down to the minimum and pausing entirely when the production is too low. The wallbox does **not** pull a 2 kW floor from the grid in normal day-to-day use — there is an alternative V2C config that does, but it is not the one in use here. When the car is plugged in overnight and the HC window opens, the wallbox will resume a full-grid charge at 11 kW to reach the target SoC. In practice that is the most common case: **about 69 % of the charging energy goes in between 22:00 and 06:00** (see the hour-of-day chart on the [dashboard](/solar-analysis/)).
 
 Concretely, the Trydan is currently set up with:
 
@@ -113,21 +115,26 @@ Concretely, the Trydan is currently set up with:
 
 In full solar mode the car becomes the most elastic load in the house. When a sunny morning turns into a cloudy afternoon, the Trydan throttles from 16 A per phase down toward the 6 A minimum; if a cloud edge lines up with the car drawing too, the residual is indeed pulled from the grid — but only until the dynamic intensity modulation decides to **pause** the session entirely (it does, when surplus goes below ~1.4 kW / 6 A). The honest framing is therefore not "most of the OA surplus is solar the car could not absorb" but rather: **the EV absorbs a real but bounded share of the surplus** (see the numbers below).
 
-That reframes the 60.8 % number meaningfully: it is the share of production that *left the panels and was consumed on-site* — including the EV. When we split it, the picture over the 17 months since the Trydan was installed looks like this:
+That reframes the 60.8 % number meaningfully: it is the share of production that *left the panels and was consumed on-site* — including the EV. When we split it, the picture since the Trydan was installed looks like this:
 
-| Pool (Apr 2025 → Aug 2026) | kWh | share of production |
+| Where production goes (Apr 2025 → 10 Aug 2026) | kWh | share of production |
 | --- | ---: | ---: |
-| EV from solar (`min(charge_power, photovoltaic_power)`) | **588** | ~4.7 % |
-| Rest of house from solar (fridge, internet, cooking, hot water, midday cumulus…) | ~3,000 | ~24 % |
-| Total self-consumption | ~3,590 | ~29 % |
-| Surplus exported to grid (OA-paid) | ~4,889 | ~39 % |
-| EV from grid (night charging, peaks above solar) | ~2,388 | ~19 % |
-| Rest of house from grid (Linky import) | ~1,594 | ~13 % |
-| **Total production** | **~12,461** | **100 %** |
+| EV from solar (`min(charge_power, photovoltaic_power)`) | **593** | ~6 % |
+| Rest of house from solar (fridge, internet, cooking, hot water, midday cumulus…) | ~4,984 | ~49 % |
+| Surplus exported to grid (OA-paid) | ~4,556 | ~45 % |
+| **Total production** | **~10,134** | **100 %** |
 
-The 60.8 % figure on the dashboard is a 24-month headline (Sept 2024 → Aug 2026) that includes both pools. Over the 17 EV-bearing months, EV-from-solar is **~12 % of the OA surplus** — a real chunk, but not "most of it". The remaining ~88 % of the surplus is genuinely headroom the rest of the house could not absorb. The dashboard does not currently separate these two pools; the OA invoice and the Linky "energy injected" register see the same thing regardless. Splitting them properly needs a small post-processor script that pulls `sensor.evse_10_0_0_120_charge_power` and `sensor.evse_10_0_0_120_photovoltaic_power` from VictoriaMetrics — the data is there, it is just not surfaced in the dashboard yet.
+| Where grid import goes (same period) | kWh | share of import |
+| --- | ---: | ---: |
+| EV from grid (night charging, peaks above solar) | ~2,635 | ~16 % |
+| Rest of house from grid | ~14,116 | ~84 % |
+| **Total Linky import** | **~16,751** | **100 %** |
 
-> **Honest data note.** Home Assistant's long-term-statistics recorder on the EVSE sensors only retains ~7 days for the v2c platform, which is too short for annual aggregates. To get the 17-month numbers above, I went one layer down to **VictoriaMetrics** (the long-term store HA exports to via InfluxDB). The same data is also captured by a pair of `utility_meter` helpers already wired in the live config (`sensor.car_daily_energy`, `sensor.car_monthly_energy_meter`, `sensor.car_daily_solar_energy`, `sensor.car_monthly_solar_energy` — the latter is `min(charge_power, photovoltaic_power) / 1000`). The headline ~20 % solar share in the table above is a *lower bound*: the 1-hour VM step undercounts short bursts and the few days where the exporter sampled only once, so the true share is likely a few points higher. The 73 % daytime solar share is from the same data and is more robust.
+In total the car took in **~3,228 kWh**, of which **~18 % was solar**.
+
+The 60.8 % figure on the dashboard is a 24-month headline (Sept 2024 → Aug 2026) that includes both pools. Since the wallbox arrived the share is ~55 %: that period holds two springs and nearly two summers, so more export. EV-from-solar equals **~13 % of the surplus exported** over the same period: a real chunk, but the car still lets most of the surplus go. The OA invoice and the Linky "energy injected" register do not see this split; the dashboard shows it in its EV section, from the VictoriaMetrics data.
+
+> **Honest data note.** Home Assistant's long-term-statistics recorder on the EVSE sensors only retains ~7 days for the v2c platform, which is too short for annual aggregates. To get the EV numbers above, I went one layer down to **VictoriaMetrics** (the long-term store HA exports to via InfluxDB). The same data is also captured by a pair of `utility_meter` helpers already wired in the live config (`sensor.car_daily_energy`, `sensor.car_monthly_energy_meter`, `sensor.car_daily_solar_energy`, `sensor.car_monthly_solar_energy` — the latter is `min(charge_power, photovoltaic_power) / 1000`). The first version of this post sampled that data once per hour and dropped the hours without a photovoltaic reading. That sensor sends nothing at night, so nearly all of the night charging vanished from the hourly figures, which is how I got a 73 % daytime solar share. Integrating every reading gives **~60 % solar between 06:00 and 22:00**, and a total that matches the wallbox's own energy counter within 1 %.
 
 ## The two water heaters and the midday HC window
 
@@ -183,7 +190,7 @@ The short version of this is that **solar in northern/south-central France pays 
 
 - **Production source:** the APS monthly report, total 12,461 kWh over 24 months. The HA ECU counter reads 12,476.8 kWh (≈0.13 % gap, within meter-reset noise; the inverter value is what is paid on, so it is the canonical figure here).
 - **Grid import:** monthly readings from the French network operator (exact). Peak/off-peak split per month is linearly interpolated from the Linky "peak index" / "off-peak index" registers — accurate enough at monthly resolution, not suitable for daily analytics.
-- **Self-consumption:** Year 1 reconciled exactly against the 2,431 kWh OA surplus on the invoice. Year 2 estimated from the Linky "active energy injected" register (2,457.9 kWh) under the OA 9,600 kWh/year Tier-1 ceiling. **Important caveat:** the 60.8 % figure is the *house-level* self-consumption that the OA invoice and the Linky injected-energy register can see. The EV adds ~5 pp on top of that when it absorbs solar that would otherwise have been exported (~588 kWh of EV-from-solar over the 17 EV-bearing months, ~12 % of the 24-month OA surplus). The dashboard already accounts for EV solar absorption implicitly via `sensor.car_daily_solar_charging` in the upstream model, but does not currently break it out as a separate row. The dashboard and the 60.8 % are mutually consistent; they are not a complete picture of where the kWhs actually went.
+- **Self-consumption:** Year 1 reconciled exactly against the 2,431 kWh OA surplus on the invoice. Year 2 estimated from the Linky "active energy injected" register (2,457.9 kWh) under the OA 9,600 kWh/year Tier-1 ceiling. **Important caveat:** the 60.8 % figure is the *house-level* self-consumption that the OA invoice and the Linky injected-energy register can see. The solar absorbed by the EV (~593 kWh from April 2025 to 10 August 2026) is already in it, not on top of it. The monthly split is still a model fitted to those yearly totals, and the split between the EV and the rest of the house comes from the wallbox sensors, not from the invoice.
 - **Tariffs:** EDF-style base option, all-in (TTC). HP €0.2110, HC €0.1624, OA resale €0.1301. Your contract almost certainly differs.
 - **Caveat — before/after grid import comparison:** the "before" period is January → August 2024 (8 months), the "after" period is September 2024 → 10 August 2026 (≈23.6 months). The two are not seasonally symmetric, the household added an EV charger in between, and heating demand is concentrated in the winter months. The comparison is illustrative; treat the 41.3 → 37.2 kWh/day number as a *direction* more than a *magnitude*.
 - **Not financial advice.** I am sharing my own household data. Run your own numbers with your own tariffs and your own consumption profile before making decisions.
