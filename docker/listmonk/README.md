@@ -26,7 +26,13 @@ Tested with Listmonk v6.2.0. Read the release notes before changing the version 
    That header can only be trusted if the firewall accepts 80/443 from Cloudflare's ranges alone: required, not
    optional. Without it anybody could forge the header.
 2. Choose an SMTP relay. Do not send from the VPS itself: new server addresses usually end up in spam.
-3. Add the SPF and DKIM records the relay gives for the sending domain, plus a DMARC record. To start with:
+   Check that it can leave opens and links alone: some relays add their own tracking to every e-mail, whatever
+   Listmonk does, and the form promises readers there is none. In December 2026, Brevo's free plan rewrote the links
+   and could only make that anonymous. This blog uses **Resend**, where tracking is off unless you turn it on; its
+   free plan allows 100 e-mails a day, confirmations included.
+3. If the main domain already has a mail provider, send from the subdomain (`newsletter@news.example.com`): its
+   records are then separate. Add the SPF and DKIM records the relay gives for the sending domain (in Cloudflare,
+   DKIM CNAMEs must be **DNS only**), plus a DMARC record. To start with:
    `_dmarc TXT "v=DMARC1; p=none; rua=mailto:<your address>"`; tighten `p` once the reports are clean.
 
 ## 2. Deploy in Coolify
@@ -34,8 +40,15 @@ Tested with Listmonk v6.2.0. Read the release notes before changing the version 
 New Resource → Public Repository, this repository, branch `main`, build pack **Docker Compose**, base directory
 `/docker/listmonk`, compose file `/compose.yml`. Variables:
 
-- `LISTMONK_HOST`: the host of step 1, without `https://`
-- `POSTGRES_PASSWORD`: long and random, letters and digits only
+- `LISTMONK_HOST`: the host of step 1, without `https://`. Coolify does not list it by itself, because only the
+  labels use it: add it by hand.
+- `POSTGRES_PASSWORD`: long and random, letters and digits only (`openssl rand -hex 24`)
+
+Set `POSTGRES_PASSWORD` and `LISTMONK_API_TOKEN` to "Not available during build": Coolify can turn build-time
+variables into image arguments, which stay in the image history.
+
+In General, **untick "Escape special characters in labels?"**. It is on by default and stops `${LISTMONK_HOST}` from
+being replaced in the Traefik rules, so no route would match.
 
 Leave Coolify's own domain field **empty** for the services: it would route the whole of Listmonk, admin included.
 The labels in `compose.yml` route `/subscription/`, `/public/` and `/uploads/` only. They expect Coolify's default
@@ -52,7 +65,8 @@ ssh -L 9000:127.0.0.1:9000 <user>@<vps>
 then open <http://localhost:9000/admin> and create the account. If port 9000 is taken on the VPS (or on your
 computer), set `LISTMONK_ADMIN_PORT` and adapt the tunnel.
 
-Check from outside: `https://news.example.com/subscription/form` answers, while `/admin` and `/api/lists` give 404.
+Check from outside: `https://news.example.com/subscription/form` answers, while `/admin` and `/api/lists` do
+not (404 or 503 from Traefik).
 
 ## 3. Settings in Listmonk
 
@@ -62,7 +76,9 @@ Check from outside: `https://news.example.com/subscription/form` answers, while 
   Keep the `List-Unsubscribe` header on.
 - **Security:** leave CAPTCHA **off**: Listmonk would refuse the form of the blog, which has none. Sign-ups are
   protected by a hidden trap field, five tries a minute per visitor and thirty in all (Traefik) and the confirmation e-mail.
-- **SMTP:** the relay of step 1; use the test button.
+- **SMTP:** the relay of step 1; use the test button. Then subscribe once and look at the link in the confirmation
+  e-mail: it must start with the root URL, not with a domain of the relay.
+- **Performance:** the default allows 100 e-mails a second. Concurrency 1 and message rate 2 suit a small free plan.
 - **Bounces:** follow the relay's documentation. A webhook needs `/webhooks/service/` added to the
   `listmonk-public` rule in `compose.yml`.
 
@@ -139,3 +155,10 @@ Subscribe with your own address, confirm, and unsubscribe once before telling an
   dates. The relay also sees the addresses: name it if you publish a privacy page.
 - **Unconfirmed sign-ups:** delete them now and then, Settings → Maintenance.
 - **Logs:** the `listmonk-digest` container prints one line per language and run.
+
+## Changing the look of the e-mail
+
+`template.html` holds the page, the phone and dark-mode rules; `render()` in `digest.py` holds the articles. The first
+is pasted into Listmonk (Campaigns → Templates), the second needs a redeploy: change both together. An existing draft
+keeps its old articles: delete it, then run `digest.py --force`. Nothing in the e-mail may load from a server (no
+image, no web font), because opening it must not be visible to anybody; CI checks it.
