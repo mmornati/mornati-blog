@@ -58,13 +58,13 @@ Ne ho fatto uno breve, un minuto e mezzo, con i tempi misurati che scorrono sull
 
 ## I numeri
 
-Misurati il 21 dicembre 2026, uno dopo l'altro, nello stesso Chrome sullo stesso Mac. La libreria contiene 80.290 foto su 27 anni.
+Misurati il 21 dicembre 2026, uno dopo l'altro, nello stesso Chrome sullo stesso Mac. La libreria contiene 80.290 foto su 27 anni. Solo la ricerca è del 24 dicembre: nel frattempo avevo cambiato modello, ci torno più sotto.
 
 | | Proton Drive web | proton-faces |
 |---|---:|---:|
 | Aprire la libreria, prime miniature | 3,4 s | 1,4 s |
 | Tornare molto indietro, fino a schermo pieno | da 4,2 a 7,1 s | 0,35 s |
-| Cercare «plage» (spiaggia) | nomi dei file | 0,09 s, per contenuto |
+| Cercare «plage» (spiaggia) | nomi dei file | circa 0,4 s, per contenuto |
 | Aprire una persona (13.289 foto) | – | 0,4 s |
 | Volti trovati | – | 144.840 |
 | Persone raggruppate | – | 11.164 |
@@ -135,7 +135,7 @@ Un dettaglio che mi piace. Così com'era, il nuovo codificatore di testo occupav
 Una ricerca migliore non è gratis. Ecco la fattura:
 
 - **Circa 22 ore di calcolo**, una volta sola, per reindicizzare 80.283 foto. Il vecchio modello ha continuato a rispondere finché il nuovo non era pronto. Una foto nuova richiede circa un secondo.
-- **Una ricerca più lenta.** Gli 0,09 s della tabella e del film sono stati misurati la mattina, con CLIP. Il passaggio è finito la sera stessa. Ho cronometrato di nuovo entrambi per questo articolo, dentro il server, su dieci ricerche: 23 ms con CLIP, **0,34 s con SigLIP 2**, più la rete. Do volentieri un terzo di secondo per avere la foto giusta.
+- **Una ricerca più lenta.** Con CLIP, «plage» rispondeva in 0,09 s nel browser. Quando ho cronometrato di nuovo i due modelli dentro il server, su dieci ricerche, ho trovato 23 ms con CLIP e **0,34 s con SigLIP 2**. Gli 0,4 s della tabella e del film sono una stima: il tempo del server per «plage» (0,30 s), più la rete e la visualizzazione. Do volentieri un terzo di secondo per avere la foto giusta.
 - **Circa 550 GB scritti su disco per niente.** In quelle 22 ore il mio indicizzatore ha riscritto i suoi file per intero ogni minuto. Se n'è accorta la mia osservabilità, non io. La versione 1.7.1 scrive un solo file, ogni quarto d'ora.
 
 E nessun database vettoriale: confrontare una ricerca con le 80.288 foto, una per una, richiede 18 ms su questa macchina.
@@ -183,4 +183,4 @@ Il codice è [su GitHub](https://github.com/mmornati/proton-faces), con una moda
 
 ## Come è fatto
 
-L'audit, le correzioni, i test di ricerca e il film sono stati fatti con Claude Code tra il 22 novembre e il 21 dicembre. È stato lui a dissuadermi da Rust, numeri alla mano, ed è stato sempre lui a scrivere l'indicizzatore che riscriveva tutto ogni minuto. Questo articolo è stato scritto a partire da quelle sessioni. Verificandolo, abbiamo visto che il tempo di ricerca del film era precedente al cambio di modello, e l'abbiamo misurato di nuovo.
+L'audit, le correzioni, i test di ricerca e il film sono stati fatti con Claude Code tra il 22 novembre e il 21 dicembre. È stato lui a dissuadermi da Rust, numeri alla mano, ed è stato sempre lui a scrivere l'indicizzatore che riscriveva tutto ogni minuto. Questo articolo è stato scritto a partire da quelle sessioni. Verificandolo, abbiamo visto che il tempo di ricerca del film era precedente al cambio di modello: l'abbiamo misurato di nuovo e abbiamo corretto il film.
