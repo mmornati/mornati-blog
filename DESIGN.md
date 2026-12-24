@@ -291,6 +291,13 @@ Every frame is drawn, not ruled. Large frames (panels, sheets, project cards, ol
 ### Lead panel (signature)
 - **Style:** the newest post in a 2.5px wobble panel with the "newest page!" annotation and curved arrow breaking its top edge on a paper patch, rotated -3deg. Cover tilted -1deg in a small-wobble frame (straightens on hover); mono meta and topic label; display title; summary; an optional punchline (`keyfigure` front-matter) set in mono on a yellow mark; a "Read it" CTA.
 
+### Quadretto (signature)
+- **What:** a page of the notebook with a folded corner, arms and legs ("a quadretti" is Italian for squared paper). It stands on the top edge of the lead panel on the home and of the older/newer panels after an article, and it is the torn page of the 404. Never inside the article text.
+- **Drawing:** one SVG per costume in assets/quadretto/, same viewBox (-16 -36 152 178), 2.2 to 2.8 marker strokes in ink, paper and grid tokens so it follows both modes, accessories filled with highlighters.
+- **Calendar:** data/quadretto.yaml holds the days, the highlighter and the EN/FR/IT notes. The reader's browser picks the day; an ordinary day costs no request and no-JS readers see the ordinary costume. Preview with `?quadretto=<id>` or `?quadretto=2027-02-08`.
+- **Note:** closed by default. A click opens a paper note in the day's highlighter: marker title, two or three Literata sentences, one source link. Facts are sourced, and legends are told as legends. Escape or a click elsewhere closes it.
+- **Motion:** a 4deg tilt on hover, nothing on its own, nothing with reduced motion.
+
 ### Project cards
 - **Style:** wobble-framed paper card with marker name, a one-line summary, tick boxes per post, and mono meta. Hover lifts 3px and lays the yellow swipe behind the name.
 
