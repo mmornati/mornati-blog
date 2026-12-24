@@ -23,6 +23,8 @@ Tested with Listmonk v6.2.0. Read the release notes before changing the version 
 
 1. Pick a host for Listmonk (below: `news.example.com`) and point it at the VPS. With Cloudflare, use a **proxied** record: the sign-up limit
    identifies visitors by Cloudflare's `Cf-Connecting-Ip` header.
+   That header can only be trusted if the firewall accepts 80/443 from Cloudflare's ranges alone: required, not
+   optional. Without it anybody could forge the header.
 2. Choose an SMTP relay. Do not send from the VPS itself: new server addresses usually end up in spam.
 3. Add the SPF and DKIM records the relay gives for the sending domain, plus a DMARC record. To start with:
    `_dmarc TXT "v=DMARC1; p=none; rua=mailto:<your address>"`; tighten `p` once the reports are clean.
@@ -59,7 +61,7 @@ Check from outside: `https://news.example.com/subscription/form` answers, while 
 - **Privacy:** "Disable tracking" **on**. The form promises readers that opens and clicks are not tracked.
   Keep the `List-Unsubscribe` header on.
 - **Security:** leave CAPTCHA **off**: Listmonk would refuse the form of the blog, which has none. Sign-ups are
-  protected by a hidden trap field, five tries a minute per visitor (Traefik) and the confirmation e-mail.
+  protected by a hidden trap field, five tries a minute per visitor and thirty in all (Traefik) and the confirmation e-mail.
 - **SMTP:** the relay of step 1; use the test button.
 - **Bounces:** follow the relay's documentation. A webhook needs `/webhooks/service/` added to the
   `listmonk-public` rule in `compose.yml`.
