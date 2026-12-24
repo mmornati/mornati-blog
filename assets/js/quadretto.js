@@ -69,10 +69,14 @@
     function aged(s) { return s.replace("{age}", now.getFullYear() - 2008); }
     fig.innerHTML = aged(m.svg); // our own drawing, built with the site
     note.style.background = "var(--hl-" + m.hl + ")";
+    var when = note.querySelector("small");
+    when.textContent = m.name + " · " + m.date;
+    when.hidden = false;
     note.querySelector("b").textContent = aged(m.title);
     note.querySelector("p").textContent = aged(m.text);
-    var a = note.querySelector("a");
+    var a = note.querySelector(".nb-quad__src");
     a.hidden = !m.url;
     if (m.url) { a.textContent = m.link; a.href = m.url; }
+    note.querySelector(".nb-quad__all").hash = moment.id;
   }).catch(function () {}); // the ordinary costume stays
 })();

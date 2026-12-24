@@ -295,7 +295,7 @@ Every frame is drawn, not ruled. Large frames (panels, sheets, project cards, ol
 - **What:** a page of the notebook with a folded corner, arms and legs ("a quadretti" is Italian for squared paper). It stands on the top edge of the lead panel on the home and of the older/newer panels after an article, and it is the torn page of the 404. Never inside the article text.
 - **Drawing:** one SVG per costume in assets/quadretto/, same viewBox (-16 -36 152 178), 2.2 to 2.8 marker strokes in ink, paper and grid tokens so it follows both modes, accessories filled with highlighters.
 - **Calendar:** data/quadretto.yaml holds the days, the highlighter and the EN/FR/IT notes. The reader's browser picks the day; an ordinary day costs no request and no-JS readers see the ordinary costume. Preview with `?quadretto=<id>` or `?quadretto=2027-02-08`.
-- **Note:** closed by default. A click opens a paper note in the day's highlighter: marker title, two or three Literata sentences, one source link. Facts are sourced, and legends are told as legends. Escape or a click elsewhere closes it.
+- **Note:** closed by default. A click opens a paper note in the day's highlighter: marker title, two or three Literata sentences, one source link, headed by the name and date of the day in mono. "All its costumes" leads to the day's anchor on /quadretto/, a ruled sheet of every costume built from the same file. Facts are sourced, and legends are told as legends. Escape or a click elsewhere closes it.
 - **Motion:** a 4deg tilt on hover, nothing on its own, nothing with reduced motion.
 
 ### Project cards
