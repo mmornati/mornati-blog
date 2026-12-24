@@ -21,7 +21,8 @@ Tested with Listmonk v6.2.0. Read the release notes before changing the version 
 
 ## 1. DNS and mail relay
 
-1. Pick a host for Listmonk (below: `news.example.com`) and point it at the VPS.
+1. Pick a host for Listmonk (below: `news.example.com`) and point it at the VPS. With Cloudflare, use a **proxied** record: the sign-up limit
+   identifies visitors by Cloudflare's `Cf-Connecting-Ip` header.
 2. Choose an SMTP relay. Do not send from the VPS itself: new server addresses usually end up in spam.
 3. Add the SPF and DKIM records the relay gives for the sending domain, plus a DMARC record. To start with:
    `_dmarc TXT "v=DMARC1; p=none; rua=mailto:<your address>"`; tighten `p` once the reports are clean.
@@ -58,7 +59,7 @@ Check from outside: `https://news.example.com/subscription/form` answers, while 
 - **Privacy:** "Disable tracking" **on**. The form promises readers that opens and clicks are not tracked.
   Keep the `List-Unsubscribe` header on.
 - **Security:** leave CAPTCHA **off**: Listmonk would refuse the form of the blog, which has none. Sign-ups are
-  protected by a hidden trap field, five tries a minute per address (Traefik) and the confirmation e-mail.
+  protected by a hidden trap field, five tries a minute per visitor (Traefik) and the confirmation e-mail.
 - **SMTP:** the relay of step 1; use the test button.
 - **Bounces:** follow the relay's documentation. A webhook needs `/webhooks/service/` added to the
   `listmonk-public` rule in `compose.yml`.
@@ -88,7 +89,7 @@ Add to the Coolify variables, then redeploy:
 With `false`, Monday's digests wait as **drafts** in Listmonk, to read and start by hand. When you are happy with
 them, set it to `true` and they go out on their own.
 
-Try it now, from a terminal of the `digest` container:
+Try it now, from a terminal of the `listmonk-digest` container:
 
 ```bash
 python3 /app/digest.py --dry-run
@@ -120,7 +121,7 @@ Subscribe with your own address, confirm, and unsubscribe once before telling an
 ## How the digest decides
 
 - It is due on Monday at 07:00, Paris time, and covers the seven days before. `DIGEST_WEEKDAY` and `DIGEST_HOUR`
-  change that; add them to the `digest` service in `compose.yml`.
+  change that; add them to the `listmonk-digest` service in `compose.yml`.
 - The job runs every hour at :15. The campaign name holds the date (`digest-fr-2026-12-28`), so nothing is created
   or sent twice, and a failed run is retried by the next one for 24 hours.
 - A week without articles sends nothing.
@@ -130,9 +131,9 @@ Subscribe with your own address, confirm, and unsubscribe once before telling an
 
 ## Upkeep
 
-- **Backup:** the subscribers are only in PostgreSQL. Schedule a dump of the `db` service
+- **Backup:** the subscribers are only in PostgreSQL. Schedule a dump of the `listmonk-db` service
   (`pg_dump -U listmonk listmonk`) and keep it as personal data.
 - **Personal data (GDPR):** Listmonk stores the address, a name (the part before the @) and the subscription
   dates. The relay also sees the addresses: name it if you publish a privacy page.
 - **Unconfirmed sign-ups:** delete them now and then, Settings → Maintenance.
-- **Logs:** the `digest` container prints one line per language and run.
+- **Logs:** the `listmonk-digest` container prints one line per language and run.

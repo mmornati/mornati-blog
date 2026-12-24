@@ -6,14 +6,14 @@ services:
     image: listmonk/listmonk:v6.2.0
     restart: unless-stopped
     depends_on:
-      db:
+      listmonk-db:
         condition: service_healthy
     command: [sh, -c, "./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && ./listmonk --config ''"]
     ports:
       - "127.0.0.1:${LISTMONK_ADMIN_PORT:-9000}:9000"
     environment:
       LISTMONK_app__address: 0.0.0.0:9000
-      LISTMONK_db__host: db
+      LISTMONK_db__host: listmonk-db
       LISTMONK_db__port: 5432
       LISTMONK_db__user: listmonk
       LISTMONK_db__password: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -28,10 +28,13 @@ services:
     labels:
       - traefik.enable=true
       - traefik.http.services.listmonk.loadbalancer.server.port=9000
-      # Sign-ups: at most 5 a minute per address, so nobody can use the form to flood inboxes with confirmations.
+      # Sign-ups: at most 5 a minute per visitor, so nobody can use the form to flood inboxes with confirmations.
+      # The visitor is told by Cloudflare's header: the site is behind its proxy, and the VPS firewall accepts
+      # 80/443 from Cloudflare only, so the header cannot be forged. Without Cloudflare, remove the sourcecriterion line.
       - traefik.http.middlewares.listmonk-signup.ratelimit.average=5
       - traefik.http.middlewares.listmonk-signup.ratelimit.period=1m
       - traefik.http.middlewares.listmonk-signup.ratelimit.burst=5
+      - traefik.http.middlewares.listmonk-signup.ratelimit.sourcecriterion.requestheadername=Cf-Connecting-Ip
       - traefik.http.routers.listmonk-signup.rule=Host(`${LISTMONK_HOST:?set LISTMONK_HOST}`) && Path(`/subscription/form`)
       - traefik.http.routers.listmonk-signup.priority=200
       - traefik.http.routers.listmonk-signup.entrypoints=https
@@ -45,7 +48,8 @@ services:
       - traefik.http.routers.listmonk-public.tls.certresolver=letsencrypt
       - traefik.http.routers.listmonk-public.service=listmonk
 
-  db:
+  # Service names are host names on a shared Coolify network: keep them specific.
+  listmonk-db:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
@@ -60,7 +64,7 @@ services:
     volumes:
       - db:/var/lib/postgresql/data
 
-  digest:
+  listmonk-digest:
     build: .
     restart: unless-stopped
     depends_on:
