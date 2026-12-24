@@ -128,6 +128,8 @@ In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), lo s
 
 *Prossimo episodio, venerdì: l'allarme che nessuno ha letto.*
 
+{{< hunt n=4 >}}
+
 ## Fonti
 
 - KrebsOnSecurity, [First American Financial Corp. leaked hundreds of millions of title insurance records](https://krebsonsecurity.com/2019/05/first-american-financial-corp-leaked-hundreds-of-millions-of-title-insurance-records/) (maggio 2019)

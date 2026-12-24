@@ -128,6 +128,8 @@ Dans [BREACH](https://breach-game.github.io/breach/), le hors-série **L'Étique
 
 *Prochain épisode, samedi : quelqu'un sait-il où je suis ?*
 
+{{< hunt n=3 >}}
+
 ## Sources
 
 - Ville de Genève, [De faux QR codes collés sur certains horodateurs à Genève](https://www.geneve.ch/actualites/faux-codes-colles-certains-horodateurs-geneve)

@@ -19,4 +19,5 @@ node scripts/ci/quadretto_test.js public
 node scripts/ci/eggs_test.js public
 node scripts/ci/shedding_test.js public
 node scripts/ci/solar_test.js public
+node scripts/ci/hunt_test.js public
 python3 scripts/ci/newsletter_digest_test.py

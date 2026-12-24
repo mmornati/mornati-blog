@@ -100,6 +100,8 @@ In [BREACH](https://breach-game.github.io/breach/), the finale is **season 9, Si
 
 *That's the end of the series. Thank you for following it, episode after episode. If one of these posts helped you, or helped someone you know, send it to the next person: that's how ordinary defence spreads.*
 
+{{< hunt n=6 >}}
+
 ## The series
 
 All 37 episodes are on the [series page](/ordinary-attacks-security-explained-for-everyone/), with their sources.

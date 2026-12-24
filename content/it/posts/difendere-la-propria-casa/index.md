@@ -100,6 +100,8 @@ In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il f
 
 *È la fine della serie. Grazie per averla seguita, episodio dopo episodio. Se uno di questi articoli ti è stato utile, o lo è stato a qualcuno vicino a te, mandalo alla persona successiva: è così che si diffonde la difesa ordinaria.*
 
+{{< hunt n=6 >}}
+
 ## La serie
 
 Tutti i 37 episodi sono sulla [pagina della serie](/it/attacchi-ordinari-la-sicurezza-spiegata-a-tutti/), con le loro fonti.

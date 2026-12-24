@@ -128,6 +128,8 @@ In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), lo s
 
 *Prossimo episodio, mercoledì: dopo la fuga di dati, chi avvisare e in quanto tempo.*
 
+{{< hunt n=5 >}}
+
 ## Fonti
 
 - TechCrunch, [UK's ICO downgrades British Airways data breach fine to £20M](https://techcrunch.com/2020/10/16/uks-ico-downgrades-british-airways-data-breach-fine-to-20m-after-originally-setting-it-at-184m/) (ottobre 2020)

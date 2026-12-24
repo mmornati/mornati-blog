@@ -128,6 +128,8 @@ In [BREACH](https://breach-game.github.io/breach/), the side series **The Sticke
 
 *Next episode, Saturday: does someone know where I am?*
 
+{{< hunt n=3 >}}
+
 ## Sources
 
 - Ville de Genève, [De faux QR codes collés sur certains horodateurs à Genève](https://www.geneve.ch/actualites/faux-codes-colles-certains-horodateurs-geneve)
