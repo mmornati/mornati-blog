@@ -217,7 +217,7 @@ Stessi 80 prompt, stesso router, serate diverse. La tabella completa, con tutte 
 
 Finora l'unica vista interattiva era il report HTML di un singolo test, pubblicato sulle GitHub Pages del progetto, e mostrava ancora il test a sette provider di inizio ottobre. Ogni articolo aggiungeva un nuovo modello in una tabella markdown, e i risultati vivevano in file JSON sparsi in cinque worktree git.
 
-Quindi, come avevo fatto per l'[analisi del fotovoltaico](/solar-analysis/), i risultati ora hanno una loro pagina su questo blog: [**/system-one-benchmark/**](/system-one-benchmark/). È costruita a partire dai file grezzi del benchmark (23 test, dal 2 ottobre al 9 novembre), con delle schede per:
+Quindi, come avevo fatto per l'[analisi del fotovoltaico](/it/solar-analysis/), i risultati ora hanno una loro pagina su questo blog: [**/system-one-benchmark/**](/system-one-benchmark/). È costruita a partire dai file grezzi del benchmark (23 test, dal 2 ottobre al 9 novembre), con delle schede per:
 
 *   **Classifica**: tutti i modelli e le configurazioni, ordinabili per qualsiasi metrica, con un grafico argomento contro routing;
 *   **Jev 1.14 contro 1.13**: i quattro test, la variazione della soglia e i prompt su cui le due versioni scelgono modelli diversi;

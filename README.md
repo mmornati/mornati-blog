@@ -158,6 +158,14 @@ their runbook are in `docker/listmonk/`.
   gitignored) and rewrites built HTML to use the CDN URLs. Requires
   `CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET` env vars (see `.env.example`).
 
+## Solar page (`/solar-analysis/`)
+
+`static/solar-analysis/index.html` is written by a generator that lives outside this repository: replace the file as a
+whole, never edit it. After Hugo, `scripts/solar_page.py` publishes it in English, French and Italian and adds the
+payback calculator (`scripts/solar_calculator.html`, `static/solar-analysis/calculator.js`), filled with the figures of
+the page. Translations are in `data/solar_page.yaml`; a new or changed sentence of the generator stays in English and is
+printed by the build until it is translated there. `hugo server` alone shows the raw page.
+
 ## Open-source gallery (`/open-source/`)
 
 The page lists the projects in `data/opensource.yaml`. To publish a new one, add an entry and push:
