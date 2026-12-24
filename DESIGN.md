@@ -312,6 +312,7 @@ Every frame is drawn, not ruled. Large frames (panels, sheets, project cards, ol
 
 ### Inputs and overlays
 - **Search:** the theme's modal in a 2.5px wobble frame with the overlay shadow; marker query input at 1.2rem; results hover to a 70% yellow wash.
+- **Newsletter form:** a 2.5px wobble panel after the older/newer pages and at the end of the home; Literata input in a small-wobble ink frame, marker submit button with the yellow hover. A plain form, no script.
 - **Focus (all interactive):** 3px dashed ink outline, 3px offset.
 - **Map chips:** marker 600 wobble pills; pressed topics fill yellow, pressed projects fill mint.
 

@@ -1,0 +1,78 @@
+# Listmonk (newsletter) + PostgreSQL + the weekly digest job. Runbook: README.md in this folder.
+# Only the pages a subscriber needs are routed to the internet. The admin UI and the API are not:
+# reach them through an SSH tunnel to 127.0.0.1:9000 on the server.
+services:
+  listmonk:
+    image: listmonk/listmonk:v6.2.0
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    command: [sh, -c, "./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && ./listmonk --config ''"]
+    ports:
+      - "127.0.0.1:${LISTMONK_ADMIN_PORT:-9000}:9000"
+    environment:
+      LISTMONK_app__address: 0.0.0.0:9000
+      LISTMONK_db__host: db
+      LISTMONK_db__port: 5432
+      LISTMONK_db__user: listmonk
+      LISTMONK_db__password: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      LISTMONK_db__database: listmonk
+      LISTMONK_db__ssl_mode: disable
+      LISTMONK_db__max_open: 25
+      LISTMONK_db__max_idle: 25
+      LISTMONK_db__max_lifetime: 300s
+      TZ: Europe/Paris
+    volumes:
+      - uploads:/listmonk/uploads
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.listmonk.loadbalancer.server.port=9000
+      # Sign-ups: at most 5 a minute per address, so nobody can use the form to flood inboxes with confirmations.
+      - traefik.http.middlewares.listmonk-signup.ratelimit.average=5
+      - traefik.http.middlewares.listmonk-signup.ratelimit.period=1m
+      - traefik.http.middlewares.listmonk-signup.ratelimit.burst=5
+      - traefik.http.routers.listmonk-signup.rule=Host(`${LISTMONK_HOST:?set LISTMONK_HOST}`) && Path(`/subscription/form`)
+      - traefik.http.routers.listmonk-signup.priority=200
+      - traefik.http.routers.listmonk-signup.entrypoints=https
+      - traefik.http.routers.listmonk-signup.tls.certresolver=letsencrypt
+      - traefik.http.routers.listmonk-signup.middlewares=listmonk-signup
+      - traefik.http.routers.listmonk-signup.service=listmonk
+      # Confirmation, unsubscription, and the assets of those pages.
+      - traefik.http.routers.listmonk-public.rule=Host(`${LISTMONK_HOST}`) && (PathPrefix(`/subscription/`) || PathPrefix(`/public/`) || PathPrefix(`/uploads/`))
+      - traefik.http.routers.listmonk-public.priority=100
+      - traefik.http.routers.listmonk-public.entrypoints=https
+      - traefik.http.routers.listmonk-public.tls.certresolver=letsencrypt
+      - traefik.http.routers.listmonk-public.service=listmonk
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: listmonk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: listmonk
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U listmonk"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    volumes:
+      - db:/var/lib/postgresql/data
+
+  digest:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - listmonk
+    environment:
+      LISTMONK_URL: http://listmonk:9000
+      LISTMONK_API_USER: ${LISTMONK_API_USER:-}
+      LISTMONK_API_TOKEN: ${LISTMONK_API_TOKEN:-}
+      DIGEST_LISTS: ${DIGEST_LISTS:-}
+      DIGEST_TEMPLATE_ID: ${DIGEST_TEMPLATE_ID:-}
+      DIGEST_SEND: ${DIGEST_SEND:-false}
+
+volumes:
+  db:
+  uploads:
