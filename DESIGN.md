@@ -291,6 +291,15 @@ Every frame is drawn, not ruled. Large frames (panels, sheets, project cards, ol
 ### Lead panel (signature)
 - **Style:** the newest post in a 2.5px wobble panel with the "newest page!" annotation and curved arrow breaking its top edge on a paper patch, rotated -3deg. Cover tilted -1deg in a small-wobble frame (straightens on hover); mono meta and topic label; display title; summary; an optional punchline (`keyfigure` front-matter) set in mono on a yellow mark; a "Read it" CTA.
 
+### Quadretto (signature)
+- **What:** a page of the notebook with a folded corner, arms and legs ("a quadretti" is Italian for squared paper). It stands on the top edge of the lead panel on the home and of the older/newer panels after an article, and it is the torn page of the 404. Never inside the article text.
+- **Drawing:** one SVG per costume in assets/quadretto/, same viewBox (-16 -36 152 178), 2.2 to 2.8 marker strokes in ink, paper and grid tokens so it follows both modes, accessories filled with highlighters.
+- **What it carries:** an object of the feast (a lantern, a kite, a bowl), never ethnic dress, a god, a prophet or a scene of worship. Its face and paper never change colour. The joke is on the blog or on Quadretto, not on the feast, and days of mourning or fasting are left out.
+- **Calendar:** data/quadretto.yaml holds the days, the highlighter and the EN/FR/IT notes. Lunar and announced feasts use a table of dates, because browsers disagree on lunar calendars; the build warns a year before a table ends. The reader's browser picks the day from the calendar shipped inside quadretto.js. On a shared day the shortest feast is worn, equals take turns by year, and the note names the others. Preview with `?quadretto=<id>` or `?quadretto=2027-02-08`. scripts/ci/quadretto_test.js checks the dates.
+- **Almanac:** on an ordinary day a click makes it pull out an object (assets/quadretto/almanac/, one per kind of fact) and tell what happened on that date in tech or science, from data/almanac/<month>.yaml. On a feast day the fact is one line under the note. The file is fetched on hover, focus or click, so a page nobody touches costs no request. /almanac/ lists all 366 facts by month, each with its own anchor (#dMM-DD) and a longer paragraph (`more`) that the note does not show; "The whole story" in the note leads there. A new fact needs a source for its exact day.
+- **Note:** closed by default. A click opens a paper note in the day's highlighter: marker title, two or three Literata sentences, one source link, headed by the name and date of the day in mono. "All its costumes" leads to the day's anchor on /quadretto/, ruled sheets of every costume, by month, built from the same file. Facts are sourced, and legends are told as legends. Escape or a click elsewhere closes it.
+- **Motion:** a 4deg tilt on hover, nothing on its own, nothing with reduced motion.
+
 ### Project cards
 - **Style:** wobble-framed paper card with marker name, a one-line summary, tick boxes per post, and mono meta. Hover lifts 3px and lays the yellow swipe behind the name.
 
