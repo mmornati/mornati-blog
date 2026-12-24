@@ -80,6 +80,11 @@ document.addEventListener("keydown", function (event) {
   }
 });
 
+// Enter with no result to open used to submit the form and reload the page.
+input.form.addEventListener("submit", function (event) {
+  event.preventDefault();
+});
+
 input.addEventListener("input", function () {
   executeQuery(this.value);
 });
@@ -99,6 +104,7 @@ function hideSearch() {
     document.body.style.overflow = "visible";
     wrapper.style.visibility = "hidden";
     input.value = "";
+    input.dispatchEvent(new Event("input")); // eggs.js clears its note too
     lastTerm = "";
     output.innerHTML = "";
     document.activeElement.blur();

@@ -300,6 +300,11 @@ Every frame is drawn, not ruled. Large frames (panels, sheets, project cards, ol
 - **Note:** closed by default. A click opens a paper note in the day's highlighter: marker title, two or three Literata sentences, one source link, headed by the name and date of the day in mono. "All its costumes" leads to the day's anchor on /quadretto/, ruled sheets of every costume, by month, built from the same file. Facts are sourced, and legends are told as legends. Escape or a click elsewhere closes it.
 - **Motion:** a 4deg tilt on hover, nothing on its own, nothing with reduced motion.
 
+### Easter eggs
+- **Search box:** a few words that are not searches (`sudo`, `coffee`, `rm -rf /`, `quadretto`...) get a paper note above the results, never instead of them. Words, answers and effects live in data/eggs.yaml (EN/FR/IT); assets/js/eggs.js shows them and scripts/ci/eggs_test.js checks them.
+- **Console:** one short note from Quadretto. Nothing else is ever logged there on purpose.
+- **Rules:** an egg never blocks reading, never hides a real control, never moves with reduced motion, and never uses data from the house.
+
 ### Project cards
 - **Style:** wobble-framed paper card with marker name, a one-line summary, tick boxes per post, and mono meta. Hover lifts 3px and lays the yellow swipe behind the name.
 
