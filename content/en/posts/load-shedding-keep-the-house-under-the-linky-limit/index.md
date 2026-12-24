@@ -14,6 +14,7 @@ tags:
 - ai
 - prompt
 date: '2026-12-08T07:00:00.000000+00:00'
+lastmod: '2026-12-24T22:00:00+01:00'
 draft: false
 slug: load-shedding-keep-the-house-under-the-linky-limit
 translationKey: load-shedding-linky
@@ -78,6 +79,10 @@ And the list of what is **never** cut is just as important:
 **No reading, no decision.** If the Linky stops answering, nothing is cut and nothing is restored. Loads already shed stay shed, which is the safe side.
 
 {{< dav file="load-shedding-flow" caption="One load at a time, the last one back first. The animation plays on its own; open the player to go one step at a time." >}}
+
+And to try the rules yourself, on an invented house:
+
+{{< shedding >}}
 
 ## The hard part was not the rule
 

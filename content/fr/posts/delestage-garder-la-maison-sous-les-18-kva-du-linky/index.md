@@ -14,6 +14,7 @@ tags:
 - ai
 - prompt
 date: '2026-12-08T07:00:00.000000+00:00'
+lastmod: '2026-12-24T22:00:00+01:00'
 draft: false
 slug: delestage-garder-la-maison-sous-les-18-kva-du-linky
 translationKey: load-shedding-linky
@@ -78,6 +79,10 @@ Et la liste de ce qui n'est **jamais** coupé compte tout autant :
 **Pas de relevé, pas de décision.** Si le Linky ne répond plus, rien n'est coupé et rien n'est rallumé. Les charges déjà délestées le restent : c'est le côté sûr.
 
 {{< dav file="load-shedding-flow" caption="Une charge à la fois, la dernière revient en premier. L'animation tourne toute seule ; ouvrez le lecteur pour avancer étape par étape." >}}
+
+Et pour essayer les règles vous-même, sur une maison inventée :
+
+{{< shedding >}}
 
 ## Le plus dur n'était pas la règle
 

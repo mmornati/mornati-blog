@@ -1,4 +1,4 @@
-// Small surprises: a few words the search box answers itself, and a note in the browser's console.
+// Small surprises: a few words the search box answers itself, the Konami code, and a note in the browser's console.
 // The text (window.nbEggs) is built from data/eggs.yaml and shipped in this same file by
 // layouts/partials/notebook/eggs-script.html.
 (function () {
@@ -74,6 +74,67 @@
       if (!r.ok) throw new Error(r.status);
       return r.json();
     });
+  }
+
+  // ---- The Konami code ----
+  var code = "ArrowUp ArrowUp ArrowDown ArrowDown ArrowLeft ArrowRight ArrowLeft ArrowRight b a".split(" "), at = 0, shed = null;
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && shed) { restore(); return; }
+    var key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (key === code[at]) at++;
+    else if (!(key === "ArrowUp" && at === 2)) at = key === code[0] ? 1 : 0; // a third "up" is still two "up"
+    if (at < code.length) return;
+    at = 0;
+    if (!shed) overload();
+  });
+  // The blocks of the page: the first level, from the main content down, that has a few of them.
+  function blocks() {
+    var el = document.getElementById("main-content"), kids = [];
+    while (el) {
+      kids = Array.from(el.children).filter(function (k) { return k.offsetHeight > 0; });
+      if (kids.length > 2 || !kids.length) break;
+      el = kids.sort(function (a, b) { return b.offsetHeight - a.offsetHeight; })[0];
+    }
+    return kids.slice(0, 12).reverse();
+  }
+  function overload() {
+    var list = still.matches ? [] : blocks(), done = [];
+    shed = { list: done, timer: null, note: null };
+    (function next() {
+      if (!list.length) { note(); return; }
+      var el = list.shift();
+      el.classList.add("is-shed");
+      done.push(el);
+      shed.timer = setTimeout(next, 260);
+    })();
+  }
+  function note() {
+    var t = data.konami, box = document.createElement("div"), b = document.createElement("b"), p = document.createElement("p");
+    var a = document.createElement("a"), back = document.createElement("button");
+    box.className = "nb-konami";
+    box.setAttribute("role", "status");
+    b.textContent = t.title;
+    p.textContent = t.text;
+    a.textContent = t.link;
+    a.href = data.game;
+    back.type = "button";
+    back.textContent = t.back;
+    back.addEventListener("click", restore);
+    box.append(b, p, a, back);
+    document.body.append(box);
+    shed.note = box;
+  }
+  function restore() {
+    var list = shed.list;
+    clearTimeout(shed.timer);
+    if (shed.note) shed.note.remove();
+    shed = null;
+    (function next() {
+      var el = list.pop();
+      if (!el) return;
+      el.classList.remove("is-shed");
+      setTimeout(next, 90);
+    })();
   }
 
   // ---- The console ----
