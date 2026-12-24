@@ -14,8 +14,14 @@ access token in the cookies lasts ~1 year; when it expires the script exits
 with a clear "refresh your cookies" message.
 
 Magazines are created (if missing) via `curator/createMagazine` and looked up
-via `flipboard/userInfo`. Existing flips are detected through
-`curator/magazine` so re-runs are idempotent.
+via `flipboard/userInfo`.
+
+By default the sync is incremental: per language, it finds the most recent post
+already in the magazine and only flips the posts published after it. Flipboard
+does not reliably list the older items of a magazine, so comparing the whole
+archive would flip the same posts again. Use --full to consider every post
+(needed for the first backfill of an empty magazine). Posts dated in the future
+are not online yet and are always ignored.
 
 Because new flips land at the *top* of a magazine, posts are submitted oldest
 first so the final order in the magazine is newest first (matching the RSS
@@ -35,6 +41,7 @@ language, skipping lookup).
 Usage:
     python3 scripts/flipboard_sync.py --create-magazines
     python3 scripts/flipboard_sync.py --dry-run
+    python3 scripts/flipboard_sync.py --full
     python3 scripts/flipboard_sync.py --only it --limit 3
     python3 scripts/flipboard_sync.py --verify
 """
@@ -45,6 +52,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -244,9 +252,29 @@ def resolve_targets(cfg: dict, create: bool) -> dict[str, str]:
 # -------------------------------------------------------------------- content
 
 
+def warn_if_behind() -> None:
+    """Warn when origin/main has post changes this checkout does not have."""
+    git = ["git", "-C", str(ROOT)]
+    try:
+        subprocess.run([*git, "fetch", "--quiet", "origin", "main"],
+                       check=True, capture_output=True, timeout=30)
+        out = subprocess.run(
+            [*git, "rev-list", "--count", "HEAD..origin/main", "--", "content"],
+            check=True, capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        print("[flipboard] warning: could not compare with origin/main",
+              file=sys.stderr)
+        return
+    if int(out) > 0:
+        print(f"[flipboard] warning: {int(out)} commits on origin/main change "
+              "content/ and are missing here; run `git pull` first or recent "
+              "posts will be left out", file=sys.stderr)
+
+
 def discover_posts(cfg: dict) -> dict[str, list]:
-    """Return {lang: sorted list of Post} ascending by publish date."""
+    """Return {lang: published posts} ascending by publish date."""
     posts = {}
+    now = datetime.now(timezone.utc)
     for lang in LANGUAGES:
         found = []
         for index in (CONTENT / lang / "posts").glob("*/index.md"):
@@ -262,7 +290,7 @@ def discover_posts(cfg: dict) -> dict[str, list]:
             if fm.get("draft", "").lower() == "true":
                 continue
             date = parse_datetime(fm.get("date", ""))
-            if date is None:
+            if date is None or date > now:
                 continue
             slug = fm.get("slug", index.parent.name)
             url = fm.get("url", "")
@@ -439,13 +467,24 @@ def action_sync(cfg: dict, targets: dict, posts: dict, args) -> int:
             print(f"[flipboard] skipping {LANG_LABEL[lang]} (no magazine target)")
             continue
         lang_posts = posts[lang]
-        if args.only or args.limit:
-            lang_posts = lang_posts[: args.limit or None]
         existing = existing_urls(cfg, target)
+        flipped = [p for p in lang_posts if p["url"].rstrip("/") in existing]
         pending = [p for p in lang_posts if p["url"].rstrip("/") not in existing]
+        if args.full:
+            since = "full archive"
+        elif flipped:
+            last = flipped[-1]["date"]
+            pending = [p for p in pending if p["date"] >= last]
+            since = f"since {last.date()}"
+        else:
+            print(f"[flipboard] {LANG_LABEL[lang]} ({name}): no blog post found "
+                  "in the magazine, nothing flipped; use --full to backfill it",
+                  file=sys.stderr)
+            failures.append((name, "empty magazine, --full needed"))
+            continue
+        pending = pending[: args.limit]
         print(f"[flipboard] {LANG_LABEL[lang]} ({name}): "
-              f"{len(lang_posts)} considered, {len(existing)} already flipped, "
-              f"{len(pending)} to add")
+              f"{since}, {len(pending)} to add")
         if args.dry_run:
             for p in pending:
                 print(f"    would flip {p['date'].date()} {p['url']}")
@@ -455,10 +494,14 @@ def action_sync(cfg: dict, targets: dict, posts: dict, args) -> int:
             try:
                 flip_post(cfg, target, p["url"], args.delay, args.verbose)
             except FlipboardError as exc:
-                print(f"    !! skipped: {exc}", file=sys.stderr)
                 failures.append((p["url"], str(exc)))
+                # Flipping newer posts would hide this one from the next
+                # incremental run, so leave the rest for that run.
+                print(f"    !! stopping {LANG_LABEL[lang]}: {exc}",
+                      file=sys.stderr)
+                break
     if failures:
-        print(f"[flipboard] {len(failures)} flips failed:", file=sys.stderr)
+        print(f"[flipboard] {len(failures)} failed:", file=sys.stderr)
         for url, err in failures:
             print(f"    {url}: {err}", file=sys.stderr)
         return 1
@@ -474,8 +517,11 @@ def main() -> int:
                     help="create missing magazines (one per language)")
     ap.add_argument("--dry-run", action="store_true",
                     help="list posts that would be flipped, flip nothing")
+    ap.add_argument("--full", action="store_true",
+                    help="consider the whole archive, not only the posts newer "
+                         "than the last one flipped")
     ap.add_argument("--limit", type=int, default=None,
-                    help="only consider the first N posts per language")
+                    help="flip at most N posts per language, oldest first")
     ap.add_argument("--only", choices=LANGUAGES, default=None,
                     help="only sync this language")
     ap.add_argument("--delay", type=float, default=2.0,
@@ -491,6 +537,7 @@ def main() -> int:
     if args.verify:
         return action_verify(cfg, targets, args.verbose)
 
+    warn_if_behind()
     posts = discover_posts(cfg)
     for lang in LANGUAGES:
         n = len(posts[lang])

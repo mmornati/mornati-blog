@@ -17,7 +17,7 @@ help:
 	@echo "  make serve      - build + serve at http://localhost:8080 (compose)"
 	@echo "  make down       - stop the site started by make serve"
 	@echo "  make cloudinary - upload local images to Cloudinary + rewrite HTML"
-	@echo "  make flipboard  - backfill blog posts into per-language Flipboard magazines"
+	@echo "  make flipboard  - add the posts published since the last sync to the Flipboard magazines (ARGS=\"--dry-run | --full\")"
 	@echo "  make diagrams   - export every content/**/*.dav to an animated SVG + HTML player"
 	@echo "  make diagrams-check - fail when an exported diagram is missing or out of date"
 	@echo "  make scheduled  - list the posts waiting to be published, with checks (ARGS=\"--all --prs --until 2027-01-01 --json --local\")"
@@ -63,7 +63,7 @@ cloudinary:
 	python3 scripts/cloudinary_sync.py
 
 flipboard:
-	python3 scripts/flipboard_sync.py --create-magazines
+	python3 scripts/flipboard_sync.py --create-magazines $(ARGS)
 
 diagrams:
 	@test -n "$(DAV_FILES)" || { echo "no .dav file under content/"; exit 0; }
