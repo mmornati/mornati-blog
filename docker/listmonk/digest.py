@@ -39,11 +39,24 @@ from zoneinfo import ZoneInfo
 
 USER_AGENT = "mornati-blog-digest/1.0 (+https://blog.mornati.net/)"
 TAG = "blog-digest"
+HOMES = {"en": "/", "fr": "/fr/", "it": "/it/"}
 FEEDS = {"en": "/rss.xml", "fr": "/fr/rss.xml", "it": "/it/rss.xml"}
-SUMMARY_MAX = 320
+SUMMARY_MAX = 220
+
+# The blog's fonts when the reader has them, else the nearest installed ones: nothing is downloaded.
+HAND = "'Shantell Sans','Comic Neue','Chalkboard SE','Comic Sans MS',ui-rounded,sans-serif"
+MONO = "'Fragment Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"
+# Highlighter of each category: data/topics.yaml and the --hl-* colours of assets/css/custom.css (CI compares them).
+HIGHLIGHTS = {
+    "ai-coding-agents": "#ffe14a", "smart-home": "#7fe3cf", "devops": "#ff9fc4", "linux-sysadmin": "#ffbf6b",
+    "programming": "#c9b8ff", "web-dev-blogging": "#9fd3ff", "mobile-gadgets": "#b8f07a", "solar-energy": "#ffa76b",
+}
+OTHER_HIGHLIGHT = "#d5dbe3"
 
 TEXT = {
     "en": {
+        "title": "The week's pages",
+        "short": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(),
         "intro": "The articles published on the blog this past week.",
         "more": " (and {n} more)",
         "read": "Read the article",
@@ -52,6 +65,8 @@ TEXT = {
         "months": "January February March April May June July August September October November December".split(),
     },
     "fr": {
+        "title": "Les pages de la semaine",
+        "short": "janv. févr. mars avr. mai juin juil. août sept. oct. nov. déc.".split(),
         "intro": "Les articles publiés sur le blog la semaine passée.",
         "more": " (et {n} de plus)",
         "read": "Lire l'article",
@@ -60,6 +75,8 @@ TEXT = {
         "months": "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split(),
     },
     "it": {
+        "title": "Le pagine della settimana",
+        "short": "gen feb mar apr mag giu lug ago set ott nov dic".split(),
         "intro": "Gli articoli pubblicati sul blog la settimana passata.",
         "more": " (e altri {n})",
         "read": "Leggi l'articolo",
@@ -88,6 +105,12 @@ def plain(text):
     return text
 
 
+def highlight(category):
+    """Colour of a feed <category>, whose domain is the URL of the category page."""
+    slug = "" if category is None else category.get("domain", "").rstrip("/").rsplit("/", 1)[-1]
+    return HIGHLIGHTS.get(slug, OTHER_HIGHLIGHT)
+
+
 def parse_feed(xml, tz):
     posts = []
     for item in ET.fromstring(xml).iter("item"):
@@ -95,6 +118,8 @@ def parse_feed(xml, tz):
             "title": (item.findtext("title") or "").strip(),
             "link": (item.findtext("link") or "").strip(),
             "summary": plain(item.findtext("description")),
+            "category": (item.findtext("category") or "").strip(),
+            "highlight": highlight(item.find("category")),
             "date": parsedate_to_datetime(item.findtext("pubDate")).astimezone(tz),
         })
     return sorted(posts, key=lambda p: p["date"], reverse=True)
@@ -114,18 +139,34 @@ def render(lang, posts):
     t = TEXT[lang]
     subject = posts[0]["title"] + (t["more"].format(n=len(posts) - 1) if len(posts) > 1 else "")
     rows, lines = [], [t["intro"], ""]
-    for p in posts:
-        day = f"{p['date'].day} {t['months'][p['date'].month - 1]}"
+    for i, p in enumerate(posts):
+        month = p["date"].month - 1
         link = go_html(p["link"])
+        rule = "" if i == 0 else "border-top:2px dashed #d3dbe6;"
+        chip = p["category"] and (
+            f'<p style="margin:0 0 8px"><span style="background-color:{p["highlight"]};color:#15171c;padding:2px 6px;'
+            f'font-family:{MONO};font-size:12px;line-height:1.6">{go_html(p["category"])}</span></p>\n')
         rows.append(
-            f'<p style="margin:28px 0 2px;font-family:monospace;font-size:13px;color:#4c5260">{day}</p>\n'
-            f'<h2 style="margin:0 0 6px;font-size:20px;line-height:1.3"><a href="{link}" style="color:#15171c">{go_html(p["title"])}</a></h2>\n'
-            f'<p style="margin:0 0 6px">{go_html(p["summary"])}</p>\n'
-            f'<p style="margin:0"><a href="{link}" style="color:#2b46d6">{go_html(t["read"])}</a></p>')
-        lines += [f"{day}: {go_text(p['title'])}", go_text(p["summary"]), go_text(p["link"]), ""]
-    foot = (f'<p style="margin:36px 0 0;padding-top:14px;border-top:1px dashed #d3dbe6;font-size:13px;color:#4c5260">'
-            f'{go_html(t["why"])} <a href="{{{{ UnsubscribeURL }}}}" style="color:#4c5260">{go_html(t["unsubscribe"])}</a></p>')
-    body = f'<div lang="{lang}">\n<p style="margin:0">{go_html(t["intro"])}</p>\n' + "\n".join(rows) + f"\n{foot}\n</div>"
+            f'<tr>\n<td class="nb-day nb-rule nb-dim" width="56" valign="top" style="{rule}width:56px;padding:18px 8px 18px 22px;'
+            f'font-family:{HAND};font-size:14px;font-weight:bold;line-height:1.15;color:#4c5260">'
+            f'<span class="nb-ink" style="font-size:24px;color:#15171c">{p["date"].day}</span><br>{t["short"][month]}</td>\n'
+            f'<td class="nb-post nb-rule" valign="top" style="{rule}padding:18px 22px 18px 8px">\n'
+            f'<h2 style="margin:0 0 8px;font-size:18px;line-height:1.35"><a class="nb-ink" href="{link}" '
+            f'style="color:#15171c;text-decoration:none">{go_html(p["title"])}</a></h2>\n{chip}'
+            f'<p class="nb-dim" style="margin:0 0 10px;font-size:15px;color:#4c5260">{go_html(p["summary"])}</p>\n'
+            f'<p style="margin:0"><a class="nb-ink" href="{link}" style="font-family:{HAND};font-size:15px;font-weight:bold;'
+            f'color:#15171c;text-decoration:none;border-bottom:2px solid #15171c">{go_html(t["read"])} &rarr;</a></p>\n</td>\n</tr>')
+        lines += [f"{p['date'].day} {t['months'][month]}: {go_text(p['title'])}", go_text(p["summary"]), go_text(p["link"]), ""]
+    head = (f'<p style="margin:0 0 6px;font-family:{MONO};font-size:13px"><a class="nb-dim" href="https://blog.mornati.net{HOMES[lang]}" '
+            f'style="color:#4c5260;text-decoration:none">blog.mornati.net</a></p>\n'
+            f'<h1 class="nb-h1 nb-ink" style="margin:0 0 14px;font-family:{HAND};font-size:32px;line-height:1.25;color:#15171c">'
+            f'<span style="border-bottom:5px solid #ffe14a">{go_html(t["title"])}</span></h1>\n'
+            f'<p class="nb-ink" style="margin:0 0 22px;color:#15171c">{go_html(t["intro"])}</p>')
+    foot = (f'<p class="nb-dim" style="margin:22px 0 0;font-size:13px;color:#4c5260">{go_html(t["why"])} '
+            f'<a class="nb-dim" href="{{{{ UnsubscribeURL }}}}" style="color:#4c5260;text-decoration:underline">{go_html(t["unsubscribe"])}</a></p>')
+    body = (f'<div lang="{lang}">\n{head}\n<table class="nb-panel" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
+            f'style="border-collapse:separate;background-color:#ffffff;border:2px solid #15171c;border-radius:255px 18px 225px 16px / 16px 225px 18px 255px">\n'
+            + "\n".join(rows) + f"\n</table>\n{foot}\n</div>")
     lines += [t["why"], f"{t['unsubscribe']}: {{{{ UnsubscribeURL }}}}"]
     return go_text(subject), body, "\n".join(lines)
 

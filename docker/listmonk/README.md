@@ -155,3 +155,10 @@ Subscribe with your own address, confirm, and unsubscribe once before telling an
   dates. The relay also sees the addresses: name it if you publish a privacy page.
 - **Unconfirmed sign-ups:** delete them now and then, Settings → Maintenance.
 - **Logs:** the `listmonk-digest` container prints one line per language and run.
+
+## Changing the look of the e-mail
+
+`template.html` holds the page, the phone and dark-mode rules; `render()` in `digest.py` holds the articles. The first
+is pasted into Listmonk (Campaigns → Templates), the second needs a redeploy: change both together. An existing draft
+keeps its old articles: delete it, then run `digest.py --force`. Nothing in the e-mail may load from a server (no
+image, no web font), because opening it must not be visible to anybody; CI checks it.
