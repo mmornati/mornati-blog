@@ -3,7 +3,7 @@ SHELL := /bin/bash
 HUGO_IMAGE := hugomods/hugo:0.164.0
 COMPOSE := docker compose
 
-.PHONY: help migrate clean build build-native serve down cloudinary flipboard diagrams diagrams-check review scheduled
+.PHONY: help migrate clean build serve down cloudinary flipboard diagrams diagrams-check review review-stop scheduled
 
 # DynamicArchitectViewer CLI, pinned: bump it on purpose, after reading the release.
 DAV_CLI := dynamic-architect-viewer-cli@1.5.4
@@ -15,18 +15,28 @@ help:
 	@echo "  make clean      - remove generated content/images/public/build"
 	@echo "  make build      - build the site into public/ (Hugo in docker)"
 	@echo "  make serve      - build + serve at http://localhost:8080 (compose)"
+	@echo "  make down       - stop the site started by make serve"
 	@echo "  make cloudinary - upload local images to Cloudinary + rewrite HTML"
 	@echo "  make flipboard  - backfill blog posts into per-language Flipboard magazines"
 	@echo "  make diagrams   - export every content/**/*.dav to an animated SVG + HTML player"
 	@echo "  make diagrams-check - fail when an exported diagram is missing or out of date"
 	@echo "  make scheduled  - list the posts waiting to be published, with checks (ARGS=\"--all --prs --until 2027-01-01 --json --local\")"
 	@echo "  make review     - local review UI on http://127.0.0.1:8791 (POST=content/en/posts/<folder>/index.md to open one)"
+	@echo "  make review-stop - stop every review UI still running, whatever the worktree or port"
 
 scheduled:
 	python3 scripts/scheduled_posts.py $(ARGS)
 
 review:
 	python3 scripts/review/review.py serve $(if $(POST),--open $(POST))
+
+review-stop:
+	@pids=$$(pgrep -f '^[^ ]*[Pp]ython[^ ]* ([^ ]*/)?review\.py serve'); \
+	test -n "$$pids" || { echo "no review running"; exit 0; }; \
+	for pid in $$pids; do \
+	  dir=$$(lsof -a -p $$pid -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'); \
+	  kill $$pid && echo "stopped review $$pid ($$dir)"; \
+	done
 
 migrate:
 	python3 scripts/migrate.py --workers 24
