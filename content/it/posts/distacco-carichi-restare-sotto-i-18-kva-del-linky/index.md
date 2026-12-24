@@ -14,6 +14,7 @@ tags:
 - ai
 - prompt
 date: '2026-12-08T07:00:00.000000+00:00'
+lastmod: '2026-12-24T22:00:00+01:00'
 draft: false
 slug: distacco-carichi-restare-sotto-i-18-kva-del-linky
 translationKey: load-shedding-linky
@@ -78,6 +79,10 @@ E la lista di cosa non viene **mai** staccato conta altrettanto:
 **Nessuna lettura, nessuna decisione.** Se il Linky non risponde più, non si stacca e non si riaccende niente. I carichi già staccati restano staccati: è il lato sicuro.
 
 {{< dav file="load-shedding-flow" caption="Un carico alla volta, l'ultimo torna per primo. L'animazione parte da sola; aprite il player per andare un passo alla volta." >}}
+
+E per provare le regole da soli, su una casa inventata:
+
+{{< shedding >}}
 
 ## La parte difficile non era la regola
 

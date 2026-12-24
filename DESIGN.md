@@ -302,11 +302,17 @@ Every frame is drawn, not ruled. Large frames (panels, sheets, project cards, ol
 
 ### Easter eggs
 - **Search box:** a few words that are not searches (`sudo`, `coffee`, `rm -rf /`, `quadretto`...) get a paper note above the results, never instead of them. Words, answers and effects live in data/eggs.yaml (EN/FR/IT); assets/js/eggs.js shows them and scripts/ci/eggs_test.js checks them.
+- **Konami code:** the page sheds its blocks one by one, the last one back first, then links to the game. Escape brings everything back; with reduced motion only the note shows.
 - **Console:** one short note from Quadretto. Nothing else is ever logged there on purpose.
 - **Rules:** an egg never blocks reading, never hides a real control, never moves with reduced motion, and never uses data from the house.
 
 ### Project cards
 - **Style:** wobble-framed paper card with marker name, a one-line summary, tick boxes per post, and mono meta. Hover lifts 3px and lays the yellow swipe behind the name.
+
+### Load-shedding game
+- **What:** the rules of the load-shedding post on an invented house, on its own page (`/load-shedding/`, `/fr/delestage/`, `/it/distacco-carichi/`) and in the post (`{{< shedding >}}`). Data and text in data/shedding.yaml, rules in assets/js/shedding.js, checked by scripts/ci/shedding_test.js.
+- **Style:** a wobble panel; loads as buttons, yellow when on, striped pink when cut; the meter goes mint, orange above the threshold, pink above the limit. State is always written too, never colour alone.
+- **Never live:** no figure of the game is read from the real house.
 
 ### Page turn
 - **Style:** older and newer posts as two wobble panels side by side (2.5px frame), marker direction label with arrow, marker title, mono date. Newer sits right, right-aligned, with its label on the yellow swipe. A "Page n of N in [project]" strip with prev/next arrow buttons heads project posts.
