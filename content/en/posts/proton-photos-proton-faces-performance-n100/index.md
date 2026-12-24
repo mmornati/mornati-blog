@@ -58,13 +58,13 @@ I made a short one, a minute and a half, with the measured times running on scre
 
 ## The numbers
 
-Measured on 21 December 2026, one after the other, in the same Chrome on the same Mac. The library holds 80,290 photos over 27 years.
+Measured on 21 December 2026, one after the other, in the same Chrome on the same Mac. The library holds 80,290 photos over 27 years. Only the search dates from 24 December: I had changed the model in between, more on that below.
 
 | | Proton Drive web | proton-faces |
 |---|---:|---:|
 | Open the library, first thumbnails | 3.4 s | 1.4 s |
 | Jump far back, until the screen is full | 4.2 to 7.1 s | 0.35 s |
-| Search "plage" (beach) | file names | 0.09 s, by content |
+| Search "plage" (beach) | file names | about 0.4 s, by content |
 | Open one person (13,289 photos) | – | 0.4 s |
 | Faces found | – | 144,840 |
 | People grouped | – | 11,164 |
@@ -135,7 +135,7 @@ One detail I like. As it came, the new text encoder took 1.2 GB of memory. Compr
 Better search is not free, so here is the invoice:
 
 - **About 22 hours of computing**, once, to index 80,283 photos again. The old model kept answering until the new one was ready. A new photo takes about one second.
-- **A slower query.** The 0.09 s in the table and in the film was measured in the morning, with CLIP. The switch ended that evening. I timed both again for this post, inside the server, on ten searches: 23 ms with CLIP, **0.34 s with SigLIP 2**, plus the network. I happily give a third of a second for the right photo.
+- **A slower query.** With CLIP, "plage" answered in 0.09 s in the browser. When I timed both models again inside the server, on ten searches, I got 23 ms with CLIP and **0.34 s with SigLIP 2**. The 0.4 s in the table and in the film is an estimate: the server time for "plage" (0.30 s), plus the network and the display. I happily give a third of a second for the right photo.
 - **About 550 GB written to disk for nothing.** During those 22 hours, my indexer rewrote its complete files every minute. It was my observability that caught it, not me. Version 1.7.1 writes one file, every fifteen minutes.
 
 And no vector database: comparing a query with the 80,288 photos, one by one, takes 18 ms on this machine.
@@ -183,4 +183,4 @@ The code is [on GitHub](https://github.com/mmornati/proton-faces), with a demo m
 
 ## How it was made
 
-The audit, the fixes, the search tests and the film were made with Claude Code between 22 November and 21 December. It is the one that talked me out of Rust, numbers in hand, and also the one that wrote the indexer that rewrote everything every minute. This post was drafted from those sessions. While checking it, we noticed that the search time in the film was from before the model change, so it was measured again.
+The audit, the fixes, the search tests and the film were made with Claude Code between 22 November and 21 December. It is the one that talked me out of Rust, numbers in hand, and also the one that wrote the indexer that rewrote everything every minute. This post was drafted from those sessions. While checking it, we noticed that the search time in the film was from before the model change, so it was measured again and the film was corrected.

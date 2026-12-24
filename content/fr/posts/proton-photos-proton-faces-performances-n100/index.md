@@ -58,13 +58,13 @@ J'en ai fait un court, une minute et demie, avec les temps mesurés qui défilen
 
 ## Les chiffres
 
-Mesurés le 21 décembre 2026, l'un après l'autre, dans le même Chrome sur le même Mac. La bibliothèque contient 80 290 photos sur 27 ans.
+Mesurés le 21 décembre 2026, l'un après l'autre, dans le même Chrome sur le même Mac. La bibliothèque contient 80 290 photos sur 27 ans. Seule la recherche date du 24 décembre : j'avais changé de modèle entre-temps, j'y reviens plus bas.
 
 | | Proton Drive web | proton-faces |
 |---|---:|---:|
 | Ouvrir la bibliothèque, premières vignettes | 3,4 s | 1,4 s |
 | Remonter loin, jusqu'à l'écran rempli | 4,2 à 7,1 s | 0,35 s |
-| Chercher « plage » | noms de fichiers | 0,09 s, par contenu |
+| Chercher « plage » | noms de fichiers | environ 0,4 s, par contenu |
 | Ouvrir une personne (13 289 photos) | – | 0,4 s |
 | Visages détectés | – | 144 840 |
 | Personnes regroupées | – | 11 164 |
@@ -135,7 +135,7 @@ Un détail que j'aime bien. Tel quel, le nouvel encodeur de texte prenait 1,2 Go
 Une meilleure recherche n'est pas gratuite. Voici la facture :
 
 - **Environ 22 heures de calcul**, une seule fois, pour réindexer 80 283 photos. L'ancien modèle a continué à répondre jusqu'à ce que le nouveau soit prêt. Une nouvelle photo prend environ une seconde.
-- **Une requête plus lente.** Les 0,09 s du tableau et du film ont été mesurées le matin, avec CLIP. La bascule s'est terminée le soir même. J'ai rechronométré les deux pour cet article, dans le serveur, sur dix recherches : 23 ms avec CLIP, **0,34 s avec SigLIP 2**, plus le réseau. Je donne volontiers un tiers de seconde pour avoir la bonne photo.
+- **Une requête plus lente.** Avec CLIP, « plage » répondait en 0,09 s dans le navigateur. Quand j'ai rechronométré les deux modèles dans le serveur, sur dix recherches, j'ai trouvé 23 ms avec CLIP et **0,34 s avec SigLIP 2**. Les 0,4 s du tableau et du film sont une estimation : le temps du serveur pour « plage » (0,30 s), plus le réseau et l'affichage. Je donne volontiers un tiers de seconde pour avoir la bonne photo.
 - **Environ 550 Go écrits sur le disque pour rien.** Pendant ces 22 heures, mon indexeur a réécrit ses fichiers en entier chaque minute. C'est mon observabilité qui l'a vu, pas moi. La version 1.7.1 écrit un seul fichier, tous les quarts d'heure.
 
 Et pas de base de données vectorielle : comparer une requête aux 80 288 photos, une par une, prend 18 ms sur cette machine.
@@ -183,4 +183,4 @@ Le code est [sur GitHub](https://github.com/mmornati/proton-faces), avec un mode
 
 ## Comment c'est fait
 
-L'audit, les corrections, les tests de recherche et le film ont été faits avec Claude Code entre le 22 novembre et le 21 décembre. C'est lui qui m'a dissuadé de passer à Rust, chiffres à l'appui, et c'est lui aussi qui avait écrit l'indexeur qui réécrivait tout chaque minute. Cet article a été rédigé à partir de ces sessions. En le vérifiant, on a vu que le temps de recherche du film datait d'avant le changement de modèle : il a donc été mesuré à nouveau.
+L'audit, les corrections, les tests de recherche et le film ont été faits avec Claude Code entre le 22 novembre et le 21 décembre. C'est lui qui m'a dissuadé de passer à Rust, chiffres à l'appui, et c'est lui aussi qui avait écrit l'indexeur qui réécrivait tout chaque minute. Cet article a été rédigé à partir de ces sessions. En le vérifiant, on a vu que le temps de recherche du film datait d'avant le changement de modèle : il a été mesuré à nouveau, et le film corrigé.
