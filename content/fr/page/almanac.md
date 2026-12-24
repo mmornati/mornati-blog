@@ -1,6 +1,6 @@
 ---
 title: "Almanach"
-description: "Un moment de l'histoire de l'informatique, des sciences ou de l'espace pour chaque jour, avec sa source. Quadretto raconte celui du jour quand on clique sur lui. La liste s'allonge mois après mois, un fait vérifié à la fois."
+description: "Un moment de l'histoire de l'informatique, des sciences ou de l'espace pour chaque jour, avec sa source. Quadretto raconte celui du jour quand on clique sur lui. Les 366 jours y sont, 29 février compris."
 layout: almanac
 url: /fr/almanach/
 showDate: false

@@ -124,6 +124,7 @@
         return;
       }
       write(f, f.date);
+      almanac.textContent = almanac.getAttribute("data-more"); // straight to the detail of the day
       all.hidden = true;
       return get("almanac/" + f.kind + ".svg").then(function (r) { return r.text(); }).then(function (svg) { fig.innerHTML = svg; });
     }).catch(function () {});
