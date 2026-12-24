@@ -1,0 +1,89 @@
+# Listmonk (newsletter) + PostgreSQL + the weekly digest job. Runbook: README.md in this folder.
+# Only the pages a subscriber needs are routed to the internet. The admin UI and the API are not:
+# reach them through an SSH tunnel to 127.0.0.1:9000 on the server.
+services:
+  listmonk:
+    image: listmonk/listmonk:v6.2.0
+    restart: unless-stopped
+    depends_on:
+      listmonk-db:
+        condition: service_healthy
+    command: [sh, -c, "./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && ./listmonk --config ''"]
+    ports:
+      - "127.0.0.1:${LISTMONK_ADMIN_PORT:-9000}:9000"
+    environment:
+      LISTMONK_app__address: 0.0.0.0:9000
+      LISTMONK_db__host: listmonk-db
+      LISTMONK_db__port: 5432
+      LISTMONK_db__user: listmonk
+      LISTMONK_db__password: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      LISTMONK_db__database: listmonk
+      LISTMONK_db__ssl_mode: disable
+      LISTMONK_db__max_open: 25
+      LISTMONK_db__max_idle: 25
+      LISTMONK_db__max_lifetime: 300s
+      TZ: Europe/Paris
+    volumes:
+      - uploads:/listmonk/uploads
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.listmonk.loadbalancer.server.port=9000
+      # Sign-ups: at most 5 a minute per visitor, so nobody can use the form to flood inboxes with confirmations.
+      # The visitor is told by Cloudflare's header: the site is behind its proxy, and the VPS firewall accepts
+      # 80/443 from Cloudflare only, so the header cannot be forged. Without Cloudflare, remove the sourcecriterion line.
+      - traefik.http.middlewares.listmonk-signup.ratelimit.average=5
+      - traefik.http.middlewares.listmonk-signup.ratelimit.period=1m
+      - traefik.http.middlewares.listmonk-signup.ratelimit.burst=5
+      - traefik.http.middlewares.listmonk-signup.ratelimit.sourcecriterion.requestheadername=Cf-Connecting-Ip
+      # And 30 a minute for everybody together: an IPv6 visitor can change address at will. The shared count hangs on
+      # a header set here to a constant, which a client cannot vary (it could with the host name: upper case, port).
+      - traefik.http.middlewares.listmonk-signup-key.headers.customrequestheaders.X-Signup-Limit=all
+      - traefik.http.middlewares.listmonk-signup-all.ratelimit.average=30
+      - traefik.http.middlewares.listmonk-signup-all.ratelimit.period=1m
+      - traefik.http.middlewares.listmonk-signup-all.ratelimit.burst=30
+      - traefik.http.middlewares.listmonk-signup-all.ratelimit.sourcecriterion.requestheadername=X-Signup-Limit
+      - traefik.http.routers.listmonk-signup.rule=Host(`${LISTMONK_HOST:?set LISTMONK_HOST}`) && Method(`POST`) && PathPrefix(`/subscription/form`)
+      - traefik.http.routers.listmonk-signup.priority=200
+      - traefik.http.routers.listmonk-signup.entrypoints=https
+      - traefik.http.routers.listmonk-signup.tls.certresolver=letsencrypt
+      - traefik.http.routers.listmonk-signup.middlewares=listmonk-signup,listmonk-signup-key,listmonk-signup-all
+      - traefik.http.routers.listmonk-signup.service=listmonk
+      # Confirmation, unsubscription, and the assets of those pages.
+      - traefik.http.routers.listmonk-public.rule=Host(`${LISTMONK_HOST}`) && (PathPrefix(`/subscription/`) || PathPrefix(`/public/`) || PathPrefix(`/uploads/`))
+      - traefik.http.routers.listmonk-public.priority=100
+      - traefik.http.routers.listmonk-public.entrypoints=https
+      - traefik.http.routers.listmonk-public.tls.certresolver=letsencrypt
+      - traefik.http.routers.listmonk-public.service=listmonk
+
+  # Service names are host names on a shared Coolify network: keep them specific.
+  listmonk-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: listmonk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: listmonk
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U listmonk"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    volumes:
+      - db:/var/lib/postgresql/data
+
+  listmonk-digest:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - listmonk
+    environment:
+      LISTMONK_URL: http://listmonk:9000
+      LISTMONK_API_USER: ${LISTMONK_API_USER:-}
+      LISTMONK_API_TOKEN: ${LISTMONK_API_TOKEN:-}
+      DIGEST_LISTS: ${DIGEST_LISTS:-}
+      DIGEST_TEMPLATE_ID: ${DIGEST_TEMPLATE_ID:-}
+      DIGEST_SEND: ${DIGEST_SEND:-false}
+
+volumes:
+  db:
+  uploads:

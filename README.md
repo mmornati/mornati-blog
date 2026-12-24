@@ -142,6 +142,12 @@ Blowfish v2.105 requires a user-provided `layouts/partials/comments.html`
 See `DEPLOYMENT.md` for the full Remark42 + Traefik setup and the legacy
 comment import procedure.
 
+### Weekly e-mail digest (Listmonk)
+
+`[newsletter]` in `config/_default/params.toml` holds the Listmonk host and one list UUID per language; the sign-up
+form (`layouts/partials/newsletter.html`) shows only where both are set. The Listmonk stack, the digest job and
+their runbook are in `docker/listmonk/`.
+
 ## Tools
 
 - `scripts/migrate.py` — one-shot importer from the Hashnode GitHub-backup

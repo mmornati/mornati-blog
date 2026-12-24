@@ -16,3 +16,4 @@ test -f public/blog-da-iphone/index.html
 test -f public/tag/docker/index.html
 echo "root redirect stubs present (+ tag redirects)"
 node scripts/ci/quadretto_test.js public
+python3 scripts/ci/newsletter_digest_test.py

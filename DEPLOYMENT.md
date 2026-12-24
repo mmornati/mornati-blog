@@ -96,6 +96,12 @@ Visits are measured by the OpenObserve RUM snippet (see README, "OpenObserve RUM
 `rum.mornati.net`. Umami (`umami.mornati.net`, Coolify resources on the VPS) was retired on 2026-12-05; its
 database was dumped before the containers were stopped.
 
+### Weekly e-mail digest (Listmonk)
+
+Optional, one more Coolify resource: Listmonk, its database and the job that turns the RSS feeds into a Monday
+e-mail. Runbook: `docker/listmonk/README.md`. The sign-up form stays hidden until `[newsletter]` is filled in
+`config/_default/params.toml`.
+
 ## 4. Images / Cloudinary
 
 Git is the source of truth (`static/images/`). On deploy, the deploy pipeline
