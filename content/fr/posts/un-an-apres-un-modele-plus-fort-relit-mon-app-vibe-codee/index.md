@@ -23,7 +23,7 @@ projects:
 - cyber-code-academy
 ---
 
-En décembre 2025, j'ai construit [Cyber Code Academy](https://play.pygame.ovh/), un petit jeu pour apprendre Python, pour mon fils et ses camarades. Je l'ai fait en cinq jours avec **Cursor** et **GitHub Copilot**, dans ce que j'appelais du [« pure vibe coding »](/fr/building-cyber-code-academy-a-pure-vibe-coding-experiment/). Puis, en janvier, j'ai utilisé **Antigravity** pour [écrire des tests d'intrusion sur mesure](/fr/vibe-coding-custom-penetration-tests-when-ai-becomes-your-security-partner/), et j'ai écrit tout un article sur [la sécurisation de la sandbox Python](/fr/securing-python-code-execution-how-we-protected-our-server-from-untrusted-code/).
+En décembre 2025, j'ai construit Cyber Code Academy, un petit jeu pour apprendre Python, pour mon fils et ses camarades. Je l'ai fait en cinq jours avec **Cursor** et **GitHub Copilot**, dans ce que j'appelais du [« pure vibe coding »](/fr/building-cyber-code-academy-a-pure-vibe-coding-experiment/). Puis, en janvier, j'ai utilisé **Antigravity** pour [écrire des tests d'intrusion sur mesure](/fr/vibe-coding-custom-penetration-tests-when-ai-becomes-your-security-partner/), et j'ai écrit tout un article sur [la sécurisation de la sandbox Python](/fr/securing-python-code-execution-how-we-protected-our-server-from-untrusted-code/).
 
 Mon objectif était la sécurité d'abord, même si les enjeux sont faibles. Il n'y a aucune donnée personnelle dans l'app (seulement un pseudo), et rien de précieux sur le serveur. Je voulais voir ce que vaut l'IA pour les contrôles de sécurité, et je vérifiais moi-même ce qu'elle produisait. Dans le premier article, j'avais même écrit que la sécurité *« semblait gérée toute seule »*.
 
@@ -55,7 +55,7 @@ Voici le prompt complet, fautes comprises (je l'ai écrit en anglais) :
 
 > Make a full review of the project to identify all the improvements, security fix, ...
 > Then using the /impeccable:impeccable skill propose a complete graphical refactor in a WOW effect mode in line with the style of the project.
-> You can see the pages on https://play.pygame.ovh/ (I can log you in to make a check everywhere)
+> You can see the pages on `https://play.pygame.ovh/` (I can log you in to make a check everywhere)
 
 En clair : une revue complète du projet (améliorations, correctifs de sécurité…), puis une refonte graphique « effet WOW » avec le skill de design Impeccable. Je reviendrai sur la refonte. La première moitié a produit ceci.
 

@@ -18,7 +18,7 @@ projects:
 
 
 
-Quand j'ai commencé à construire [Cyber Code Academy](https://play.pygame.ovh), une plateforme de défis de codage où les utilisateurs soumettent du code Python qui s'exécute sur mon serveur, je savais que je jouais avec le feu. Permettre à des inconnus d'exécuter du code sur votre infrastructure, c'est basically une invitation ouverte au désastre. Mais voilà — je ne suis pas un expert en sécurité. Je suis juste un développeur qui voulait construire quelque chose de cool pour son fils.
+Quand j'ai commencé à construire [Cyber Code Academy](/fr/building-cyber-code-academy-a-pure-vibe-coding-experiment/), une plateforme de défis de codage où les utilisateurs soumettent du code Python qui s'exécute sur mon serveur, je savais que je jouais avec le feu. Permettre à des inconnus d'exécuter du code sur votre infrastructure, c'est basically une invitation ouverte au désastre. Mais voilà — je ne suis pas un expert en sécurité. Je suis juste un développeur qui voulait construire quelque chose de cool pour son fils.
 
 Alors j'ai fait ce que tout développeur moderne ferait : j'ai demandé de l'aide à mes assistants de codage IA.
 
@@ -333,9 +333,7 @@ Voici ce que j'ai appris : Vous n'avez pas besoin d'être un expert en sécurit�
 
 La barrière d'entrée pour les tests de sécurité vient de baisser considérablement. Et c'est une bonne chose — car la sécurité ne devrait pas être un luxe réservé aux entreprises avec des équipes de pentest dédiées. Si vous construisez des logiciels, vous devriez tester sa sécurité. Et maintenant, avec l'IA comme votre pair programmer, vous le pouvez.
 
-La suite complète de tests de sécurité que j'ai décrite est open source (lien à la fin de cet article). N'hésitez pas à explorer, à l'adapter à vos besoins et à contribuer à des améliorations. Et si vous voulez la voir en action, vous pouvez essayer de casser [Cyber Code Academy](https://play.pygame.ovh) vous-même.
-
-Sérieusement. Donnez le meilleur de vous-même :P
+La suite complète de tests de sécurité que j'ai décrite est open source (lien à la fin de cet article). N'hésitez pas à explorer, à l'adapter à vos besoins et à contribuer à des améliorations. Cyber Code Academy a été arrêtée en décembre 2026 : vous ne pouvez donc plus essayer de la casser.
 
 ---
 
