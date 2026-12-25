@@ -40,7 +40,7 @@ I created **Cyber Code Academy** - an interactive Python learning platform where
 
 **Tech stack:** Next.js 14, FastAPI, PostgreSQL, Redis, and Docker for isolated code execution.
 
-You can try it out here: [**https://play.pygame.ovh/**](https://play.pygame.ovh/)
+> **Update, December 2026:** Cyber Code Academy is no longer online. One year after this post, I had [a stronger model review the whole app](/one-year-later-a-stronger-model-reviews-my-vibe-coded-app/).
 
 ![](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/00-d763de7f-f883-4cf1-b9cd-7eb4d1ff7a8c.png)
 
@@ -50,7 +50,7 @@ Here's where it gets interesting. I built this entire project using what I call 
 
 The result? A fully functional platform that went from idea to production faster than I ever thought possible (5 days). The AI tools didn't just help with code - they accelerated every aspect of development: stack and libs choice, bug fixing, testing, ...
 
-But here's the kicker: **even the documentation was fully AI-generated**. Every page, every section, every explanation - and yes, even the screenshots - were created by AI. Check it out: [https://play.pygame.ovh/docs/index.html](https://play.pygame.ovh/docs/index.html)
+But here's the kicker: **even the documentation was fully AI-generated**. Every page, every section, every explanation - and yes, even the screenshots - were created by AI.
 
 ![](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/01-ca0e0185-e4c1-4d35-bde2-362c6ef3bad5.png)
 
@@ -87,9 +87,7 @@ This is meant to be a community project - a tool for learning, built with modern
 
 ## Try It Out
 
-Head over to [**https://play.pygame.ovh/**](https://play.pygame.ovh/) and give it a spin. Whether you're a teenager learning Python, a developer looking to practice, or someone curious about what "pure vibe coding" can produce - you're welcome.
-
-Share your feedback, report bugs, suggest features. And if you're one of those skilled hackers I mentioned earlier? Well, you know what to do. 😉
+The platform was open to everyone for a year, for teenagers learning Python, developers looking to practice, and anyone curious about what "pure vibe coding" can produce. It went offline in December 2026. Thank you to everyone who tried it, and to the skilled hackers I mentioned earlier. 😉
 
 ---
 

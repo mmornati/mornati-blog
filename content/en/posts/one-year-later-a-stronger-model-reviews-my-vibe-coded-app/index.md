@@ -23,7 +23,7 @@ projects:
 - cyber-code-academy
 ---
 
-In December 2025 I built [Cyber Code Academy](https://play.pygame.ovh/), a small game to learn Python, for my son and his classmates. I built it in five days with **Cursor** and **GitHub Copilot**, in what I called ["pure vibe coding"](/building-cyber-code-academy-a-pure-vibe-coding-experiment/). Then, in January, I used **Antigravity** to [write custom penetration tests](/vibe-coding-custom-penetration-tests-when-ai-becomes-your-security-partner/) and wrote a whole post on [how the Python sandbox was secured](/securing-python-code-execution-how-we-protected-our-server-from-untrusted-code/).
+In December 2025 I built Cyber Code Academy, a small game to learn Python, for my son and his classmates. I built it in five days with **Cursor** and **GitHub Copilot**, in what I called ["pure vibe coding"](/building-cyber-code-academy-a-pure-vibe-coding-experiment/). Then, in January, I used **Antigravity** to [write custom penetration tests](/vibe-coding-custom-penetration-tests-when-ai-becomes-your-security-partner/) and wrote a whole post on [how the Python sandbox was secured](/securing-python-code-execution-how-we-protected-our-server-from-untrusted-code/).
 
 My goal was security first, even if the stakes are low. There's no personal data in the app (only a username), and nothing valuable on the server. I wanted to see how well AI does at security checks, and I checked what it produced myself. In the first post I even wrote that security *"seemed to be auto-managed"*.
 
@@ -55,7 +55,7 @@ This is the full prompt, typos included:
 
 > Make a full review of the project to identify all the improvements, security fix, ...
 > Then using the /impeccable:impeccable skill propose a complete graphical refactor in a WOW effect mode in line with the style of the project.
-> You can see the pages on https://play.pygame.ovh/ (I can log you in to make a check everywhere)
+> You can see the pages on `https://play.pygame.ovh/` (I can log you in to make a check everywhere)
 
 Impeccable is a design skill for Claude Code. The second half of the prompt is about the redesign, which I'll come back to. The first half produced this.
 

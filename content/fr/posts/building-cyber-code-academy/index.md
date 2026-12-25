@@ -37,7 +37,7 @@ J'ai créé **Cyber Code Academy** - une plateforme interactive d'apprentissage 
 
 **Stack technique :** Next.js 14, FastAPI, PostgreSQL, Redis, et Docker pour l'exécution isolée de code.
 
-Vous pouvez l'essayer ici : [**https://play.pygame.ovh/**](https://play.pygame.ovh/)
+> **Mise à jour, décembre 2026 :** Cyber Code Academy n'est plus en ligne. Un an après cet article, j'ai demandé à [un modèle plus fort de relire toute l'app](/fr/un-an-apres-un-modele-plus-fort-relit-mon-app-vibe-codee/).
 
 ![](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/00-d763de7f-f883-4cf1-b9cd-7eb4d1ff7a8c.png)
 
@@ -47,7 +47,7 @@ Voici où cela devient intéressant. J'ai construit ce projet entier en utilisan
 
 Le résultat ? Une plateforme entièrement fonctionnelle qui est passée de l'idée à la production plus vite que je ne l'aurais jamais cru possible (5 jours). Les outils IA ne m'ont pas seulement aidé avec le code - ils ont accéléré chaque aspect du développement : choix de la stack et des libs, correction de bugs, tests, ...
 
-Mais voici le plus intéressant : **même la documentation a été entièrement générée par l'IA**. Chaque page, chaque section, chaque explication - et oui, même les captures d'écran - ont été créées par l'IA. Découvrez par vous-même : [https://play.pygame.ovh/docs/index.html](https://play.pygame.ovh/docs/index.html)
+Mais voici le plus intéressant : **même la documentation a été entièrement générée par l'IA**. Chaque page, chaque section, chaque explication - et oui, même les captures d'écran - ont été créées par l'IA.
 
 ![](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/01-ca0e0185-e4c1-4d35-bde2-362c6ef3bad5.png)
 
@@ -84,9 +84,7 @@ Ceci est destiné à être un projet communautaire - un outil d'apprentissage, c
 
 ## Essayez-le
 
-Allez sur [**https://play.pygame.ovh/**](https://play.pygame.ovh/) et essayez. Que vous soyez un adolescent apprenant Python, un développeur cherchant à pratiquer, ou quelqu'un de curieux de ce que le "vibe coding pur" peut produire - vous êtes le bienvenu.
-
-Partagez vos commentaires, rapportez les bugs, suggérez des fonctionnalités. Et si vous êtes l'un de ces hackers compétents que j'ai mentionnés plus tôt ? Eh bien, vous savez quoi faire. 😉
+La plateforme est restée ouverte à tous pendant un an, pour les adolescents qui apprennent Python, les développeurs qui veulent pratiquer et les curieux de ce que le "vibe coding pur" peut produire. Elle a été arrêtée en décembre 2026. Merci à tous ceux qui l'ont essayée, et aux hackers compétents que j'ai mentionnés plus tôt. 😉
 
 ---
 

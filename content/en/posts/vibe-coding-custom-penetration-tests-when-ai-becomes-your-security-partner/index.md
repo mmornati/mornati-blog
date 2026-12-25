@@ -18,7 +18,7 @@ projects:
 
 
 
-When I started building [Cyber Code Academy](https://play.pygame.ovh), a coding challenge platform where users submit Python code that gets executed on my server, I knew I was playing with fire. Letting strangers run code on your infrastructure is basically an open invitation for disaster. But here's the thing — I'm not a security expert. I'm just a developer who wanted to build something cool for his son.
+When I started building [Cyber Code Academy](/building-cyber-code-academy-a-pure-vibe-coding-experiment/), a coding challenge platform where users submit Python code that gets executed on my server, I knew I was playing with fire. Letting strangers run code on your infrastructure is basically an open invitation for disaster. But here's the thing — I'm not a security expert. I'm just a developer who wanted to build something cool for his son.
 
 So I did what any modern developer would do: I asked my AI coding assistants for help.
 
@@ -333,9 +333,7 @@ Here's what I've learned: You don't need to be a security expert to write securi
 
 The barrier to entry for security testing just got a lot lower. And that's a good thing — because security shouldn't be a luxury reserved for companies with dedicated pentest teams. If you're building software, you should be testing its security. And now, with AI as your pair programmer, you can.
 
-The complete security test suite I've described is open source (link at the end of this post). Feel free to explore, adapt it to your needs, and contribute improvements. And if you want to see it in action, you can try to break [Cyber Code Academy](https://play.pygame.ovh) yourself. 
-
-Seriously. Give it your best shot :P
+The complete security test suite I've described is open source (link at the end of this post). Feel free to explore, adapt it to your needs, and contribute improvements. Cyber Code Academy itself went offline in December 2026, so you can no longer try to break it.
 
 ---
 

@@ -78,7 +78,7 @@ E il progetto mi ha restituito il favore: a novembre, è grazie ai suoi dati che
 
 ## Il gioco di Natale
 
-[Cyber Code Academy](https://play.pygame.ovh/) è partito il 21 dicembre 2025, con Cursor e GitHub Copilot. Dopo cinque giorni, nel repository c'erano già più di 250 commit. Sull'intero mese, un quarto porta la firma dell'agente di Copilot. Lo chiamavo ["pure vibe coding"](/building-cyber-code-academy-a-pure-vibe-coding-experiment/).
+Cyber Code Academy è partito il 21 dicembre 2025, con Cursor e GitHub Copilot. Dopo cinque giorni, nel repository c'erano già più di 250 commit. Sull'intero mese, un quarto porta la firma dell'agente di Copilot. Lo chiamavo ["pure vibe coding"](/building-cyber-code-academy-a-pure-vibe-coding-experiment/).
 
 A novembre 2026 ho chiesto a Opus 5.5 di rileggere tutto il codice con un solo prompt. Ha trovato [50 problemi, di cui due critici](/it/un-anno-dopo-un-modello-piu-forte-rivede-la-mia-app-vibe-coded/): chiunque poteva cancellare gli esercizi. I test di sicurezza dell'epoca verificavano gli attacchi che avevo immaginato io, non il codice. È la migliore misura che ho di quello che è cambiato in un anno.
 
