@@ -130,6 +130,8 @@ In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la s
 
 *Prossimo episodio, venerdì: un indirizzo per ogni sito.*
 
+{{< hunt n=2 >}}
+
 ## Fonti
 
 - Microsoft Threat Intelligence, [Think before you Click(Fix): analyzing the ClickFix social engineering technique](https://www.microsoft.com/en-us/security/blog/2025/08/21/think-before-you-clickfix-analyzing-the-clickfix-social-engineering-technique/) (agosto 2025)

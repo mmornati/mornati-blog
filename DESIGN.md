@@ -327,6 +327,9 @@ Every frame is drawn, not ruled. Large frames (panels, sheets, project cards, ol
 - **Focus (all interactive):** 3px dashed ink outline, 3px offset.
 - **Map chips:** marker 600 wobble pills; pressed topics fill yellow, pressed projects fill mint.
 
+### Quadretto's passphrase
+A treasure hunt over the Ordinary Attacks series: `{{< hunt n=1 >}}` to `n=5` hide one word in episodes 13, 22, 26, 29 and 35 with the trick of that episode, `n=6` is the lock in episode 37. Text and words: `data/hunt.yaml`; pages: `content/<lang>/page/hunt*.md`. Every trick is a harmless copy that stays on the page and says so. The hunt pages stay out of the search, the lists, the sitemap and the search engines. The reward is a costume from the `secret` list of `data/quadretto.yaml`, worn on days with no feast. To test before the episodes are out: `hugo --buildFuture`.
+
 ### Article furniture
 - **Code blocks:** small-wobble ink frame; the copy button is a yellow wobble pill in marker. Inline code sits on a 70% graphite tint (#2a313c at night).
 - **Quotes:** dashed 2px ink frame, wobble radius, upright text, no quote marks.

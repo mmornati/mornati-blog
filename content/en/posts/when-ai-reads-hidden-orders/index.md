@@ -139,6 +139,8 @@ In [BREACH](https://breach-game.github.io/breach/), **Mission 3: Nova knows too 
 
 *Next episode, Monday: the patch that was never applied.*
 
+{{< hunt n=1 >}}
+
 ## Sources
 
 - The Hacker News, [Zero-click AI vulnerability exposes Microsoft 365 Copilot data without user interaction](https://thehackernews.com/2025/06/zero-click-ai-vulnerability-exposes.html) (June 2025)

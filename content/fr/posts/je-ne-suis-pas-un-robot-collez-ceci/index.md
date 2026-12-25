@@ -130,6 +130,8 @@ Dans [BREACH](https://breach-game.github.io/breach/), le hors-série **Le Presse
 
 *Prochain épisode, vendredi : une adresse par site.*
 
+{{< hunt n=2 >}}
+
 ## Sources
 
 - Microsoft Threat Intelligence, [Think before you Click(Fix): analyzing the ClickFix social engineering technique](https://www.microsoft.com/en-us/security/blog/2025/08/21/think-before-you-clickfix-analyzing-the-clickfix-social-engineering-technique/) (août 2025)

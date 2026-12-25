@@ -77,6 +77,8 @@
   var now = date ? new Date(+date[1], date[2] - 1, +date[3], 12) : new Date();
   var day = iso(utc(now.getFullYear(), now.getMonth() + 1, now.getDate())).slice(5);
   var feasts = asked === "base" ? [] : pick(calendar, now, date ? "" : asked);
+  // The hat won in the treasure hunt (hunt.js), for days with nothing to celebrate.
+  try { if (!asked && !feasts.length && localStorage.getItem("nb-detective") === "1") feasts = [{ id: "detective" }]; } catch (e) { /* no storage, no hat */ }
 
   function get(path) {
     return fetch(base + path + version).then(function (r) { if (!r.ok) throw new Error(r.status); return r; });

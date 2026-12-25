@@ -139,6 +139,8 @@ In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la *
 
 *Prossimo episodio, lunedì: la patch mai applicata.*
 
+{{< hunt n=1 >}}
+
 ## Fonti
 
 - The Hacker News, [Zero-click AI vulnerability exposes Microsoft 365 Copilot data without user interaction](https://thehackernews.com/2025/06/zero-click-ai-vulnerability-exposes.html) (giugno 2025)
