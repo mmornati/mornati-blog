@@ -17,6 +17,8 @@ WORKDIR /src
 COPY --from=builder /src/public /src/public
 COPY content/ /src/content/
 COPY scripts/ /src/scripts/
+COPY data/ /src/data/
+COPY static/solar-analysis/ /src/static/solar-analysis/
 COPY pagefind.yml /src/pagefind.yml
 
 # Conditional Cloudinary rewrite: when CLOUD_NAME is non-empty, swap local
@@ -30,6 +32,7 @@ RUN if [ -n "${CLOUD_NAME}" ]; then \
       python3 scripts/cloudinary_sync.py --rewrite-only; \
     fi \
     && python3 scripts/generate_redirects.py \
+    && python3 scripts/solar_page.py \
     && pip install --quiet --no-cache-dir "pagefind[bin]==1.6.0" \
     && python3 -m pagefind
 

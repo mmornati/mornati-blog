@@ -217,7 +217,7 @@ Les mêmes 80 prompts, le même routeur, des soirées différentes. Le tableau c
 
 Jusqu'ici, la seule vue interactive était le rapport HTML d'un seul passage du bench, publié sur les GitHub Pages du projet, et il montrait encore le passage à sept fournisseurs de début octobre. Chaque article ajoutait un nouveau modèle dans un tableau markdown, et les résultats vivaient dans des fichiers JSON éparpillés dans cinq worktrees git.
 
-Alors, comme je l'avais fait pour [l'analyse solaire](/solar-analysis/), les résultats ont maintenant leur propre page sur ce blog : [**/system-one-benchmark/**](/system-one-benchmark/). Elle est construite à partir des fichiers bruts du bench (23 passages, du 2 octobre au 9 novembre), avec des onglets pour :
+Alors, comme je l'avais fait pour [l'analyse solaire](/fr/solar-analysis/), les résultats ont maintenant leur propre page sur ce blog : [**/system-one-benchmark/**](/system-one-benchmark/). Elle est construite à partir des fichiers bruts du bench (23 passages, du 2 octobre au 9 novembre), avec des onglets pour :
 
 *   **Classement** : chaque modèle et chaque configuration, triables selon n'importe quelle métrique, avec un graphique sujet contre routage ;
 *   **Jev 1.14 contre 1.13** : les quatre passages, le balayage du seuil et les prompts où les deux versions routent différemment ;

@@ -50,6 +50,7 @@ build:
 	@mkdir -p public
 	docker run --rm -v "$(shell pwd):/src" -w /src $(HUGO_IMAGE) hugo --minify --gc
 	python3 scripts/generate_redirects.py
+	python3 scripts/solar_page.py
 	bash scripts/ci/pagefind.sh
 	@echo "Built OK -> public/"
 

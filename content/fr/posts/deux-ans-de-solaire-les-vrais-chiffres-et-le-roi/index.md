@@ -25,7 +25,7 @@ J'ai 24 mois de données mesurées : rapports de production mensuels des micro-o
 
 > Avertissement rapide avant les chiffres : je ne suis ni installateur, ni électricien, ni conseiller financier. Les chiffres ci-dessous sont ceux de mon propre foyer et ne correspondront pas aux vôtres. Les tarifs varient selon le pays, le contrat et l'année. Rien ici n'est un conseil en investissement.
 
-> **Mise à jour du 20 décembre 2026.** Les chiffres de recharge VE de cet article étaient faux : mon extraction ignorait presque toute la recharge de nuit. Je les ai recalculés, toujours jusqu'au 10 août 2026. La production, le surplus, le gain et le ROI ne changent pas. Le [tableau de bord](/solar-analysis/) va maintenant au-delà de cette date, ses totaux sont donc plus élevés que ceux d'ici.
+> **Mise à jour du 20 décembre 2026.** Les chiffres de recharge VE de cet article étaient faux : mon extraction ignorait presque toute la recharge de nuit. Je les ai recalculés, toujours jusqu'au 10 août 2026. La production, le surplus, le gain et le ROI ne changent pas. Le [tableau de bord](/fr/solar-analysis/) va maintenant au-delà de cette date, ses totaux sont donc plus élevés que ceux d'ici.
 
 ## TL;DR — les chiffres clés
 
@@ -39,7 +39,7 @@ J'ai 24 mois de données mesurées : rapports de production mensuels des micro-o
 | Gain total estimé (achat évité + revente OA) | **2 234 €** |
 | Retour sur investissement sur 13 000 € TTC | **≈ 11,1 ans** |
 
-Le tableau de bord interactif derrière ces chiffres — production, import, bilan mensuel, gain et cumul — est accessible à **`/solar-analysis/`**. Il contient les mêmes données que la suite de cet article ; tout ce qui suit est résumé, le tableau de bord est explorable.
+Le tableau de bord interactif derrière ces chiffres — production, import, bilan mensuel, gain et cumul — est accessible à **`/fr/solar-analysis/`**. Il contient les mêmes données que la suite de cet article ; tout ce qui suit est résumé, le tableau de bord est explorable.
 
 ## L'installation, en bref
 
@@ -84,7 +84,7 @@ Ce n'est pas une décomposition parfaite. La répartition entre autoconsommation
 
 ## Le tableau de bord interactif
 
-Tout ce qui précède est un résumé. Le tableau de bord à `/solar-analysis/` est le même jeu de données, en interactif.
+Tout ce qui précède est un résumé. Le tableau de bord à `/fr/solar-analysis/` est le même jeu de données, en interactif.
 
 Il affiche quatre graphiques sur 24 mois :
 
@@ -103,7 +103,7 @@ Plus le tableau récapitulatif annuel, un rollup sur 12 mois complets, une compa
 
 ## La borne V2C Trydan et la boucle de recharge VE
 
-Le plus gros changement comportemental du foyer après l'installation solaire a été la borne V2C Trydan dans le garage, qui recharge à tour de rôle l'une des deux voitures électriques. Elle est configurée en **mode « full solar »** (terme de l'appli V2C ; sous Home Assistant cela se traduit par le `select.charge_mode` à `mixed` — qui ne gère ici que le switch de phases — et le switch dynamic intensity modulation activé, qui implémente le comportement « pas de plancher réseau »). La borne ne tire que le courant que le surplus solaire permet, descend jusqu'au minimum et s'arrête quand la production est trop faible. Elle **ne tire pas** de plancher 2 kW du réseau en usage normal — il existe une autre config V2C qui le fait, mais ce n'est pas celle utilisée ici. Si la voiture reste branchée la nuit et que la fenêtre HC s'ouvre, la borne reprend une charge pleine grille à 11 kW pour atteindre le SoC cible. En pratique, c'est le cas le plus fréquent : **environ 69 % de l'énergie de recharge passe entre 22 h et 6 h** (voir le graphique par heure du [tableau de bord](/solar-analysis/)).
+Le plus gros changement comportemental du foyer après l'installation solaire a été la borne V2C Trydan dans le garage, qui recharge à tour de rôle l'une des deux voitures électriques. Elle est configurée en **mode « full solar »** (terme de l'appli V2C ; sous Home Assistant cela se traduit par le `select.charge_mode` à `mixed` — qui ne gère ici que le switch de phases — et le switch dynamic intensity modulation activé, qui implémente le comportement « pas de plancher réseau »). La borne ne tire que le courant que le surplus solaire permet, descend jusqu'au minimum et s'arrête quand la production est trop faible. Elle **ne tire pas** de plancher 2 kW du réseau en usage normal — il existe une autre config V2C qui le fait, mais ce n'est pas celle utilisée ici. Si la voiture reste branchée la nuit et que la fenêtre HC s'ouvre, la borne reprend une charge pleine grille à 11 kW pour atteindre le SoC cible. En pratique, c'est le cas le plus fréquent : **environ 69 % de l'énergie de recharge passe entre 22 h et 6 h** (voir le graphique par heure du [tableau de bord](/fr/solar-analysis/)).
 
 Concrètement, la Trydan est aujourd'hui paramétrée ainsi :
 
