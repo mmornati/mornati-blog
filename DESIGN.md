@@ -314,6 +314,11 @@ Every frame is drawn, not ruled. Large frames (panels, sheets, project cards, ol
 - **Style:** a wobble panel; loads as buttons, yellow when on, striped pink when cut; the meter goes mint, orange above the threshold, pink above the limit. State is always written too, never colour alone.
 - **Never live:** no figure of the game is read from the real house.
 
+### Voices and music to compare
+- **What:** one scene of the game with recorded voices, mumbles and three waltzes, inside its post (`{{< voices >}}`). Text in data/voices.yaml, script in assets/js/voices/ (built by Hugo), sounds and frames in static/voice-test/.
+- **Style:** a wobble panel; choices as buttons, yellow when pressed; the scene keeps its own paper bubble in both themes, under the picture on a phone.
+- **Rules:** no sound before a click, one Stop button for everything, nothing heavy downloaded before play. Recordings are French, subtitles follow the page. The services are credited, with "elevenlabs.io" in the title.
+
 ### Page turn
 - **Style:** older and newer posts as two wobble panels side by side (2.5px frame), marker direction label with arrow, marker title, mono date. Newer sits right, right-aligned, with its label on the yellow swipe. A "Page n of N in [project]" strip with prev/next arrow buttons heads project posts.
 
