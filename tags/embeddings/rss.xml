@@ -1,0 +1,798 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Embeddings on Mornati Blog</title><link>https://blog.mornati.net/tags/embeddings/</link><description>Recent content in Embeddings on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2026 Marco Mornati</copyright><lastBuildDate>Mon, 21 Dec 2026 18:00:00 +0100</lastBuildDate><atom:link href="https://blog.mornati.net/tags/embeddings/rss.xml" rel="self" type="application/rss+xml"/><item><title>Searching the house (4/4): words and meaning, hybrid search and the numbers</title><link>https://blog.mornati.net/words-and-meaning-hybrid-search-and-the-numbers/</link><pubDate>Mon, 21 Dec 2026 18:00:00 +0100</pubDate><guid>https://blog.mornati.net/words-and-meaning-hybrid-search-and-the-numbers/</guid><category domain="https://blog.mornati.net/categories/smart-home/">Smart Home &amp; Home Assistant</category><description>The last post of the series. Two ways to combine two engines (adding scores, or ranks), the detail of hass-mcp&amp;rsquo;s formula, and the full benchmark: eight engines, confidence intervals, wins and losses question by question. The problem it found (two score scales that don&amp;rsquo;t speak to each other), an end-to-end test with Claude Sonnet on my real house (97% right first choices with hybrid, 92% with words only), what I didn&amp;rsquo;t measure, and the series&amp;rsquo; three ideas on one page.</description><content:encoded><![CDATA[<p>Two questions from the benchmark, two engines, and the first result of each.</p>
+<p><strong>&ldquo;Éteins les spots du salon&rdquo;</strong> (turn off the living room spots). hass-mcp&rsquo;s word search (graph and vocabulary, <a href="https://blog.mornati.net/a-house-is-a-graph-ontology-explained-with-home-assistant/" >part 2</a>) puts <code>light.light_salon</code>, the ceiling light, first. The first spot only comes second. Hybrid search puts <code>light.salon_spot_06</code> first, then <code>light.salon_spot_02</code>.</p>
+<p><strong>&ldquo;Coupe la prise du frigo du garage&rdquo;</strong> (switch off the garage fridge plug). Word search puts <code>switch.switch_frigo_garage_2</code>, the right plug, first. Hybrid search puts <code>script.garage_door_stop</code> first, and the plug has vanished from its top ten.</p>
+<p>An assistant that acts on the first result turns off the ceiling light in the first case, and stops the garage door in the second. This last post explains how you combine words and meaning, why it helps here and hurts there, and what the full benchmark says.</p>
+
+<h2 class="relative group">In plain words
+    <div id="in-plain-words" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#in-plain-words" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Two engines that aren&rsquo;t wrong in the same places
+    <div id="two-engines-that-arent-wrong-in-the-same-places" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#two-engines-that-arent-wrong-in-the-same-places" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The two previous posts showed two engines with opposite strengths:</p>
+<ul>
+<li><strong>Words</strong> (with an ontology) find what you <strong>name</strong>: an exact name, a room, a kind of device, in the three languages of their vocabulary. They miss what you say with other words.</li>
+<li><strong>Vectors</strong> find what you <strong>mean</strong>: &ldquo;is the laundry dry&rdquo; finds the dryer. They miss names with no meaning (<code>switch_frigo_garage_2</code>), and never say &ldquo;I don&rsquo;t know&rdquo;.</li>
+</ul>
+<p>The idea of <strong>hybrid search</strong> is simple: ask both, and merge the two lists. If their mistakes don&rsquo;t overlap, the merged list should beat each of them.</p>
+
+<h3 class="relative group">Merging is like combining two juries
+    <div id="merging-is-like-combining-two-juries" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#merging-is-like-combining-two-juries" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Picture two juries grading the same candidates. One grades out of 20, the other out of 100, and they aren&rsquo;t equally strict. To build one ranking, there are two broad ways:</p>
+<ol>
+<li><strong>Add up the grades</strong>, after bringing them to the same scale. Precise if you manage it, but you need to know what a 12/20 is worth next to a 60/100.</li>
+<li><strong>Add up the places</strong>: each jury&rsquo;s first gets lots of points, its tenth few. You no longer compare grades, only rankings. That is <strong>Reciprocal Rank Fusion</strong> (RRF), proposed in 2009 by Gordon Cormack and colleagues, and now the default method of many hybrid engines.</li>
+</ol>
+<p>hass-mcp does the first. We&rsquo;ll see that the scale is exactly where it gets stuck.</p>
+
+<h3 class="relative group">Why hybrid is everywhere
+    <div id="why-hybrid-is-everywhere" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-hybrid-is-everywhere" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Vectors alone miss things words find, and vice versa. So the big search systems for LLMs combine both. In 2024, Anthropic published measurements of its <em>Contextual Retrieval</em> technique: on their collections, adding a word search (BM25) to their &ldquo;contextual&rdquo; vector search took the reduction in failed retrievals from 35% to 49%, and a final reranking step took it to 67%. Their data, not mine, but the message is the same: the two engines complement each other.</p>
+
+<h2 class="relative group">Under the hood
+    <div id="under-the-hood" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#under-the-hood" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">hass-mcp&rsquo;s formula
+    <div id="hass-mcps-formula" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#hass-mcps-formula" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>For each question, hass-mcp asks words for 50 candidates and vectors for 50. Each candidate thus has a <strong>word score</strong> (between 0 and 1, higher when the question is covered by important fields) and, if vectors found it, a <strong>similarity</strong> (the cosine of <a href="https://blog.mornati.net/searching-by-meaning-embeddings-explained-with-home-assistant/" >part 3</a>). Then:</p>
+<ul>
+<li><strong>Found by both</strong>: <code>words + (1 − words) × 0.5 × similarity</code>. Meaning fills part of what the word score lacks. A result that is already certain stays certain; an average one that meaning confirms goes up.</li>
+<li><strong>Found by meaning only</strong>, with a similarity of at least 0.35: <code>0.7 × similarity × prior</code>. The prior favours primary entities. The 0.7 factor is meant to keep these results below the ones words confirm.</li>
+<li><strong>Found by words only</strong>: the word score, as is.</li>
+</ul>
+<p>Each result then tells the model how it was found: the words that matched (<code>matched</code>), the similarity, and the engine used (<code>words+vectors</code>).</p>
+
+<h3 class="relative group">Where it breaks
+    <div id="where-it-breaks" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#where-it-breaks" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Back to the garage fridge. The actual scores:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Candidate</th>
+					<th>Word score</th>
+					<th>Similarity</th>
+					<th>Final score</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>script.garage_door_stop</code></td>
+					<td>none</td>
+					<td>0.59</td>
+					<td><strong>0.415</strong> (meaning only)</td>
+			</tr>
+			<tr>
+					<td><code>script.garage_door_toggle</code></td>
+					<td>none</td>
+					<td>0.56</td>
+					<td>0.389</td>
+			</tr>
+			<tr>
+					<td>… six others found by meaning only (scripts, timers, an automation, a shutter)</td>
+					<td>none</td>
+					<td>0.46 to 0.60</td>
+					<td>0.32 to 0.37</td>
+			</tr>
+			<tr>
+					<td><code>switch.switch_frigo_garage_2</code> (the right one)</td>
+					<td>0.223</td>
+					<td>0.32 (159th, outside the 50 candidates)</td>
+					<td><strong>0.223</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>The right plug has a word score of 0.223, because its name and room only cover part of the question&rsquo;s words. That is the best word score in the house for this question. But a script found by meaning alone, with an average similarity, gets 0.7 × 0.59 ≈ 0.41. <strong>The two scales don&rsquo;t speak to each other</strong>: a word score of 0.22 is excellent, a similarity of 0.59 is ordinary, and the formula compares them as if they were the same units. Same for &ldquo;le robot a-t-il fini de nettoyer&rdquo; (is the robot done cleaning): <code>vacuum.roomba</code> is words&rsquo; first with 0.032, and weighs nothing against the neighbours by meaning.</p>
+<p>That is exactly the two-jury problem. Rank fusion is supposed to avoid it.</p>
+
+<h2 class="relative group">The numbers
+    <div id="the-numbers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-numbers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">The full benchmark
+    <div id="the-full-benchmark" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-full-benchmark" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The 60 questions, eight engines, on the same frozen copy of my house.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Engine</th>
+					<th>MRR [95% interval]</th>
+					<th>First result right</th>
+					<th>In the top 5</th>
+					<th>Time (median)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Substring</td>
+					<td>0.17 [0.08, 0.27]</td>
+					<td>17%</td>
+					<td>17%</td>
+					<td>0.7 ms</td>
+			</tr>
+			<tr>
+					<td>Words, name only</td>
+					<td>0.43 [0.32, 0.54]</td>
+					<td>33%</td>
+					<td>55%</td>
+					<td>33 ms</td>
+			</tr>
+			<tr>
+					<td>Words + graph</td>
+					<td>0.47 [0.35, 0.59]</td>
+					<td>40%</td>
+					<td>57%</td>
+					<td>49 ms</td>
+			</tr>
+			<tr>
+					<td><strong>Words + graph + vocabulary</strong></td>
+					<td><strong>0.78</strong> [0.69, 0.87]</td>
+					<td>70%</td>
+					<td><strong>90%</strong></td>
+					<td>176 ms</td>
+			</tr>
+			<tr>
+					<td>Vectors alone</td>
+					<td>0.46 [0.34, 0.57]</td>
+					<td>38%</td>
+					<td>53%</td>
+					<td>195 ms</td>
+			</tr>
+			<tr>
+					<td><strong>Hybrid (hass-mcp)</strong></td>
+					<td><strong>0.78</strong> [0.68, 0.88]</td>
+					<td><strong>75%</strong></td>
+					<td>83%</td>
+					<td>192 ms</td>
+			</tr>
+			<tr>
+					<td>Hybrid, rank fusion (k = 60)</td>
+					<td>0.72</td>
+					<td>65%</td>
+					<td>80%</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>Hybrid, rank fusion (k = 10)</td>
+					<td>0.74</td>
+					<td>63%</td>
+					<td>88%</td>
+					<td></td>
+			</tr>
+	</tbody>
+</table>
+<p>And by question family (MRR):</p>
+<table>
+	<thead>
+			<tr>
+					<th>Engine</th>
+					<th>Exact names</th>
+					<th>Room and kind</th>
+					<th>Other languages</th>
+					<th>Paraphrases</th>
+					<th>Commands</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Words + graph + vocabulary</td>
+					<td>0.95</td>
+					<td>0.93</td>
+					<td><strong>0.90</strong></td>
+					<td><strong>0.45</strong></td>
+					<td>0.75</td>
+			</tr>
+			<tr>
+					<td>Vectors alone</td>
+					<td>0.54</td>
+					<td>0.56</td>
+					<td>0.30</td>
+					<td>0.30</td>
+					<td>0.63</td>
+			</tr>
+			<tr>
+					<td>Hybrid (hass-mcp)</td>
+					<td>0.95</td>
+					<td><strong>0.96</strong></td>
+					<td>0.83</td>
+					<td>0.40</td>
+					<td><strong>0.85</strong></td>
+			</tr>
+			<tr>
+					<td>Rank fusion (k = 60)</td>
+					<td>0.77</td>
+					<td>0.87</td>
+					<td>0.74</td>
+					<td>0.43</td>
+					<td>0.85</td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Hybrid against words alone
+    <div id="hybrid-against-words-alone" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#hybrid-against-words-alone" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p><strong>On average, nothing changes</strong>: +0.00 MRR, interval −0.08 to +0.08. But that average hides two lists:</p>
+<ul>
+<li><strong>8 questions improved</strong>: the living room spots, the ventilation at speed 2, the terrace lights in Italian, <em>basement humidity</em> (the leak detector gives up first place to the humidity sensor), the garage consumption, the dry laundry, the day&rsquo;s water, the cut grass.</li>
+<li><strong>7 questions worsened</strong>: the garage fridge plug, the robot being done, the solar panels on the roof, the car charging, the internet box, two questions in Italian (<em>le tapparelle del soggiorno</em>, <em>l&rsquo;umidità del bagno al piano di sopra</em>).</li>
+</ul>
+<p>The first result is right a little more often (75% against 70%), and commands go from 0.75 to 0.85. But the interval on the first-result gap runs from −5 to +15 points: with 60 questions, I can&rsquo;t say it is real. What I can say: <strong>hybrid is not a free improvement</strong>. It trades some mistakes for others.</p>
+
+<h3 class="relative group">Rank fusion does worse
+    <div id="rank-fusion-does-worse" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#rank-fusion-does-worse" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>It was my first instinct to fix the scale problem. Result: 0.72 MRR, 0.06 below hass-mcp&rsquo;s formula (interval −0.16 to +0.03, better on 8 questions, worse on 11). It fixes the robot being done, not the garage fridge, and it creates other mistakes: on exact names, it drops from 0.95 to 0.77.</p>
+<p>The reason mirrors the previous one. Rank fusion gives <strong>both juries the same weight</strong>. Here, one of them (vectors, 0.46) is clearly weaker than the other (words, 0.78). When you ask for &ldquo;prise cave à vin&rdquo; (the wine cellar plug), words&rsquo; first is right; vectors&rsquo; first is anything, and it collects just as many points. RRF is excellent at combining engines of comparable strength, which is the case in most publications. Less so when one of them is weak.</p>
+<p>The right fusion, for this house, is probably in between: ranks rather than raw scores, with more weight on words, or word scores normalised per question. But with 60 questions, tuning those weights would mean tuning them <em>on</em> the benchmark: you&rsquo;d first need more questions, and to keep some aside to check.</p>
+
+<h3 class="relative group">And with a real assistant?
+    <div id="and-with-a-real-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#and-with-a-real-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The benchmark measures search alone. An assistant chooses its words, filters, tries again. So I asked the 60 questions to <strong>Claude Sonnet</strong>, through Claude Code on the command line (<code>claude -p</code>). It had only hass-mcp&rsquo;s tools, read-only, connected to my real house. One conversation per question, two setups: words only (vectors switched off), and hybrid. It was asked to finish with the entities it would use.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Per question (60 questions, one conversation each)</th>
+					<th>Words only</th>
+					<th>Hybrid</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Right entity first (original list)</td>
+					<td>83%</td>
+					<td>88%</td>
+			</tr>
+			<tr>
+					<td>Right entity first (after review)</td>
+					<td>92%</td>
+					<td><strong>97%</strong></td>
+			</tr>
+			<tr>
+					<td>Right entity among those named (after review)</td>
+					<td>98%</td>
+					<td>97%</td>
+			</tr>
+			<tr>
+					<td>Tool calls</td>
+					<td>1.6</td>
+					<td>1.5</td>
+			</tr>
+			<tr>
+					<td>Tokens read by the conversation</td>
+					<td>59,000</td>
+					<td>58,700</td>
+			</tr>
+			<tr>
+					<td>of which tool answers (median)</td>
+					<td>843</td>
+					<td>1,101</td>
+			</tr>
+			<tr>
+					<td>Duration (median)</td>
+					<td>7.4 s</td>
+					<td>7.7 s</td>
+			</tr>
+	</tbody>
+</table>
+<p>The &ldquo;review&rdquo; is the same method as in the first post. On 6 questions, the model found right answers my list lacked, and I checked them against the registries. For instance, the MQTT group that drives all the living room spots, or the house&rsquo;s instantaneous power as measured by the Ecojoko meter. Other answers were rejected: the router instead of the internet box, the cameras for &ldquo;someone prowling&rdquo;.</p>
+<p>Four things stand out.</p>
+<p><strong>The assistant does far better than search alone</strong>: 92 to 97% right first choices, against 70 to 75% on the benchmark. It doesn&rsquo;t search the user&rsquo;s sentence, it rewrites it. &ldquo;Coupe la prise du frigo du garage&rdquo; (switch off the garage fridge plug) becomes <code>prise frigo garage</code>: the verb goes, and so does the hybrid failure shown above. It adds a filter (<code>domain: light</code>) when the question is about lights. It translates, and it runs a second search when the first one isn&rsquo;t convincing. It chose <code>hybrid</code> mode in over 80% of its searches without being asked, because the tool&rsquo;s description recommends it.</p>
+<p><strong>Hybrid wins 3 questions and loses none.</strong> That is +5 points of right first choices, with an interval of 0 to +12. Small, but this time everything points the same way. The three wins are telling:</p>
+<ul>
+<li>&ldquo;Freezing Outside&rdquo;: the exact name, which the model itself rewrote as <code>outdoor temperature</code>. With words only, it stopped at the outdoor temperature. With hybrid, a second search (<code>freeze frost outside</code>) found the right sensor by meaning.</li>
+<li>&ldquo;Le linge est-il sec&rdquo; (is the laundry dry): only vectors find <code>binary_sensor.clothes_dryer</code>.</li>
+<li>&ldquo;La box internet marche bien&rdquo; (is the internet box working): hybrid finds the Livebox&rsquo;s connection status. With words only, it finds the router&rsquo;s.</li>
+</ul>
+<p><strong>Tokens aren&rsquo;t where you&rsquo;d expect.</strong> A conversation reads about 59,000 tokens. Almost all of it comes from Claude Code&rsquo;s instructions and the description of the 36 tools. The search answer weighs about 1,000 tokens. Picking a better engine costs almost nothing in tokens. A wrong engine costs a wrong action.</p>
+<p><strong>The remaining failures are ambiguous questions, not failed searches.</strong> For &ldquo;someone is prowling around the house&rdquo;, the model looked at the cameras rather than the person detectors. For &ldquo;is the wine kept cool&rdquo;, it took the cellar temperature rather than the wine cooler. A human might have hesitated too.</p>
+
+<h3 class="relative group">What it means for an assistant
+    <div id="what-it-means-for-an-assistant" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-it-means-for-an-assistant" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>The first result matters more than the average.</strong> An assistant that acts (&ldquo;turn off&rdquo;, &ldquo;switch off&rdquo;) often takes the first one. A search that puts the right answer second isn&rsquo;t &ldquo;almost right&rdquo;: it turns off the wrong light.</li>
+<li><strong>Each result&rsquo;s context helps the model doubt.</strong> The garage door script arrives with no matching word at all (<code>matched</code> empty), only a similarity. A well-instructed model can notice, and ask for confirmation before stopping a door.</li>
+<li><strong>The size of the answer doesn&rsquo;t change.</strong> About 1,000 tokens per search, whatever the engine. The cost of hybrid lies elsewhere: installing the model, and 20 seconds to build the index.</li>
+</ul>
+
+<h3 class="relative group">What I didn&rsquo;t measure
+    <div id="what-i-didnt-measure" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-i-didnt-measure" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>Several runs.</strong> Each question was asked to the assistant only once, and an LLM doesn&rsquo;t always answer the same way. The 5-point gap between words and hybrid would deserve three or five runs.</li>
+<li><strong>Other houses.</strong> 60 questions written about <em>my</em> house, with <em>my</em> names. A house named cleanly in the UI, in a single language, would give other numbers, probably kinder to words.</li>
+<li><strong>Other embedding models.</strong> The MTEB leaderboard lists dozens, bigger and often better. Mine was chosen for its size and its languages.</li>
+</ul>
+
+<h2 class="relative group">What the series says
+    <div id="what-the-series-says" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-the-series-says" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>Four posts, three ideas.</p>
+<ol>
+<li><strong>An LLM only knows what a tool gives it to read.</strong> My whole house is 922,000 tokens. A good search is 1,000 tokens, with the right line in it. Search quality sets the ceiling of the answer.</li>
+<li><strong>The ontology does the heavy lifting.</strong> Saying where things are (the graph) and what kind they are (the vocabulary) takes search from 0.43 to 0.78, with no model, in three languages. It is the piece that pays the most, and the one people talk about least.</li>
+<li><strong>Vectors complement, they don&rsquo;t replace.</strong> Alone, they score 0.46. Added to words, they win paraphrases and commands words miss, and lose others. Combining two engines requires knowing what each is worth, and that can be measured.</li>
+</ol>
+<p>If you connect an LLM to your own data, house or not: start by describing what exists and what it is called. Add vectors afterwards, for what words can&rsquo;t do. And build a small benchmark before believing anything, including what I write here.</p>
+<p>This work produced <a href="https://github.com/mmornati/hass-mcp/pull/177"  target="_blank" rel="noreferrer">a fix for hass-mcp</a>: the <code>moisture</code> class is now read by domain (a humidity level on a sensor, a leak on a binary sensor). On the benchmark, words go from 0.78 to 0.80, and hybrid&rsquo;s room-and-kind questions reach 1.00. For the fusion, I tried three variants: word scores brought to the same scale for each question, rank fusion with less weight on vectors, and a ceiling for results found by meaning alone. None does measurably better, and the best one breaks &ldquo;is the laundry dry&rdquo;. So the fusion stays as it is, until there is a bigger benchmark.</p>
+
+<h2 class="relative group">How this was made
+    <div id="how-this-was-made" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-this-was-made" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The benchmark is the one from the <a href="https://blog.mornati.net/why-an-llm-cannot-find-the-living-room-light/" >first post</a>: 60 questions in five families, right answers chosen from the registries then completed by reviewing every engine&rsquo;s top five, a frozen copy of my house from 12 December 2026, hass-mcp 1.1.3, an M4 MacBook. Hybrid is the <code>hybrid</code> mode of <code>search_entities</code>, as it runs in my house. Rank fusion combines the same two lists of 50 candidates, with Cormack and colleagues&rsquo; formula. The end-to-end test used Claude Code 2.1.337 in <code>claude -p</code> mode, with the Sonnet model, no built-in tools and no MCP server other than hass-mcp 1.1.3 in read-only mode. Two servers stayed up for the whole test, one without vectors and one with a ready index. The 120 conversations would have cost about 3 dollars at API prices. The intervals are paired bootstraps with 10,000 draws. The text was written with Claude Code, and every number comes from a measurement made that day.</p>
+
+<h2 class="relative group">Sources
+    <div id="sources" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#sources" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>G. V. Cormack, C. L. A. Clarke, S. Büttcher, <a href="https://doi.org/10.1145/1571941.1572114"  target="_blank" rel="noreferrer"><em>Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods</em></a>, SIGIR 2009.</li>
+<li>Anthropic, <a href="https://www.anthropic.com/news/contextual-retrieval"  target="_blank" rel="noreferrer"><em>Introducing Contextual Retrieval</em></a>, 19 September 2024.</li>
+<li>N. Thakur et al., <a href="https://arxiv.org/abs/2104.08663"  target="_blank" rel="noreferrer"><em>BEIR: A Heterogeneous Benchmark for Zero-shot Evaluation of Information Retrieval Models</em></a>, NeurIPS 2021 Datasets and Benchmarks.</li>
+<li>S. Robertson, H. Zaragoza, <a href="https://doi.org/10.1561/1500000019"  target="_blank" rel="noreferrer"><em>The Probabilistic Relevance Framework: BM25 and Beyond</em></a>, 2009.</li>
+<li>N. Muennighoff et al., <a href="https://arxiv.org/abs/2210.07316"  target="_blank" rel="noreferrer"><em>MTEB: Massive Text Embedding Benchmark</em></a>, EACL 2023.</li>
+<li>K. Järvelin, J. Kekäläinen, <a href="https://doi.org/10.1145/582415.582418"  target="_blank" rel="noreferrer"><em>Cumulated Gain-Based Evaluation of IR Techniques</em></a>, ACM TOIS, 2002 (nDCG, also computed by the benchmark).</li>
+<li>B. Efron, R. J. Tibshirani, <em>An Introduction to the Bootstrap</em>, Chapman &amp; Hall, 1993.</li>
+<li><a href="https://mmornati.github.io/hass-mcp/home-search/"  target="_blank" rel="noreferrer">hass-mcp: home graph and entity search</a>.</li>
+</ul>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/words-and-meaning-hybrid-search-and-the-numbers/cover.jpg"/></item><item><title>Searching the house (3/4): searching by meaning</title><link>https://blog.mornati.net/searching-by-meaning-embeddings-explained-with-home-assistant/</link><pubDate>Sat, 19 Dec 2026 18:00:00 +0100</pubDate><guid>https://blog.mornati.net/searching-by-meaning-embeddings-explained-with-home-assistant/</guid><category domain="https://blog.mornati.net/categories/smart-home/">Smart Home &amp; Home Assistant</category><description>From 2013 word vectors to multilingual sentence models, in plain words. What hass-mcp gives the model to read (each entity&amp;rsquo;s description, never its state), where the vectors live (Chroma, on my machine), and what it costs. Then the numbers: MRR 0.46 for vectors alone against 0.78 for words, the questions where meaning wins, the ones where it is confidently wrong, and an experiment that contradicts my intuition about what to give them to read.</description><content:encoded><![CDATA[<p>The first two posts (<a href="https://blog.mornati.net/why-an-llm-cannot-find-the-living-room-light/" >the problem</a>, then <a href="https://blog.mornati.net/a-house-is-a-graph-ontology-explained-with-home-assistant/" >the ontology</a>) stopped at the same limit: a word search, however well equipped, doesn&rsquo;t understand a sentence that contains none of the right words.</p>
+<p><strong>&ldquo;Le linge est-il sec ?&rdquo;</strong> (is the laundry dry?). hass-mcp&rsquo;s word search answers <code>binary_sensor.pompe_cave_a_sec</code>, the dry-run detector of my cellar pump. It found <em>sec</em>, dry. The right answer, <code>binary_sensor.clothes_dryer</code>, contains neither &ldquo;laundry&rdquo; nor &ldquo;dry&rdquo; in French.</p>
+<p><strong>&ldquo;Accendi le luci della terrazza&rdquo;</strong> (turn on the terrace lights, in Italian). The word search finds no right answer in its first ten results.</p>
+<p>Search by meaning finds both first. Let&rsquo;s see how.</p>
+
+<h2 class="relative group">In plain words
+    <div id="in-plain-words" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#in-plain-words" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">From words to numbers
+    <div id="from-words-to-numbers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#from-words-to-numbers" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The starting idea is old in linguistics: <strong>you know a word by the company it keeps.</strong> &ldquo;Coffee&rdquo; and &ldquo;tea&rdquo; appear in the same sentences (a cup of…, drink some…), so they mean neighbouring things.</p>
+<p>In 2013, a Google team (Tomas Mikolov and colleagues) showed you could derive from billions of sentences <strong>a list of a few hundred numbers for each word</strong>: its coordinates in a space where words with close meanings are close. That is <strong>word2vec</strong>. The example that made it famous: take the coordinates of &ldquo;king&rdquo;, subtract those of &ldquo;man&rdquo;, add those of &ldquo;woman&rdquo;, and you land near &ldquo;queen&rdquo;. The directions of that space carry meaning.</p>
+<p>These lists of numbers are called <strong>vectors</strong>, or <strong>embeddings</strong> (the words are <em>embedded</em> in a space).</p>
+
+<h3 class="relative group">From sentences to numbers
+    <div id="from-sentences-to-numbers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#from-sentences-to-numbers" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>A word isn&rsquo;t enough: you need one list of numbers for a whole sentence, with two sentences of the same meaning landing in the same place. In 2019, Nils Reimers and Iryna Gurevych published <strong>Sentence-BERT</strong>, a model trained for exactly that. Their argument: with the original BERT model, finding the two most similar sentences among 10,000 took about <strong>65 hours</strong> of computation, because every pair had to be compared. With Sentence-BERT, you compute each sentence&rsquo;s vector once, then compare lists of numbers: <strong>5 seconds</strong>.</p>
+<p>In 2020, the same authors made these models <strong>multilingual</strong>: a &ldquo;student&rdquo; model learns to put a translated sentence in the same place where a &ldquo;teacher&rdquo; model puts the English original. The result: &ldquo;turn on the terrace lights&rdquo;, <em>« allume les lumières de la terrasse »</em> and <em>« accendi le luci della terrazza »</em> land in the same place. Exactly what a house needs when it is spoken to in three languages and its devices are named in two.</p>
+
+<h3 class="relative group">Searching is measuring an angle
+    <div id="searching-is-measuring-an-angle" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#searching-is-measuring-an-angle" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Once every entity has its vector, searching becomes geometry: compute the question&rsquo;s vector, and take the entities whose vectors <strong>point in the same direction</strong>. The measure is called <strong>cosine similarity</strong>: 1 if the two vectors are aligned, 0 if they have nothing to do with each other.</p>
+<pre class="not-prose mermaid">flowchart LR
+  Q["'is the laundry dry?'"] --> M[Embedding model<br/>local]
+  M --> V["384 numbers"]
+  V --> C{The closest<br/>vectors}
+  I[(Index:<br/>3,105 entities,<br/>384 numbers each)] --> C
+  C --> R["binary_sensor.clothes_dryer"]</pre><p>Nothing in that computation looks at words. That is its strength (&ldquo;laundry&rdquo; and <em>clothes dryer</em> share nothing but meaning) and, as we&rsquo;ll see, its weakness.</p>
+
+<h3 class="relative group">Why it matters for an LLM
+    <div id="why-it-matters-for-an-llm" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#why-it-matters-for-an-llm" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>A language model asks its questions in natural language, often with the user&rsquo;s own words: &ldquo;is it cold outside&rdquo;, &ldquo;is the robot done?&rdquo;. Search by meaning takes those questions as they are, in every language the embedding model knows, with no dictionary to write. It is the basic building block of most RAG systems.</p>
+
+<h2 class="relative group">Under the hood
+    <div id="under-the-hood" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#under-the-hood" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">What hass-mcp gives the model to read
+    <div id="what-hass-mcp-gives-the-model-to-read" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-hass-mcp-gives-the-model-to-read" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>For each primary entity (3,105 in my house, out of 4,784: diagnostic, configuration and hidden entities are left out), hass-mcp writes <strong>a short description</strong> from the home graph, and that is what gets turned into a vector:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-text" data-lang="text"><span class="line"><span class="cl">light_salon. light  lumiere lampe lamp eclairage lighting. Salon, Rez-de-chaussé
+</span></span><span class="line"><span class="cl">switch_frigo_garage. switch  interrupteur commutateur interruttore. Garage, Dehors. Prise
+</span></span><span class="line"><span class="cl">Freezing Outside. binary sensor cold</span></span></code></pre></div></div>
+<p>The name, the kind (with a few words from the vocabulary of the <a href="https://blog.mornati.net/a-house-is-a-graph-ontology-explained-with-home-assistant/" >previous post</a>), the room, the floor, the device. <strong>Never the state.</strong> A temperature changes every minute; what the sensor is, and where it is, doesn&rsquo;t. You don&rsquo;t index what moves.</p>
+<p>Each description has a fingerprint. When the graph changes (an entity renamed, a device moved), only the entities whose description changed are embedded again.</p>
+
+<h3 class="relative group">The model and the index
+    <div id="the-model-and-the-index" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-model-and-the-index" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>The model</strong>: <code>paraphrase-multilingual-MiniLM-L12-v2</code>, from the Sentence-Transformers family. It produces <strong>384 numbers</strong> per text, reads at most 128 tokens, and was trained on about fifty languages. At about 118 million parameters, it is small: it runs on a laptop&rsquo;s CPU, with no graphics card and without sending anything to anyone.</li>
+<li><strong>The index</strong>: <a href="https://www.trychroma.com/"  target="_blank" rel="noreferrer">Chroma</a>, a vector database that fits in a folder, configured for cosine similarity. To find neighbours without comparing the question to every vector, Chroma uses <strong>HNSW</strong> (Malkov and Yashunin): a multi-layer graph of shortcuts, where you descend towards the closest area the way you zoom in on a map. With 3,105 entities, an exhaustive comparison would also do; with millions of documents, it is what makes search possible.</li>
+<li><strong>The threshold</strong>: a result found by meaning is only kept if its similarity is above 0.35. Below that, it is noise.</li>
+</ul>
+
+<h2 class="relative group">The numbers
+    <div id="the-numbers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-numbers" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">What it costs
+    <div id="what-it-costs" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-it-costs" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th></th>
+					<th>Measured in my house (M4 MacBook)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Indexed entities</td>
+					<td>3,105</td>
+			</tr>
+			<tr>
+					<td>First index build</td>
+					<td>about 20 seconds</td>
+			</tr>
+			<tr>
+					<td>Size on disk</td>
+					<td>9.7 MB</td>
+			</tr>
+			<tr>
+					<td>One search (median / 95th percentile)</td>
+					<td>195 ms / 381 ms</td>
+			</tr>
+			<tr>
+					<td>What you install</td>
+					<td>a hass-mcp option (<code>[vectordb]</code>), with the model and its dependencies</td>
+			</tr>
+	</tbody>
+</table>
+<p>That is little. The index builds itself on the first search, and response time is in the same range as word search (176 ms).</p>
+
+<h3 class="relative group">What it finds
+    <div id="what-it-finds" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-it-finds" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>On the benchmark&rsquo;s 60 questions, vectors alone (hass-mcp&rsquo;s <code>semantic</code> mode):</p>
+<table>
+	<thead>
+			<tr>
+					<th>Engine</th>
+					<th>MRR [95% interval]</th>
+					<th>First result right</th>
+					<th>In the top 5</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Words + graph + vocabulary (part 2)</td>
+					<td><strong>0.78</strong> [0.69, 0.87]</td>
+					<td><strong>70%</strong></td>
+					<td><strong>90%</strong></td>
+			</tr>
+			<tr>
+					<td>Vectors alone</td>
+					<td>0.46 [0.34, 0.57]</td>
+					<td>38%</td>
+					<td>53%</td>
+			</tr>
+	</tbody>
+</table>
+<table>
+	<thead>
+			<tr>
+					<th>Question family</th>
+					<th>Words</th>
+					<th>Vectors</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Exact names</td>
+					<td>0.95</td>
+					<td>0.54</td>
+			</tr>
+			<tr>
+					<td>Room and kind</td>
+					<td>0.93</td>
+					<td>0.56</td>
+			</tr>
+			<tr>
+					<td>Other languages</td>
+					<td>0.90</td>
+					<td>0.30</td>
+			</tr>
+			<tr>
+					<td>Paraphrases</td>
+					<td>0.45</td>
+					<td>0.30</td>
+			</tr>
+			<tr>
+					<td>Commands</td>
+					<td>0.75</td>
+					<td>0.63</td>
+			</tr>
+	</tbody>
+</table>
+<p>The verdict is clear: <strong>on their own, vectors do worse than words, everywhere.</strong> The gap is 0.33 MRR (interval +0.20 to +0.46); words do better on 31 questions, vectors on 6. Even on paraphrases, the ground where you&rsquo;d expect vectors to shine, they don&rsquo;t win on average.</p>
+<p>This isn&rsquo;t a quirk of my house. In 2021, the <strong>BEIR</strong> benchmark compared engines on 18 very different collections, and its main conclusion is that <strong>BM25, good old word search, remains a robust baseline</strong> that many vector engines fail to beat outside the domain they were trained on. A general-purpose model doesn&rsquo;t know what <code>switch_frigo_garage_2</code> is. A dictionary written for the house does.</p>
+
+<h3 class="relative group">The six questions where meaning wins
+    <div id="the-six-questions-where-meaning-wins" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#the-six-questions-where-meaning-wins" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Four of them are exactly the ones you&rsquo;d want vectors for:</p>
+<ul>
+<li><strong>&ldquo;Le linge est-il sec ?&rdquo;</strong> (is the laundry dry?): <code>binary_sensor.clothes_dryer</code> first (words: the pump&rsquo;s dry-run detector).</li>
+<li><strong>&ldquo;Accendi le luci della terrazza&rdquo;</strong>: a terrace light first (words: no right answer).</li>
+<li><strong>&ldquo;Consommation électrique du garage&rdquo;</strong> (garage power use): the garage sockets first (words: the garage fridge, then the right answer).</li>
+<li><strong>&ldquo;L&rsquo;herbe a été coupée&rdquo;</strong> (the grass has been cut): the mower in third place (words: nothing).</li>
+</ul>
+<p>The other two are more modest: an exact name (&ldquo;porte garage&rdquo;, the garage door) found first instead of second, and the day&rsquo;s water use found in fifth place instead of not at all.</p>
+
+<h3 class="relative group">And the ones where it is confidently wrong
+    <div id="and-the-ones-where-it-is-confidently-wrong" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#and-the-ones-where-it-is-confidently-wrong" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>&ldquo;Est-ce qu&rsquo;une fenêtre est restée ouverte ?&rdquo;</strong> (was a window left open?): the shutters. In meaning space, windows and shutters live together. But a shutter is not an open window.</li>
+<li><strong>&ldquo;Combien consomme la maison en ce moment ?&rdquo;</strong> (how much is the house using right now?): the day&rsquo;s energy cost. It&rsquo;s close (energy, house, consumption), but it&rsquo;s a cost, not a power, and it&rsquo;s the day, not now.</li>
+<li><strong>&ldquo;Coupe la prise du frigo du garage&rdquo;</strong> (switch off the garage fridge plug): the garage door scripts. &ldquo;Garage&rdquo; pulled the whole meaning of the sentence.</li>
+<li><strong>&ldquo;Le vin est-il au frais ?&rdquo;</strong> (is the wine kept cool?): nothing at all above the threshold. My wine cooler&rsquo;s plug is called <code>switch.prise_cave_a_vin</code>; words find it first.</li>
+</ul>
+<p>Vectors never say &ldquo;I don&rsquo;t know&rdquo;: they always return the nearest neighbours, even when the nearest is far. For an LLM that is a trap: a list of plausible, wrong results looks like an answer.</p>
+
+<h3 class="relative group">An experiment that contradicts my intuition
+    <div id="an-experiment-that-contradicts-my-intuition" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#an-experiment-that-contradicts-my-intuition" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>I was convinced the embedding model should get as much context as possible: the room, the floor, the device. I rebuilt the index giving it <strong>only the names</strong>.</p>
+<table>
+	<thead>
+			<tr>
+					<th>What the embedding model reads</th>
+					<th>Vectors alone, MRR</th>
+					<th>First result right</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Name, kind, room, floor, device</td>
+					<td>0.46</td>
+					<td>38%</td>
+			</tr>
+			<tr>
+					<td>The name only</td>
+					<td>0.51</td>
+					<td>42%</td>
+			</tr>
+	</tbody>
+</table>
+<p>The name alone does slightly <em>better</em>: +0.05, better on 13 questions, worse on 4. But the interval runs from −0.01 to +0.11: with 60 questions, I can&rsquo;t claim the gap is real. One plausible explanation: 176 indexed entities are in the &ldquo;Salon&rdquo;, on the &ldquo;Rez-de-chaussé&rdquo;. Writing that context into each of their descriptions pulls them all towards each other, and blurs what sets them apart. The room is very useful to <em>filter</em>; less so to <em>describe</em>.</p>
+<p>That is the kind of result you don&rsquo;t get without a benchmark. And it is a concrete lead for hass-mcp, to be confirmed with more questions.</p>
+
+<h2 class="relative group">Takeaways
+    <div id="takeaways" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#takeaways" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>An embedding is <strong>a list of numbers that places a text in a space where close meanings are close</strong>. Multilingual models put a sentence and its translations in the same place.</li>
+<li>Searching by meaning means looking for <strong>the vectors that point in the same direction</strong> as the question. It works with no word in common, and in every language the model knows.</li>
+<li>In my house, it costs 20 seconds to build, 10 MB of disk and 0.2 seconds per search, locally.</li>
+<li><strong>On their own, vectors do worse than words</strong> (0.46 against 0.78), as on many other benchmarks. They win on a few paraphrases and on languages the vocabulary lacks, and are confidently wrong on the rest.</li>
+<li>They never say &ldquo;I don&rsquo;t know&rdquo;. The tool has to say it for them.</li>
+</ul>
+<p><strong>Next and last post, Monday:</strong> words and meaning. How hass-mcp combines the two, what the combination wins and loses, question by question, and rank fusion, the method recommended everywhere, which does worse in my house.</p>
+
+<h2 class="relative group">How this was made
+    <div id="how-this-was-made" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#how-this-was-made" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>The numbers come from the benchmark in the first post: 60 questions, a frozen copy of my house from 12 December 2026, hass-mcp 1.1.3 and its Chroma index built in a folder separate from the real server&rsquo;s, on an M4 MacBook. Vectors alone are the <code>semantic</code> mode of <code>search_entities</code>. For the &ldquo;name only&rdquo; index, the benchmark blanks each entity&rsquo;s room, floor, device, maker, labels and aliases before building the index. The intervals are paired bootstraps with 10,000 draws. The text was written with Claude Code.</p>
+
+<h2 class="relative group">Sources
+    <div id="sources" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#sources" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>T. Mikolov et al., <a href="https://arxiv.org/abs/1301.3781"  target="_blank" rel="noreferrer"><em>Efficient Estimation of Word Representations in Vector Space</em></a>, 2013; T. Mikolov, W. Yih, G. Zweig, <a href="https://aclanthology.org/N13-1090/"  target="_blank" rel="noreferrer"><em>Linguistic Regularities in Continuous Space Word Representations</em></a>, NAACL 2013 (the king, man, woman, queen example).</li>
+<li>N. Reimers, I. Gurevych, <a href="https://arxiv.org/abs/1908.10084"  target="_blank" rel="noreferrer"><em>Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks</em></a>, EMNLP 2019.</li>
+<li>N. Reimers, I. Gurevych, <a href="https://arxiv.org/abs/2004.09813"  target="_blank" rel="noreferrer"><em>Making Monolingual Sentence Embeddings Multilingual using Knowledge Distillation</em></a>, EMNLP 2020.</li>
+<li><a href="https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"  target="_blank" rel="noreferrer"><code>sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2</code></a>, model card.</li>
+<li>Yu. A. Malkov, D. A. Yashunin, <a href="https://arxiv.org/abs/1603.09320"  target="_blank" rel="noreferrer"><em>Efficient and Robust Approximate Nearest Neighbor Search Using Hierarchical Navigable Small World Graphs</em></a>, IEEE TPAMI (online 2018).</li>
+<li>Chroma, <a href="https://docs.trychroma.com/docs/collections/configure"  target="_blank" rel="noreferrer">configuring a collection</a> (<code>l2</code>, <code>cosine</code>, <code>ip</code> distances).</li>
+<li>N. Thakur et al., <a href="https://arxiv.org/abs/2104.08663"  target="_blank" rel="noreferrer"><em>BEIR: A Heterogeneous Benchmark for Zero-shot Evaluation of Information Retrieval Models</em></a>, NeurIPS 2021 Datasets and Benchmarks.</li>
+<li>N. Muennighoff et al., <a href="https://arxiv.org/abs/2210.07316"  target="_blank" rel="noreferrer"><em>MTEB: Massive Text Embedding Benchmark</em></a>, EACL 2023 (to compare embedding models).</li>
+<li><a href="https://mmornati.github.io/hass-mcp/home-search/"  target="_blank" rel="noreferrer">hass-mcp: the vector index</a>.</li>
+</ul>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/searching-by-meaning-embeddings-explained-with-home-assistant/cover.jpg"/></item></channel></rss>
