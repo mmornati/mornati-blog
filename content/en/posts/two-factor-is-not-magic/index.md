@@ -124,7 +124,7 @@ Two rules cover almost everything: **approve only what you started**, and **neve
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), **Case file 04: the "Approve" button** is inspired by the 2022 ride-hailing intrusion: under mandate, you get in with a password for sale, a phone that rings too much and a misplaced file, with no software flaw at all, then you close the three doors. **Case file 45: the meeting's code** is played on the defence side: a fake video call invitation asks to type a code on the real sign-in page, and the person opens their own session to the attacker, second factor included. You read the sign-in log, close the sessions, then write the rule that spots this flow.
+In [BREACH](https://breach.insertnocoin.eu/), **Case file 04: the "Approve" button** is inspired by the 2022 ride-hailing intrusion: under mandate, you get in with a password for sale, a phone that rings too much and a misplaced file, with no software flaw at all, then you close the three doors. **Case file 45: the meeting's code** is played on the defence side: a fake video call invitation asks to type a code on the real sign-in page, and the person opens their own session to the attacker, second factor included. You read the sign-in log, close the sessions, then write the rule that spots this flow.
 
 {{< alert "circle-info" >}}
 **Takeaway**

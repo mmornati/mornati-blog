@@ -129,7 +129,7 @@ A **security key** (a small USB or NFC device) or a **passkey** (the same thing,
 
 ## Live it in BREACH
 
-In the community store of [BREACH](https://breach-game.github.io/breach/), **Case file 38: your password has expired** is inspired by the summer 2022 campaign. In part 1 you're on the defence side: you read the text on a test phone, find where its link leads, count the accounts signing in from an unknown address and close them. In part 2 you look at the pilot team that was testing security keys: same text, same mistakes, nothing lost. Then you rewrite the sign-in policy and decide who gets a key first. The last mission tells the facts, with their sources.
+In the community store of [BREACH](https://breach.insertnocoin.eu/), **Case file 38: your password has expired** is inspired by the summer 2022 campaign. In part 1 you're on the defence side: you read the text on a test phone, find where its link leads, count the accounts signing in from an unknown address and close them. In part 2 you look at the pilot team that was testing security keys: same text, same mistakes, nothing lost. Then you rewrite the sign-in policy and decide who gets a key first. The last mission tells the facts, with their sources.
 
 {{< alert "circle-info" >}}
 **Takeaway**

@@ -120,7 +120,7 @@ Three effects:
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), **Season 10 · 6. The family's accounts** shows why email is the key to everything: a stolen password also opened a mailbox, and the mailbox can reset all the other accounts. You count the accounts that share that password, find the forwarding rule the intruder left, get them out, and write a plan with the family. One address per site is part of that plan.
+In [BREACH](https://breach.insertnocoin.eu/), **Season 10 · 6. The family's accounts** shows why email is the key to everything: a stolen password also opened a mailbox, and the mailbox can reset all the other accounts. You count the accounts that share that password, find the forwarding rule the intruder left, get them out, and write a plan with the family. One address per site is part of that plan.
 
 {{< alert "circle-info" >}}
 **Takeaway**

@@ -84,7 +84,7 @@ Ecco la parte onesta. Tutte queste missioni della community le ho scritte io. Lo
 
 Quindi se al lavoro hai visto una debolezza che tutti dovrebbero capire, o se una notizia ti ha fatto pensare "la gente capirebbe se ci giocasse", il [repository packs](https://github.com/breach-game/packs) spiega come scriverne una. È YAML, niente codice, e il gioco può importare una missione da un file per provarla prima di aprire una pull request. E se ti va di portare il gioco in italiano, le traduzioni sono file YAML come il resto. La prima missione arrivata da fuori avrà una menzione come si deve qui.
 
-* **Gioca:** [breach-game.github.io/breach](https://breach-game.github.io/breach/) (inglese e francese, gratis, senza account).
+* **Gioca:** [breach.insertnocoin.eu](https://breach.insertnocoin.eu/) (inglese e francese, gratis, senza account).
 * **Sito di presentazione:** [breach-game.github.io](https://breach-game.github.io).
 * **Codice e pack:** [github.com/breach-game](https://github.com/breach-game).
 

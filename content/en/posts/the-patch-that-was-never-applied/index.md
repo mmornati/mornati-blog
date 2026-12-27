@@ -122,7 +122,7 @@ So you're in a race, whether you like it or not. Three things decide it:
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the side series **The Friday patch** follows a small software publisher with three security bulletins in the same week: in **1. Three alerts** you inventory the products with `sbom --vuln` and decide by exposure, in **2. What really runs** you discover that Friday's "successful" deployment never arrived and find why the old version came back, and in **3. The patch policy** you write the rules. In the community store, **Case file 20: the forgotten patch** is inspired by the 2017 credit bureau breach (the forgotten component, the blinded inspection device), and **Case file 25: the remote lookup** by Log4Shell: find the affected servers, including inside bought software, protect what you can't patch, and look for whoever came through before.
+In [BREACH](https://breach.insertnocoin.eu/), the side series **The Friday patch** follows a small software publisher with three security bulletins in the same week: in **1. Three alerts** you inventory the products with `sbom --vuln` and decide by exposure, in **2. What really runs** you discover that Friday's "successful" deployment never arrived and find why the old version came back, and in **3. The patch policy** you write the rules. In the community store, **Case file 20: the forgotten patch** is inspired by the 2017 credit bureau breach (the forgotten component, the blinded inspection device), and **Case file 25: the remote lookup** by Log4Shell: find the affected servers, including inside bought software, protect what you can't patch, and look for whoever came through before.
 
 {{< alert "circle-info" >}}
 **Takeaway**

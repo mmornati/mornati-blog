@@ -119,7 +119,7 @@ La vérification n'est donc jamais « est-ce que ça a l'air vrai ? », c'est **
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le **Dossier 23 : le visage de la directrice** s'inspire de la fraude de 2024. Dans **1. Strictement confidentiel**, vous lisez les en-têtes de la demande, dans **2. Le contre-appel**, vous rappelez la vraie directrice sur le bon numéro et retenez les virements, et dans **3. Deux signatures**, vous posez les règles qu'un faux parfait ne passe pas.
+Dans [BREACH](https://breach.insertnocoin.eu/), le **Dossier 23 : le visage de la directrice** s'inspire de la fraude de 2024. Dans **1. Strictement confidentiel**, vous lisez les en-têtes de la demande, dans **2. Le contre-appel**, vous rappelez la vraie directrice sur le bon numéro et retenez les virements, et dans **3. Deux signatures**, vous posez les règles qu'un faux parfait ne passe pas.
 
 {{< alert "circle-info" >}}
 **À retenir**

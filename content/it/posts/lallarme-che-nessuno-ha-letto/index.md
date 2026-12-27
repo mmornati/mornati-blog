@@ -120,7 +120,7 @@ Un buon allarme è **raro, chiaro, e arriva con un nome e una prima azione**: ch
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il **Case file 36: the refrigeration contractor** dello store della community si ispira alla fuga di dati della catena del 2013: in **1. Two alerts closed** riapri ciò che era stato archiviato, e in **2. The refrigeration contractor** risali la pista fino al fornitore. Per allenare le basi della lettura degli allarmi, i training **Reading a log** e **Your first rule** insegnano a contare, filtrare, concludere, e scrivere una regola di cui fidarsi.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il **Case file 36: the refrigeration contractor** dello store della community si ispira alla fuga di dati della catena del 2013: in **1. Two alerts closed** riapri ciò che era stato archiviato, e in **2. The refrigeration contractor** risali la pista fino al fornitore. Per allenare le basi della lettura degli allarmi, i training **Reading a log** e **Your first rule** insegnano a contare, filtrare, concludere, e scrivere una regola di cui fidarsi.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

@@ -118,7 +118,7 @@ E poi la regola che non piace a nessuno: **un backup esiste solo quando l'hai ri
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la serie speciale **Black Tuesday** non ha nessun attaccante: un aggiornamento manda in crash il pianificatore dei giri di un trasportatore e sessanta camion aspettano al deposito. In **2. Schrödinger's backup**, tornare indietro non ripara la tabella danneggiata: apri gli archivi con `tar`, leggi il log del backup notturno, e trovi l'ultimo che contiene davvero qualcosa. Nello store della community, il **Case file 32: the last controller** si ispira al programma distruttivo di giugno 2017 e alla directory di un armatore salvata da un blackout: l'account di amministrazione che apre tutti i server, l'ondata fermata, poi la ricostruzione dall'unica copia rimasta.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la serie speciale **Black Tuesday** non ha nessun attaccante: un aggiornamento manda in crash il pianificatore dei giri di un trasportatore e sessanta camion aspettano al deposito. In **2. Schrödinger's backup**, tornare indietro non ripara la tabella danneggiata: apri gli archivi con `tar`, leggi il log del backup notturno, e trovi l'ultimo che contiene davvero qualcosa. Nello store della community, il **Case file 32: the last controller** si ispira al programma distruttivo di giugno 2017 e alla directory di un armatore salvata da un blackout: l'account di amministrazione che apre tutti i server, l'ondata fermata, poi la ricostruzione dall'unica copia rimasta.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

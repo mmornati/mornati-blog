@@ -119,7 +119,7 @@ Et parce que certains jours rien n'y fera, l'autre moitié de la réponse est un
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le **Dossier 24 : le vendredi des comptoirs** de la boutique communautaire s'inspire de la panne de juillet 2024, sans aucun attaquant. Dans **1. Tous les comptoirs à la fois**, vous trouvez le fichier fautif dans le journal d'un comptoir bloqué en mode secours, dans **2. Le trousseau dans le coffre**, vous réparez dans le bon ordre, et dans **3. Les anneaux**, vous réglez des anneaux de livraison pour que la prochaine mauvaise mise à jour s'arrête au canari.
+Dans [BREACH](https://breach.insertnocoin.eu/), le **Dossier 24 : le vendredi des comptoirs** de la boutique communautaire s'inspire de la panne de juillet 2024, sans aucun attaquant. Dans **1. Tous les comptoirs à la fois**, vous trouvez le fichier fautif dans le journal d'un comptoir bloqué en mode secours, dans **2. Le trousseau dans le coffre**, vous réparez dans le bon ordre, et dans **3. Les anneaux**, vous réglez des anneaux de livraison pour que la prochaine mauvaise mise à jour s'arrête au canari.
 
 {{< alert "circle-info" >}}
 **À retenir**

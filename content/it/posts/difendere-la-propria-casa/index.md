@@ -88,7 +88,7 @@ Le stesse stanze esistono al lavoro, con altri nomi:
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il finale è la **season 9, Silence**: una notte, alle 3:17, qualcuno si collega al tuo stesso studio. **1. Three seventeen**, **2. The rules we needed** e **3. Silence**: difendi la tua casa con tutto quello che le stagioni ti hanno insegnato (leggere i log, tagliare il più vicino possibile, scrivere le regole, consegnare un rapporto onesto). Nessun comando nuovo: è l'esame.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il finale è la **season 9, Silence**: una notte, alle 3:17, qualcuno si collega al tuo stesso studio. **1. Three seventeen**, **2. The rules we needed** e **3. Silence**: difendi la tua casa con tutto quello che le stagioni ti hanno insegnato (leggere i log, tagliare il più vicino possibile, scrivere le regole, consegnare un rapporto onesto). Nessun comando nuovo: è l'esame.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

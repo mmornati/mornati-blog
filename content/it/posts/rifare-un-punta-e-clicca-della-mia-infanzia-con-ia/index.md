@@ -27,7 +27,7 @@ Da bambino adoravo le avventure punta e clicca. Si clicca su tutto, si raccoglie
 
 Da solo non avrei mai fatto un gioco così. Bisogna scrivere, disegnare, animare, comporre, programmare, tradurre. Ho quindi voluto vedere se potevo ritrovare quello spirito con l'IA, guidandola con le mie idee.
 
-Il risultato si chiama [**The Lost Property Office**](https://odilon.mornati.net/), l'ufficio degli oggetti smarriti. È gratuito, si gioca nel browser, in inglese o in francese, e ha già tre episodi.
+Il risultato si chiama [**The Lost Property Office**](https://odilon.insertnocoin.eu/), l'ufficio degli oggetti smarriti. È gratuito, si gioca nel browser, in inglese o in francese, e ha già tre episodi.
 
 ## Un eroe che non sa mentire
 
@@ -175,4 +175,4 @@ Ci sono due trappole da conoscere:
 - **Separate il motore dalla storia.** È architettura classica, ed è ciò che permette di aggiungere un episodio senza toccare tutto.
 - **Chiedete una prova.** Un robot che prova tutto vale più di una promessa.
 
-Altri episodi sono previsti. Nel frattempo, [andate a restituire un oggetto smarrito](https://odilon.mornati.net/), poi ditemi nei commenti dove siete rimasti bloccati, e quale battuta vi ha fatto ridere. Se ce n'è stata una.
+Altri episodi sono previsti. Nel frattempo, [andate a restituire un oggetto smarrito](https://odilon.insertnocoin.eu/), poi ditemi nei commenti dove siete rimasti bloccati, e quale battuta vi ha fatto ridere. Se ce n'è stata una.

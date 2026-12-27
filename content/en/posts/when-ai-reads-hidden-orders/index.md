@@ -127,7 +127,7 @@ You can't make it immune. You can limit three things:
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), **Mission 3: Nova knows too much** introduces direct prompt injection: NovaMind's assistant keeps its instructions secret, as long as you ask politely. **Mission 4: The trapped CV** is this episode's mechanism: an AI screens NovaMind's job applications and reads every CV to the last line, including the lines that give it orders. In the community store, **Case file 07: without a click** is inspired by the 2025 workplace assistant flaw: under mandate, you understand how a plain email, never opened, makes internal information leave, then put up the partitions that were missing.
+In [BREACH](https://breach.insertnocoin.eu/), **Mission 3: Nova knows too much** introduces direct prompt injection: NovaMind's assistant keeps its instructions secret, as long as you ask politely. **Mission 4: The trapped CV** is this episode's mechanism: an AI screens NovaMind's job applications and reads every CV to the last line, including the lines that give it orders. In the community store, **Case file 07: without a click** is inspired by the 2025 workplace assistant flaw: under mandate, you understand how a plain email, never opened, makes internal information leave, then put up the partitions that were missing.
 
 {{< alert "circle-info" >}}
 **Takeaway**

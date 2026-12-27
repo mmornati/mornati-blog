@@ -122,7 +122,7 @@ Deux choses cassent la chaîne. **Un mot de passe différent par site** : celui 
 
 ## Le vivre dans BREACH
 
-Dans la boutique communautaire de [BREACH](https://breach-game.github.io/breach/), le **Dossier 21 : mille deux cents cousins** s'inspire de la fuite du service ADN de 2023. Vous repérez des connexions ratées qui arrivent une seule fois par adresse, vous mesurez avec `jq` combien de cousins un seul compte ouvert peut voir, puis vous réglez la porte d'entrée : deuxième étape obligatoire, mots de passe fuités refusés, un e-mail à chaque nouvel appareil. Le **Dossier 33 : la voix dans le salon** part des comptes de caméras de 2019 : vous fermez les sessions ouvertes, réécrivez la politique de connexion, puis affrontez une question plus gênante sur qui, dans l'entreprise, peut regarder les vidéos des clients. Chacun se termine par une mission qui raconte les faits, sources à l'appui.
+Dans la boutique communautaire de [BREACH](https://breach.insertnocoin.eu/), le **Dossier 21 : mille deux cents cousins** s'inspire de la fuite du service ADN de 2023. Vous repérez des connexions ratées qui arrivent une seule fois par adresse, vous mesurez avec `jq` combien de cousins un seul compte ouvert peut voir, puis vous réglez la porte d'entrée : deuxième étape obligatoire, mots de passe fuités refusés, un e-mail à chaque nouvel appareil. Le **Dossier 33 : la voix dans le salon** part des comptes de caméras de 2019 : vous fermez les sessions ouvertes, réécrivez la politique de connexion, puis affrontez une question plus gênante sur qui, dans l'entreprise, peut regarder les vidéos des clients. Chacun se termine par une mission qui raconte les faits, sources à l'appui.
 
 {{< alert "circle-info" >}}
 **À retenir**

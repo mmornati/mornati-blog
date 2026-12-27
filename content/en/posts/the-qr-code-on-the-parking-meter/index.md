@@ -116,7 +116,7 @@ So the check is the same as for an email: **read the address** your phone shows 
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the side series **The Sticker** is set in a fictional town: **1. The parking meter**, **2. The parcel**, **3. The mail with no link**, and **4. Our own QR codes**, where the town's posters lead to a domain it lost. On the defence side, you read each QR code without ever opening it, block, detect, and write the town's rules for QR codes.
+In [BREACH](https://breach.insertnocoin.eu/), the side series **The Sticker** is set in a fictional town: **1. The parking meter**, **2. The parcel**, **3. The mail with no link**, and **4. Our own QR codes**, where the town's posters lead to a domain it lost. On the defence side, you read each QR code without ever opening it, block, detect, and write the town's rules for QR codes.
 
 {{< alert "circle-info" >}}
 **Takeaway**

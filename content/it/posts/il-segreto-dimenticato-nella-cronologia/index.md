@@ -136,7 +136,7 @@ Quindi l'ordine conta:
 
 ## Vivilo in BREACH
 
-[BREACH](https://breach-game.github.io/breach/) (in inglese e francese) comincia proprio da qui. Nella **Mission 1: Footprint**, la primissima del gioco, guardi quello che un'azienda mostra al mondo senza rendersene conto: DNS, offerte di lavoro, una forge di codice pubblica. Cloni un repository e ne leggi la cronologia con `git log` e `git show`, fino a trovare una chiave inserita "temporaneamente" un venerdì sera e tolta il lunedì. In **Season 6 · 2. The pipeline's token**, segui il token di un robot di deploy stampato in un log di CI pubblico durante una sessione di debug, e vedi perché un account robot merita la stessa cura di quello di un amministratore.
+[BREACH](https://breach.insertnocoin.eu/) (in inglese e francese) comincia proprio da qui. Nella **Mission 1: Footprint**, la primissima del gioco, guardi quello che un'azienda mostra al mondo senza rendersene conto: DNS, offerte di lavoro, una forge di codice pubblica. Cloni un repository e ne leggi la cronologia con `git log` e `git show`, fino a trovare una chiave inserita "temporaneamente" un venerdì sera e tolta il lunedì. In **Season 6 · 2. The pipeline's token**, segui il token di un robot di deploy stampato in un log di CI pubblico durante una sessione di debug, e vedi perché un account robot merita la stessa cura di quello di un amministratore.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

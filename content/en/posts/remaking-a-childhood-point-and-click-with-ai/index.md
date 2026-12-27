@@ -27,7 +27,7 @@ When I was a child, I loved point and click adventure games. You click on everyt
 
 I would never have made a game like that alone. You have to write, draw, animate, compose, code and translate. So I wanted to see if I could find that spirit again with AI, by guiding it with my own ideas.
 
-The result is called [**The Lost Property Office**](https://odilon.mornati.net/). It is free, it runs in the browser, in English or French, and it already has three episodes.
+The result is called [**The Lost Property Office**](https://odilon.insertnocoin.eu/). It is free, it runs in the browser, in English or French, and it already has three episodes.
 
 ## A hero who cannot lie
 
@@ -175,4 +175,4 @@ There are two traps to know about:
 - **Separate the engine from the story.** It is classic architecture, and it is what lets you add an episode without touching everything.
 - **Ask for proof.** A robot that tries everything is worth more than a promise.
 
-More episodes are planned. In the meantime, [go and return a lost object](https://odilon.mornati.net/), then tell me in the comments where you got stuck, and which line made you laugh. If there was one.
+More episodes are planned. In the meantime, [go and return a lost object](https://odilon.insertnocoin.eu/), then tell me in the comments where you got stuck, and which line made you laugh. If there was one.

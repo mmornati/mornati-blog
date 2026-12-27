@@ -136,7 +136,7 @@ So the order matters:
 
 ## Live it in BREACH
 
-[BREACH](https://breach-game.github.io/breach/) starts exactly here. In **Mission 1: Footprint**, the very first of the game, you look at what a company shows the world without realising it: DNS, job listings, a public code forge. You clone a repository and read its history with `git log` and `git show`, until you find a key committed "temporarily" on a Friday evening and removed on Monday. In **Season 6 · 2. The pipeline's token**, you follow a deployment robot's token that was printed into a public CI log during a debugging session, and see why a robot account deserves the same care as an administrator's.
+[BREACH](https://breach.insertnocoin.eu/) starts exactly here. In **Mission 1: Footprint**, the very first of the game, you look at what a company shows the world without realising it: DNS, job listings, a public code forge. You clone a repository and read its history with `git log` and `git show`, until you find a key committed "temporarily" on a Friday evening and removed on Monday. In **Season 6 · 2. The pipeline's token**, you follow a deployment robot's token that was printed into a public CI log during a debugging session, and see why a robot account deserves the same care as an administrator's.
 
 {{< alert "circle-info" >}}
 **Takeaway**

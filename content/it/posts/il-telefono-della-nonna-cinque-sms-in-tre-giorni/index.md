@@ -132,7 +132,7 @@ Il quarto messaggio è diverso: è vero. Qualcuno è entrato in un negozio dell'
 
 ## Vivilo in BREACH
 
-Nella stagione 10 di [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), **The house**, la missione **5. The parcel and the voice** ti mette proprio al tavolo di cucina di Odile. Leggi i suoi cinque SMS con il comando `sms`, che mostra quello che lo schermo di un telefono non dice (il vero mittente, dove porta davvero un link). Chiami Léa al numero della rubrica, non a quello del messaggio, poi l'operatore al numero della bolletta, per annullare la SIM che qualcun altro ha chiesto. Il debriefing si chiude con una scheda "da fare a casa", e la missione successiva passa all'account che reimposta tutti gli altri: la posta della famiglia.
+Nella stagione 10 di [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), **The house**, la missione **5. The parcel and the voice** ti mette proprio al tavolo di cucina di Odile. Leggi i suoi cinque SMS con il comando `sms`, che mostra quello che lo schermo di un telefono non dice (il vero mittente, dove porta davvero un link). Chiami Léa al numero della rubrica, non a quello del messaggio, poi l'operatore al numero della bolletta, per annullare la SIM che qualcun altro ha chiesto. Il debriefing si chiude con una scheda "da fare a casa", e la missione successiva passa all'account che reimposta tutti gli altri: la posta della famiglia.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

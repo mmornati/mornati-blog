@@ -123,7 +123,7 @@ C'est pour ça que deux choses décident de la fin du lundi. Une **sauvegarde qu
 
 ## Le vivre dans BREACH
 
-La saison 4 de [BREACH](https://breach-game.github.io/breach/), **La mairie**, est cet épisode, joué côté défense. **1. Lundi, 6 h 12** vous met sur les journaux de la mairie de Corbelle pendant que quelque chose tourne encore : trouvez le compte de sauvegarde qui se connecte depuis un poste avec un mot de passe, alors qu'il vient toujours d'un serveur avec une clé, et décidez quoi couper. **2. La cellule de crise** vous fait conseiller une maire qui doit décider avant midi, **3. Restaurer sans réinfecter** et **4. Plus jamais** font ce que dit leur titre. Dans la boutique communautaire, le **Dossier 39 : cinq heures du matin** s'inspire de l'oléoduc de 2021 : un vieil accès à distance, une rançon à l'aube, et une heure pour décider si on arrête tout.
+La saison 4 de [BREACH](https://breach.insertnocoin.eu/), **La mairie**, est cet épisode, joué côté défense. **1. Lundi, 6 h 12** vous met sur les journaux de la mairie de Corbelle pendant que quelque chose tourne encore : trouvez le compte de sauvegarde qui se connecte depuis un poste avec un mot de passe, alors qu'il vient toujours d'un serveur avec une clé, et décidez quoi couper. **2. La cellule de crise** vous fait conseiller une maire qui doit décider avant midi, **3. Restaurer sans réinfecter** et **4. Plus jamais** font ce que dit leur titre. Dans la boutique communautaire, le **Dossier 39 : cinq heures du matin** s'inspire de l'oléoduc de 2021 : un vieil accès à distance, une rançon à l'aube, et une heure pour décider si on arrête tout.
 
 {{< alert "circle-info" >}}
 **À retenir**

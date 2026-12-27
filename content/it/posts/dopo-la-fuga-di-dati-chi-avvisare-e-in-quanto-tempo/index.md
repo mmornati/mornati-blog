@@ -115,7 +115,7 @@ Un messaggio utile dice tre cose: **cosa è successo**, **cosa cambia per loro**
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il **Case file 27: the extra page** dello store della community si ispira al furto tramite software di trasferimento del 2023, e si gioca interamente dal lato della difesa: **1. The extra page**, dove trovi cosa ha lasciato l'intruso e chiudi la porta, e **2. The list**, dove elenchi cosa è uscito e chi va avvisato. L'ultima missione racconta i fatti, con le fonti.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il **Case file 27: the extra page** dello store della community si ispira al furto tramite software di trasferimento del 2023, e si gioca interamente dal lato della difesa: **1. The extra page**, dove trovi cosa ha lasciato l'intruso e chiudi la porta, e **2. The list**, dove elenchi cosa è uscito e chi va avvisato. L'ultima missione racconta i fatti, con le fonti.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

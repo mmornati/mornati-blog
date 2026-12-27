@@ -120,7 +120,7 @@ A good alert is **rare, clear, and comes with a name and a first action**: who l
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the community store's **Case file 36: the refrigeration contractor** is inspired by the 2013 retailer breach: in **1. Two alerts closed** you reopen what was dismissed, and in **2. The refrigeration contractor** you follow the trail back to the supplier. To practise the basics of reading alerts, the trainings **Reading a log** and **Your first rule** teach you to count, filter, conclude, and write a rule you can believe.
+In [BREACH](https://breach.insertnocoin.eu/), the community store's **Case file 36: the refrigeration contractor** is inspired by the 2013 retailer breach: in **1. Two alerts closed** you reopen what was dismissed, and in **2. The refrigeration contractor** you follow the trail back to the supplier. To practise the basics of reading alerts, the trainings **Reading a log** and **Your first rule** teach you to count, filter, conclude, and write a rule you can believe.
 
 {{< alert "circle-info" >}}
 **Takeaway**

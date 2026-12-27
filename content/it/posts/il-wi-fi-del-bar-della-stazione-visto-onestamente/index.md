@@ -124,7 +124,7 @@ Ecco perché il vecchio consiglio, *mai usare il Wi-Fi pubblico*, è superato. Q
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la serie speciale **L'Escale** è esattamente questo episodio, visto dal lato del bar e solo in modalità audit: in **1. What you really see** leggi una cattura e scopri che i viaggiatori mostrano solo i nomi dei siti, in **2. The twin** segui un adesivo "Wi-Fi più veloce" fino a una rete che il bar non ha mai creato e la fai rimuovere, in **3. The neighbours** chiudi il passaggio tra ospiti, e in **4. Before the train** fai pulizia nelle reti salvate del tuo portatile. Il percorso **On the road** collega tutto ai QR code e ai messaggi che imitano un servizio noto.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la serie speciale **L'Escale** è esattamente questo episodio, visto dal lato del bar e solo in modalità audit: in **1. What you really see** leggi una cattura e scopri che i viaggiatori mostrano solo i nomi dei siti, in **2. The twin** segui un adesivo "Wi-Fi più veloce" fino a una rete che il bar non ha mai creato e la fai rimuovere, in **3. The neighbours** chiudi il passaggio tra ospiti, e in **4. Before the train** fai pulizia nelle reti salvate del tuo portatile. Il percorso **On the road** collega tutto ai QR code e ai messaggi che imitano un servizio noto.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

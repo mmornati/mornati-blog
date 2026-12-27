@@ -124,7 +124,7 @@ Due regole coprono quasi tutto: **approva solo quello che hai avviato**, e **non
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il **Case file 04: the "Approve" button** si ispira all'intrusione del 2022 in un'azienda di trasporto con autista: su mandato, entri con una password in vendita, un telefono che squilla troppo e un file messo nel posto sbagliato, senza nessuna falla software, poi chiudi le tre porte. Il **Case file 45: the meeting's code** si gioca dalla parte della difesa: un falso invito a una videochiamata chiede di digitare un codice sulla vera pagina di accesso, e la persona apre la propria sessione all'attaccante, secondo fattore compreso. Leggi il registro degli accessi, chiudi le sessioni, poi scrivi la regola che riconosce questo flusso.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il **Case file 04: the "Approve" button** si ispira all'intrusione del 2022 in un'azienda di trasporto con autista: su mandato, entri con una password in vendita, un telefono che squilla troppo e un file messo nel posto sbagliato, senza nessuna falla software, poi chiudi le tre porte. Il **Case file 45: the meeting's code** si gioca dalla parte della difesa: un falso invito a una videochiamata chiede di digitare un codice sulla vera pagina di accesso, e la persona apre la propria sessione all'attaccante, secondo fattore compreso. Leggi il registro degli accessi, chiudi le sessioni, poi scrivi la regola che riconosce questo flusso.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

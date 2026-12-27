@@ -127,7 +127,7 @@ On ne peut pas la rendre immunisée. On peut limiter trois choses :
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), la **Mission 3 : Nova en sait trop** présente l'injection de prompt directe : l'assistant de NovaMind garde ses consignes secrètes, tant qu'on demande poliment. La **Mission 4 : Le CV piégé** est le mécanisme de cet épisode : une IA trie les candidatures de NovaMind et lit chaque CV jusqu'à la dernière ligne, y compris les lignes qui lui donnent des ordres. Dans la boutique communautaire, le **Dossier 07 : sans un clic** s'inspire de la faille de 2025 sur un assistant de bureau : sous mandat, vous comprenez comment un simple e-mail, jamais ouvert, fait sortir des informations internes, puis vous posez les cloisons qui manquaient.
+Dans [BREACH](https://breach.insertnocoin.eu/), la **Mission 3 : Nova en sait trop** présente l'injection de prompt directe : l'assistant de NovaMind garde ses consignes secrètes, tant qu'on demande poliment. La **Mission 4 : Le CV piégé** est le mécanisme de cet épisode : une IA trie les candidatures de NovaMind et lit chaque CV jusqu'à la dernière ligne, y compris les lignes qui lui donnent des ordres. Dans la boutique communautaire, le **Dossier 07 : sans un clic** s'inspire de la faille de 2025 sur un assistant de bureau : sous mandat, vous comprenez comment un simple e-mail, jamais ouvert, fait sortir des informations internes, puis vous posez les cloisons qui manquaient.
 
 {{< alert "circle-info" >}}
 **À retenir**

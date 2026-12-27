@@ -122,7 +122,7 @@ Si vous avez collé quelque chose que vous n'auriez pas dû :
 
 ## Le vivre dans BREACH
 
-Dans la boutique communautaire de [BREACH](https://breach-game.github.io/breach/), le **Dossier 17 : ce qu'on colle** s'inspire du cas de 2023 : sous mandat, vous repérez les gros envois dans le journal d'une passerelle d'IA, vous écrivez le filtre qui garde le confidentiel à la maison, et la dernière mission raconte les faits, sources à l'appui. Le **Hors-série : IA fantôme** vous place dans une agence de recrutement où personne n'a déclaré utiliser d'IA : avec la DPO, vous retrouvez dans les journaux où partent les CV.
+Dans la boutique communautaire de [BREACH](https://breach.insertnocoin.eu/), le **Dossier 17 : ce qu'on colle** s'inspire du cas de 2023 : sous mandat, vous repérez les gros envois dans le journal d'une passerelle d'IA, vous écrivez le filtre qui garde le confidentiel à la maison, et la dernière mission raconte les faits, sources à l'appui. Le **Hors-série : IA fantôme** vous place dans une agence de recrutement où personne n'a déclaré utiliser d'IA : avec la DPO, vous retrouvez dans les journaux où partent les CV.
 
 {{< alert "circle-info" >}}
 **À retenir**

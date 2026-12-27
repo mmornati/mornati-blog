@@ -120,7 +120,7 @@ In entrambi i casi, **niente nella mail stessa** permette di esserne sicuri. L'u
 
 ## Vivilo in BREACH
 
-La serie speciale **The look-alike domain** di [BREACH](https://breach-game.github.io/breach/) (in inglese e francese) segue un piccolo studio di commercialisti i cui clienti ricevono fatture false con un nuovo IBAN. In **1. The invoice that changes bank**, leggi le intestazioni della mail falsa, vedi SPF, DKIM e DMARC passare, interroghi il whois del dominio e capisci perché "autenticato" non vuol dire "nostro". In **2. Our own name** i truffatori usano il vero dominio dello studio: leggi la sua politica con `dig` e rafforzi SPF e DMARC senza rompere la newsletter. **3. What the website tells** chiede come facessero i truffatori a sapere chi paga le fatture e con quale software, e ti fa ridurre quello che lo studio pubblica.
+La serie speciale **The look-alike domain** di [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese) segue un piccolo studio di commercialisti i cui clienti ricevono fatture false con un nuovo IBAN. In **1. The invoice that changes bank**, leggi le intestazioni della mail falsa, vedi SPF, DKIM e DMARC passare, interroghi il whois del dominio e capisci perché "autenticato" non vuol dire "nostro". In **2. Our own name** i truffatori usano il vero dominio dello studio: leggi la sua politica con `dig` e rafforzi SPF e DMARC senza rompere la newsletter. **3. What the website tells** chiede come facessero i truffatori a sapere chi paga le fatture e con quale software, e ti fa ridurre quello che lo studio pubblica.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

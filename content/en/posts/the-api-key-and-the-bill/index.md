@@ -117,7 +117,7 @@ So the question isn't only *where is the key?* It's **how much can it spend befo
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the community store's **Case file 11: the open tap** is inspired by the 2024 attack: in **1. The bill** you read an invoice like a log, in **2. The open tap** you find the forgotten key and measure what it can spend, and in **3. A budget on the tap** you give it limits. The last mission tells the facts, with its source.
+In [BREACH](https://breach.insertnocoin.eu/), the community store's **Case file 11: the open tap** is inspired by the 2024 attack: in **1. The bill** you read an invoice like a log, in **2. The open tap** you find the forgotten key and measure what it can spend, and in **3. A budget on the tap** you give it limits. The last mission tells the facts, with its source.
 
 {{< alert "circle-info" >}}
 **Takeaway**

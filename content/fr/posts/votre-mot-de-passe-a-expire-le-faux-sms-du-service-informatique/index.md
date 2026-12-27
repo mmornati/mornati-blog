@@ -129,7 +129,7 @@ Une **clé de sécurité** (un petit objet USB ou NFC) ou une **passkey** (clé 
 
 ## Le vivre dans BREACH
 
-Dans la boutique communautaire de [BREACH](https://breach-game.github.io/breach/), le **Dossier 38 : votre mot de passe a expiré** s'inspire de la campagne de l'été 2022. Dans la partie 1, vous êtes côté défense : vous lisez le SMS sur un téléphone de test, vous trouvez où mène son lien, vous comptez les comptes qui se connectent depuis une adresse inconnue et vous les fermez. Dans la partie 2, vous regardez l'équipe pilote qui testait des clés de sécurité : même SMS, mêmes erreurs, rien de perdu. Puis vous réécrivez la politique de connexion et vous décidez qui reçoit une clé en premier. La dernière mission raconte les faits, sources à l'appui.
+Dans la boutique communautaire de [BREACH](https://breach.insertnocoin.eu/), le **Dossier 38 : votre mot de passe a expiré** s'inspire de la campagne de l'été 2022. Dans la partie 1, vous êtes côté défense : vous lisez le SMS sur un téléphone de test, vous trouvez où mène son lien, vous comptez les comptes qui se connectent depuis une adresse inconnue et vous les fermez. Dans la partie 2, vous regardez l'équipe pilote qui testait des clés de sécurité : même SMS, mêmes erreurs, rien de perdu. Puis vous réécrivez la politique de connexion et vous décidez qui reçoit une clé en premier. La dernière mission raconte les faits, sources à l'appui.
 
 {{< alert "circle-info" >}}
 **À retenir**

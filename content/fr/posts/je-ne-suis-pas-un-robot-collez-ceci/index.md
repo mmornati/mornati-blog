@@ -118,7 +118,7 @@ La règle tient en une phrase : **aucune vraie vérification ne vous demande jam
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le hors-série **Le Presse-papiers** vous place dans une billetterie de concerts fictive dont la page affiche un faux contrôle anti-robot. Dans **1. Je ne suis pas un robot**, vous lisez ce que le bouton met dans le presse-papiers, sans jamais le lancer, et vous trouvez d'où vient le bloc. Dans **2. Le guichet d'après**, vous retrouvez sur le poste d'une guichetière ce que la ligne a démarré. Et dans **3. La règle de la maison**, vous retirez le widget tiers du site, sans casser le paiement, et choisissez la phrase que tout le monde retiendra.
+Dans [BREACH](https://breach.insertnocoin.eu/), le hors-série **Le Presse-papiers** vous place dans une billetterie de concerts fictive dont la page affiche un faux contrôle anti-robot. Dans **1. Je ne suis pas un robot**, vous lisez ce que le bouton met dans le presse-papiers, sans jamais le lancer, et vous trouvez d'où vient le bloc. Dans **2. Le guichet d'après**, vous retrouvez sur le poste d'une guichetière ce que la ligne a démarré. Et dans **3. La règle de la maison**, vous retirez le widget tiers du site, sans casser le paiement, et choisissez la phrase que tout le monde retiendra.
 
 {{< alert "circle-info" >}}
 **À retenir**

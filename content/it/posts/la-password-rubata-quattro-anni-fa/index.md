@@ -124,7 +124,7 @@ Tre serrature chiudono questa porta:
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il **Case file 22: the living-room password** si ispira ai furti del 2024. In **1. The contractor's laptop** apri l'archivio lasciato da uno spyware su un computer personale, in **2. No second step** fermi le copie revocando la credenziale giusta, e in **3. Safe places** cambi la serratura e rispondi alla richiesta di riscatto.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il **Case file 22: the living-room password** si ispira ai furti del 2024. In **1. The contractor's laptop** apri l'archivio lasciato da uno spyware su un computer personale, in **2. No second step** fermi le copie revocando la credenziale giusta, e in **3. Safe places** cambi la serratura e rispondi alla richiesta di riscatto.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

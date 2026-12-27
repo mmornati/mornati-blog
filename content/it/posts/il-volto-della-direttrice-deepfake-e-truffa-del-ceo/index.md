@@ -119,7 +119,7 @@ La verifica quindi non è mai "sembra vero?", ma **"ho verificato su un canale c
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il **Case file 23: the director's face** si ispira alla truffa del 2024. In **1. Strictly confidential** leggi le intestazioni della richiesta, in **2. The callback** richiami la vera direttrice al numero giusto e blocchi i bonifici, e in **3. Two signatures** fissi le regole che un falso perfetto non può superare.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il **Case file 23: the director's face** si ispira alla truffa del 2024. In **1. Strictly confidential** leggi le intestazioni della richiesta, in **2. The callback** richiami la vera direttrice al numero giusto e blocchi i bonifici, e in **3. Two signatures** fissi le regole che un falso perfetto non può superare.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

@@ -123,7 +123,7 @@ Meno porte apre ogni chiave, meno costa una chiave rubata.
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), tre case file dello store della community trattano il tema dal lato della difesa. Il **Case file 36: the refrigeration contractor** si ispira al furto di carte del 2013: segui i dati delle casse fino all'uscita, poi risali al conto di un fornitore che non avrebbe mai dovuto vederle. Il **Case file 41: the chat connector** è il caso del 2025: in **1. Converso's token** leggi il log dell'API e togli il token, e in **2. What the tickets said** cerchi nei ticket esportati le chiavi che qualcuno ci aveva incollato. Il **Case file 13: the diagnostic file** mostra un'altra strada attraverso un fornitore: una sessione di amministratore presa da un file allegato a un ticket presso un fornitore di identità.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), tre case file dello store della community trattano il tema dal lato della difesa. Il **Case file 36: the refrigeration contractor** si ispira al furto di carte del 2013: segui i dati delle casse fino all'uscita, poi risali al conto di un fornitore che non avrebbe mai dovuto vederle. Il **Case file 41: the chat connector** è il caso del 2025: in **1. Converso's token** leggi il log dell'API e togli il token, e in **2. What the tickets said** cerchi nei ticket esportati le chiavi che qualcuno ci aveva incollato. Il **Case file 13: the diagnostic file** mostra un'altra strada attraverso un fornitore: una sessione di amministratore presa da un file allegato a un ticket presso un fornitore di identità.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

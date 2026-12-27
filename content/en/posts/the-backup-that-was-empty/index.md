@@ -118,7 +118,7 @@ And then the rule nobody likes: **a backup only exists once you've restored it**
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the side series **Black Tuesday** has no attacker at all: an update crashes a carrier's rounds planner and sixty trucks wait at the depot. In **2. Schrödinger's backup**, rolling back doesn't repair the damaged table, so you open the archives with `tar`, read the nightly backup's journal, and find the last one that really holds something. In the community store, **Case file 32: the last controller** is inspired by the destructive program of June 2017 and a shipping company's directory saved by a power cut: the admin account that opens every server, the wave stopped, then the rebuild from the only copy left.
+In [BREACH](https://breach.insertnocoin.eu/), the side series **Black Tuesday** has no attacker at all: an update crashes a carrier's rounds planner and sixty trucks wait at the depot. In **2. Schrödinger's backup**, rolling back doesn't repair the damaged table, so you open the archives with `tar`, read the nightly backup's journal, and find the last one that really holds something. In the community store, **Case file 32: the last controller** is inspired by the destructive program of June 2017 and a shipping company's directory saved by a power cut: the admin account that opens every server, the wave stopped, then the rebuild from the only copy left.
 
 {{< alert "circle-info" >}}
 **Takeaway**

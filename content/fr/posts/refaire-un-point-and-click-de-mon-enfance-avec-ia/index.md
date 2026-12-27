@@ -27,7 +27,7 @@ Quand j'étais enfant, j'adorais les jeux d'aventure point and click. On clique 
 
 Je n'aurais jamais fait un jeu comme ça seul. Il faut écrire, dessiner, animer, composer, coder, traduire. J'ai donc voulu voir si je pouvais retrouver cet esprit avec l'IA, en la guidant avec mes idées.
 
-Le résultat s'appelle [**Le Bureau des Objets Perdus**](https://odilon.mornati.net/). Il est gratuit, il se joue dans le navigateur, en français ou en anglais, et il compte déjà trois épisodes.
+Le résultat s'appelle [**Le Bureau des Objets Perdus**](https://odilon.insertnocoin.eu/). Il est gratuit, il se joue dans le navigateur, en français ou en anglais, et il compte déjà trois épisodes.
 
 ## Un héros qui ne sait pas mentir
 
@@ -175,4 +175,4 @@ Il y a deux pièges à connaître :
 - **Séparez le moteur de l'histoire.** C'est de l'architecture classique, et c'est ce qui permet d'ajouter un épisode sans tout toucher.
 - **Demandez une preuve.** Un robot qui essaie tout vaut mieux qu'une promesse.
 
-D'autres épisodes sont prévus. En attendant, [allez rendre un objet perdu](https://odilon.mornati.net/), puis dites-moi dans les commentaires où vous êtes resté coincé, et quelle réplique vous a fait rire. S'il y en a une.
+D'autres épisodes sont prévus. En attendant, [allez rendre un objet perdu](https://odilon.insertnocoin.eu/), puis dites-moi dans les commentaires où vous êtes resté coincé, et quelle réplique vous a fait rire. S'il y en a une.

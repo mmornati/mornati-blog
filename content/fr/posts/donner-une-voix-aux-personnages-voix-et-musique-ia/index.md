@@ -23,7 +23,7 @@ description: "Une scène de mon jeu d'aventure, jouée par ElevenLabs, par Gemin
 summary: "Est-ce facile de donner une voix aux personnages d'un petit jeu ? J'ai pris une scène du Bureau des Objets Perdus et je l'ai fait jouer par ElevenLabs, par Gemini et par un synthétiseur de marmonnements, avec trois versions de la valse du bal. Vous pouvez tout écouter dans l'article. J'ai aussi calculé ce que coûterait le jeu entier, en argent, en heures d'écoute et en mégaoctets, et je vous dis ce que j'ai préféré."
 ---
 
-[Le Bureau des Objets Perdus](https://odilon.mornati.net/) est un petit jeu d'aventure, gratuit et [open source](https://github.com/mmornati/odilon), qui se joue dans le navigateur. Ses personnages parlent beaucoup, mais seulement dans des bulles. Et la musique est calculée par le navigateur, note par note.
+[Le Bureau des Objets Perdus](https://odilon.insertnocoin.eu/) est un petit jeu d'aventure, gratuit et [open source](https://github.com/mmornati/odilon), qui se joue dans le navigateur. Ses personnages parlent beaucoup, mais seulement dans des bulles. Et la musique est calculée par le navigateur, note par note.
 
 Je me suis demandé si je pouvais facilement aller plus loin et leur donner une voix. J'ai donc fait un essai, sur une seule scène, avec les outils du moment.
 

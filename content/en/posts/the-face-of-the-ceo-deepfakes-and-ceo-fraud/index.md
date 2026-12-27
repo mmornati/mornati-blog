@@ -119,7 +119,7 @@ So the check is never "does this look real?", it's **"did I verify on a channel 
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), **Case file 23: the director's face** is inspired by the 2024 fraud. In **1. Strictly confidential** you read the headers of the request, in **2. The callback** you call the real director back on the right number and hold the transfers, and in **3. Two signatures** you set the rules that a perfect fake can't pass.
+In [BREACH](https://breach.insertnocoin.eu/), **Case file 23: the director's face** is inspired by the 2024 fraud. In **1. Strictly confidential** you read the headers of the request, in **2. The callback** you call the real director back on the right number and hold the transfers, and in **3. Two signatures** you set the rules that a perfect fake can't pass.
 
 {{< alert "circle-info" >}}
 **Takeaway**

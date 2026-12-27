@@ -123,7 +123,7 @@ The fewer doors each key opens, the less a stolen key costs.
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), three community case files cover this from the defence side. **Case file 36: the refrigeration contractor** is inspired by the 2013 card theft: you follow the tills' data out, then trace it back to a contractor account that should never have seen them. **Case file 41: the chat connector** is the 2025 case: in **1. Converso's token** you read the API log and remove the token, and in **2. What the tickets said** you search the exported tickets for the keys people had pasted. **Case file 13: the diagnostic file** shows another supplier path: an admin session pulled from a file attached to a support ticket at an identity provider.
+In [BREACH](https://breach.insertnocoin.eu/), three community case files cover this from the defence side. **Case file 36: the refrigeration contractor** is inspired by the 2013 card theft: you follow the tills' data out, then trace it back to a contractor account that should never have seen them. **Case file 41: the chat connector** is the 2025 case: in **1. Converso's token** you read the API log and remove the token, and in **2. What the tickets said** you search the exported tickets for the keys people had pasted. **Case file 13: the diagnostic file** shows another supplier path: an admin session pulled from a file attached to a support ticket at an identity provider.
 
 {{< alert "circle-info" >}}
 **Takeaway**

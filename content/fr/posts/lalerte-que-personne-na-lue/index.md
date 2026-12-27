@@ -120,7 +120,7 @@ Une bonne alerte est **rare, claire, et arrive avec un nom et une première acti
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le **Dossier 36 : le frigoriste** de la boutique communautaire s'inspire de la fuite du distributeur de 2013 : dans **1. Deux alertes classées**, vous rouvrez ce qui avait été écarté, et dans **2. Le frigoriste**, vous remontez la piste jusqu'au prestataire. Pour travailler les bases de la lecture d'alertes, les entraînements **Lire un journal** et **Ta première règle** apprennent à compter, filtrer, conclure, et écrire une règle qu'on peut croire.
+Dans [BREACH](https://breach.insertnocoin.eu/), le **Dossier 36 : le frigoriste** de la boutique communautaire s'inspire de la fuite du distributeur de 2013 : dans **1. Deux alertes classées**, vous rouvrez ce qui avait été écarté, et dans **2. Le frigoriste**, vous remontez la piste jusqu'au prestataire. Pour travailler les bases de la lecture d'alertes, les entraînements **Lire un journal** et **Ta première règle** apprennent à compter, filtrer, conclure, et écrire une règle qu'on peut croire.
 
 {{< alert "circle-info" >}}
 **À retenir**

@@ -23,7 +23,7 @@ description: "One scene of my adventure game, played by ElevenLabs, by Gemini, a
 summary: "Is it easy to give a voice to the characters of a small game? I took one scene of The Lost Property Office and had it played by ElevenLabs, by Gemini and by a mumble synthesiser, with three versions of the waltz at the ball. You can listen to all of it in the post. I also worked out what the whole game would cost, in money, hours of listening and megabytes, and I tell you what I preferred."
 ---
 
-[The Lost Property Office](https://odilon.mornati.net/) is a small adventure game, free and [open source](https://github.com/mmornati/odilon), played in the browser. Its characters talk a lot, but only in speech bubbles. And the music is computed by the browser, note by note.
+[The Lost Property Office](https://odilon.insertnocoin.eu/) is a small adventure game, free and [open source](https://github.com/mmornati/odilon), played in the browser. Its characters talk a lot, but only in speech bubbles. And the music is computed by the browser, note by note.
 
 I wondered whether I could easily go further and give them a voice. So I ran a test, on a single scene, with the tools of the moment.
 

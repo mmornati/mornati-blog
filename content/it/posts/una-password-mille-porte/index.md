@@ -122,7 +122,7 @@ Due cose rompono la catena. **Una password diversa per ogni sito**: quella del f
 
 ## Vivilo in BREACH
 
-Nello store della community di [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il **Case file 21: twelve hundred cousins** si ispira al furto di dati del servizio DNA del 2023. Individui accessi falliti che arrivano una sola volta per indirizzo, misuri con `jq` quanti parenti vede un solo account aperto, poi sistemi la porta d'ingresso: secondo passaggio obbligatorio, password rubate rifiutate, una mail per ogni nuovo dispositivo. Il **Case file 33: the voice in the living room** parte dagli account delle telecamere del 2019: chiudi le sessioni aperte, riscrivi la politica di accesso, poi affronti una domanda più scomoda su chi, dentro l'azienda, può guardare i video dei clienti. Ognuno si chiude con una missione che racconta i fatti, con le fonti.
+Nello store della community di [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il **Case file 21: twelve hundred cousins** si ispira al furto di dati del servizio DNA del 2023. Individui accessi falliti che arrivano una sola volta per indirizzo, misuri con `jq` quanti parenti vede un solo account aperto, poi sistemi la porta d'ingresso: secondo passaggio obbligatorio, password rubate rifiutate, una mail per ogni nuovo dispositivo. Il **Case file 33: the voice in the living room** parte dagli account delle telecamere del 2019: chiudi le sessioni aperte, riscrivi la politica di accesso, poi affronti una domanda più scomoda su chi, dentro l'azienda, può guardare i video dei clienti. Ognuno si chiude con una missione che racconta i fatti, con le fonti.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

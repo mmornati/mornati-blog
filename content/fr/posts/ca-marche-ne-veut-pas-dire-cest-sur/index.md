@@ -119,7 +119,7 @@ Les assistants de code sont très bons au premier test : ils écrivent ce que vo
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), la **Saison 12 : le prototype** raconte exactement cette histoire : une appli d'entraide entre voisins écrite en un week-end avec un assistant de code, quatre cents inscrits, et une semaine d'audit sur ce que personne n'a relu : **1. La clé dans le paquet**, **2. Toutes les lignes à tout le monde**, **3. Le compte de démo**, **4. La conversation partagée**, puis **5. Relire ce que l'IA a écrit** et **6. Écrire les règles**. Dans la boutique communautaire, le **Dossier 43 : le compte de recette** s'inspire du chatbot de recrutement de 2025 : un compte de test ouvert depuis des années, et **2. À qui est ce dossier**, où chaque candidature n'est qu'un numéro.
+Dans [BREACH](https://breach.insertnocoin.eu/), la **Saison 12 : le prototype** raconte exactement cette histoire : une appli d'entraide entre voisins écrite en un week-end avec un assistant de code, quatre cents inscrits, et une semaine d'audit sur ce que personne n'a relu : **1. La clé dans le paquet**, **2. Toutes les lignes à tout le monde**, **3. Le compte de démo**, **4. La conversation partagée**, puis **5. Relire ce que l'IA a écrit** et **6. Écrire les règles**. Dans la boutique communautaire, le **Dossier 43 : le compte de recette** s'inspire du chatbot de recrutement de 2025 : un compte de test ouvert depuis des années, et **2. À qui est ce dossier**, où chaque candidature n'est qu'un numéro.
 
 {{< alert "circle-info" >}}
 **À retenir**

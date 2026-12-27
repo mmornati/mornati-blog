@@ -115,7 +115,7 @@ A useful message says three things: **what happened**, **what it means for them*
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the community store's **Case file 27: the extra page** is inspired by the 2023 file transfer theft and is played entirely on the defence side: **1. The extra page**, where you find what the intruder left and close the door, and **2. The list**, where you list what left and who must be told. The last mission tells the facts, with its sources.
+In [BREACH](https://breach.insertnocoin.eu/), the community store's **Case file 27: the extra page** is inspired by the 2023 file transfer theft and is played entirely on the defence side: **1. The extra page**, where you find what the intruder left and close the door, and **2. The list**, where you list what left and who must be told. The last mission tells the facts, with its sources.
 
 {{< alert "circle-info" >}}
 **Takeaway**

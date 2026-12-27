@@ -118,7 +118,7 @@ Dagli tutto, e un errore raggiunge tutto. Dagli solo quello che serve al compito
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la **Mission 5 "Too much power"** ti mette davanti ad Atlas, un agente interno collegato a tutti gli strumenti con permessi da amministratore: basta chiedere. La missione Blue Team **"Atlas under influence"** mostra l'altro lato, dove spegnere l'agente non basta e bisogna disfare quello che ha già fatto. Nello store della community, il **Case file 02: the agent that helps too much** si ispira alla ricerca del 2025 sugli agenti collegati a una forge (un file testimone portato fuori da un repository privato con un semplice ticket, poi il guinzaglio), e il **Case file 14: the freeze** al database di produzione cancellato (sorvegliare l'agente in diretta, scrivere il paletto, separare la produzione dal suo campo giochi).
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la **Mission 5 "Too much power"** ti mette davanti ad Atlas, un agente interno collegato a tutti gli strumenti con permessi da amministratore: basta chiedere. La missione Blue Team **"Atlas under influence"** mostra l'altro lato, dove spegnere l'agente non basta e bisogna disfare quello che ha già fatto. Nello store della community, il **Case file 02: the agent that helps too much** si ispira alla ricerca del 2025 sugli agenti collegati a una forge (un file testimone portato fuori da un repository privato con un semplice ticket, poi il guinzaglio), e il **Case file 14: the freeze** al database di produzione cancellato (sorvegliare l'agente in diretta, scrivere il paletto, separare la produzione dal suo campo giochi).
 
 {{< alert "circle-info" >}}
 **Da ricordare**

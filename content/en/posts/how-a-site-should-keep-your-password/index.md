@@ -119,7 +119,7 @@ Two details make all the difference:
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the side series **The Vault** takes place at a small health insurer: **1. The forgotten copy**, **2. The guessable link** and **3. A slow vault**, where you migrate to slow, salted storage, never trying to find a member's password. In the community store, **Case file 18: the key at home** is inspired by the 2022 password manager breach: **1. What stays in clear**, **2. 3 a.m.** and **3. Keys kept apart**.
+In [BREACH](https://breach.insertnocoin.eu/), the side series **The Vault** takes place at a small health insurer: **1. The forgotten copy**, **2. The guessable link** and **3. A slow vault**, where you migrate to slow, salted storage, never trying to find a member's password. In the community store, **Case file 18: the key at home** is inspired by the 2022 password manager breach: **1. What stays in clear**, **2. 3 a.m.** and **3. Keys kept apart**.
 
 {{< alert "circle-info" >}}
 **Takeaway**

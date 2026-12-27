@@ -119,7 +119,7 @@ La quarta non la controlli. Le prime tre sì, e anche **dove guarda la telecamer
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), **Season 10 · 3. The living-room camera** comincia proprio con questa notifica: il produttore della telecamera segnala un accesso insolito all'account di Élise. Leggi la cronologia degli accessi, trovi l'indirizzo che non è quello della famiglia e come è entrato, poi chiudi tutto: sessione, password, e una condivisione che tutti avevano dimenticato. Nello store della community, il **Case file 30: the swarm of cameras** rigioca la botnet del 2016 dal punto di vista di un piccolo cliente, e il **Case file 37: a hundred and fifty thousand windows** l'intrusione del 2021 presso un produttore di telecamere, prima in una clinica, poi dal produttore.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), **Season 10 · 3. The living-room camera** comincia proprio con questa notifica: il produttore della telecamera segnala un accesso insolito all'account di Élise. Leggi la cronologia degli accessi, trovi l'indirizzo che non è quello della famiglia e come è entrato, poi chiudi tutto: sessione, password, e una condivisione che tutti avevano dimenticato. Nello store della community, il **Case file 30: the swarm of cameras** rigioca la botnet del 2016 dal punto di vista di un piccolo cliente, e il **Case file 37: a hundred and fifty thousand windows** l'intrusione del 2021 presso un produttore di telecamere, prima in una clinica, poi dal produttore.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

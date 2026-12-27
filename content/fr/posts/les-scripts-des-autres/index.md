@@ -116,7 +116,7 @@ C'est pareil pour les **extensions de navigateur** : elles peuvent lire les page
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), la boutique communautaire a trois dossiers sur ce thème : **Dossier 34 : le passager clandestin** (inspiré de la compagnie aérienne), **Dossier 16 : le script des autres** (inspiré du service de script gratuit, jusqu'à *Ne charger que ce qu'on a vérifié*) et **Dossier 46 : l'extension de Noël** (*L'avis de la boutique*, *Version 3.10.4*).
+Dans [BREACH](https://breach.insertnocoin.eu/), la boutique communautaire a trois dossiers sur ce thème : **Dossier 34 : le passager clandestin** (inspiré de la compagnie aérienne), **Dossier 16 : le script des autres** (inspiré du service de script gratuit, jusqu'à *Ne charger que ce qu'on a vérifié*) et **Dossier 46 : l'extension de Noël** (*L'avis de la boutique*, *Version 3.10.4*).
 
 {{< alert "circle-info" >}}
 **À retenir**

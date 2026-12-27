@@ -128,7 +128,7 @@ Si vous êtes au support et que vous pensez avoir réinitialisé la mauvaise per
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), la mission 2, **Le stagiaire bavard**, vous place de l'autre côté de la ligne : Théo, stagiaire au chat du support, connaît les règles et veut vraiment rendre service, et vous devez obtenir ce qu'il vous faut sans menace ni mensonge sur la loi. Le débrief montre ensuite la conversation du côté de NovaMind. Pour l'histoire complète du cas Twitter, la boutique communautaire propose le **Dossier 03 : le coup de fil** (difficulté 1, joué sous mandat, clos par une fiche sourcée).
+Dans [BREACH](https://breach.insertnocoin.eu/), la mission 2, **Le stagiaire bavard**, vous place de l'autre côté de la ligne : Théo, stagiaire au chat du support, connaît les règles et veut vraiment rendre service, et vous devez obtenir ce qu'il vous faut sans menace ni mensonge sur la loi. Le débrief montre ensuite la conversation du côté de NovaMind. Pour l'histoire complète du cas Twitter, la boutique communautaire propose le **Dossier 03 : le coup de fil** (difficulté 1, joué sous mandat, clos par une fiche sourcée).
 
 {{< alert "circle-info" >}}
 **À retenir**

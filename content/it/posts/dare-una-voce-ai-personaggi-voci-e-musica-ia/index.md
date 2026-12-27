@@ -23,7 +23,7 @@ description: "Una scena del mio gioco d'avventura, recitata da ElevenLabs, da Ge
 summary: "È facile dare una voce ai personaggi di un piccolo gioco? Ho preso una scena di The Lost Property Office e l'ho fatta recitare a ElevenLabs, a Gemini e a un sintetizzatore di borbottii, con tre versioni del valzer del ballo. Potete ascoltare tutto nell'articolo. Ho anche calcolato quanto costerebbe il gioco intero, in soldi, ore d'ascolto e megabyte, e vi dico cosa ho preferito."
 ---
 
-[The Lost Property Office](https://odilon.mornati.net/) è un piccolo gioco d'avventura, gratuito e [open source](https://github.com/mmornati/odilon), che si gioca nel browser. I suoi personaggi parlano molto, ma solo nei fumetti. E la musica è calcolata dal browser, nota per nota.
+[The Lost Property Office](https://odilon.insertnocoin.eu/) è un piccolo gioco d'avventura, gratuito e [open source](https://github.com/mmornati/odilon), che si gioca nel browser. I suoi personaggi parlano molto, ma solo nei fumetti. E la musica è calcolata dal browser, nota per nota.
 
 Mi sono chiesto se potevo facilmente andare oltre e dare loro una voce. Ho quindi fatto una prova, su una sola scena, con gli strumenti del momento.
 

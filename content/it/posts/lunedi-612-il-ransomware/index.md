@@ -123,7 +123,7 @@ Per questo due cose decidono come finisce il lunedì. Un **backup che l'attaccan
 
 ## Vivilo in BREACH
 
-La stagione 4 di [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), **The town hall**, è questo episodio, giocato dalla parte della difesa. **1. Monday, 6:12 am** ti mette sui log del municipio di Corbelle mentre qualcosa gira ancora: trova l'account di backup che si collega da una postazione con una password, quando arriva sempre da un server con una chiave, e decidi cosa staccare. **2. The crisis cell** ti fa consigliare una sindaca che deve decidere prima di mezzogiorno, **3. Restore without reinfecting** e **4. Never again** fanno quello che dice il titolo. Nello store della community, il **Case file 39: five in the morning** si ispira all'oleodotto del 2021: un vecchio accesso remoto, un riscatto all'alba, e un'ora per decidere se fermare tutto.
+La stagione 4 di [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), **The town hall**, è questo episodio, giocato dalla parte della difesa. **1. Monday, 6:12 am** ti mette sui log del municipio di Corbelle mentre qualcosa gira ancora: trova l'account di backup che si collega da una postazione con una password, quando arriva sempre da un server con una chiave, e decidi cosa staccare. **2. The crisis cell** ti fa consigliare una sindaca che deve decidere prima di mezzogiorno, **3. Restore without reinfecting** e **4. Never again** fanno quello che dice il titolo. Nello store della community, il **Case file 39: five in the morning** si ispira all'oleodotto del 2021: un vecchio accesso remoto, un riscatto all'alba, e un'ora per decidere se fermare tutto.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

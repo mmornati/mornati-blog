@@ -84,7 +84,7 @@ Here's the honest part. All of these community missions were written by me. The 
 
 So if you've seen a weakness at work that everybody should understand, or if a news story made you think "people would get it if they played it", the [packs repository](https://github.com/breach-game/packs) explains how to write one. It's YAML, no code, and the game can import a mission from a file so you can test it before opening a pull request. The first mission from outside will get a proper mention here.
 
-* **Play:** [breach-game.github.io/breach](https://breach-game.github.io/breach/) (English and French, free, no account).
+* **Play:** [breach.insertnocoin.eu](https://breach.insertnocoin.eu/) (English and French, free, no account).
 * **Presentation site:** [breach-game.github.io](https://breach-game.github.io).
 * **Code and packs:** [github.com/breach-game](https://github.com/breach-game).
 

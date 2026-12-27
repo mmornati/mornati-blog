@@ -28,7 +28,7 @@ December has been a month of 3D. OpenAI released [GPT-6.3 Astra](https://openai.
 
 The screenshots are impressive. But a screenshot does not tell you whether the shadow is computed or painted, whether the reflection is a real one, or whether the thing runs at 12 frames per second. I wanted to check for myself, on something fun, and see how it behaves as a real web game.
 
-The result is [**Hermetic**](https://hermetic.mornati.net/): ten 3D escape rooms that run in a browser tab. I pushed it a bit further than planned.
+The result is [**Hermetic**](https://hermetic.insertnocoin.eu/): ten 3D escape rooms that run in a browser tab. I pushed it a bit further than planned.
 
 ## What the models can do, and what is hard to see
 
@@ -184,4 +184,4 @@ But speed is not the main lesson. I take three things from it:
 
 And the limits: my numbers come from one Mac and one frame. The robots play at phone size, which is not a phone. Difficulty has mostly been judged by one player, me.
 
-So I need you. [Pick a room](https://hermetic.mornati.net/), take somebody with you for Tain, and tell me in the comments where you got stuck, and whether it was the good kind of stuck. And if the image gets blurry on your phone, now you know why: the engine is trading pixels for speed.
+So I need you. [Pick a room](https://hermetic.insertnocoin.eu/), take somebody with you for Tain, and tell me in the comments where you got stuck, and whether it was the good kind of stuck. And if the image gets blurry on your phone, now you know why: the engine is trading pixels for speed.

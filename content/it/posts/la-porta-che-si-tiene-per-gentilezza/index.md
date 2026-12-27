@@ -115,7 +115,7 @@ Quindi la regola non è "diffida delle persone". È: **lascia che il badge e il 
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la serie speciale **The Badge** si svolge in uno studio di ingegneria: **1. The held door**, **2. The car park stick** e **3. The house rules**. Dal lato della difesa, senza nessuna tecnica di copia: leggi il log del controllo accessi, guardi una chiavetta trovata senza mai collegarla, poi scrivi le regole che reggono senza rendere le persone diffidenti.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la serie speciale **The Badge** si svolge in uno studio di ingegneria: **1. The held door**, **2. The car park stick** e **3. The house rules**. Dal lato della difesa, senza nessuna tecnica di copia: leggi il log del controllo accessi, guardi una chiavetta trovata senza mai collegarla, poi scrivi le regole che reggono senza rendere le persone diffidenti.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

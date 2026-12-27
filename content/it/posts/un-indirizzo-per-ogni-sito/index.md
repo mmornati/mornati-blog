@@ -120,7 +120,7 @@ Tre effetti:
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), **Season 10 · 6. The family's accounts** mostra perché la posta è la chiave di tutto: una password rubata apriva anche una casella, e la casella permette di reimpostare tutti gli altri account. Conti gli account che condividono quella password, trovi la regola di inoltro lasciata dall'intruso, lo butti fuori, e scrivi un piano con la famiglia. Un indirizzo per ogni sito fa parte di quel piano.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), **Season 10 · 6. The family's accounts** mostra perché la posta è la chiave di tutto: una password rubata apriva anche una casella, e la casella permette di reimpostare tutti gli altri account. Conti gli account che condividono quella password, trovi la regola di inoltro lasciata dall'intruso, lo butti fuori, e scrivi un piano con la famiglia. Un indirizzo per ogni sito fa parte di quel piano.
 
 {{< alert "circle-info" >}}
 **Da ricordare**
