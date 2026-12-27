@@ -119,7 +119,7 @@ E siccome certi giorni niente basterà, l'altra metà della risposta è una doma
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il **Case file 24: the Friday of the counters** dello store della community si ispira al guasto di luglio 2024, senza alcun attaccante. In **1. Every counter at once** trovi il file colpevole nel giornale di un banco bloccato in modalità di ripristino, in **2. The keys in the safe** ripari nell'ordine giusto, e in **3. The rings** imposti gli anelli di distribuzione perché il prossimo aggiornamento sbagliato si fermi al canarino.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il **Case file 24: the Friday of the counters** dello store della community si ispira al guasto di luglio 2024, senza alcun attaccante. In **1. Every counter at once** trovi il file colpevole nel giornale di un banco bloccato in modalità di ripristino, in **2. The keys in the safe** ripari nell'ordine giusto, e in **3. The rings** imposti gli anelli di distribuzione perché il prossimo aggiornamento sbagliato si fermi al canarino.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

@@ -118,7 +118,7 @@ La regola sta in una frase: **nessuna verifica vera ti chiede mai di incollare q
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la serie speciale **The Clipboard** ti mette in una biglietteria di concerti immaginaria la cui pagina mostra un finto controllo anti-robot. In **1. I am not a robot** leggi cosa mette il pulsante negli appunti, senza mai lanciarlo, e trovi da dove viene il blocco. In **2. The box office after** ritrovi sul computer di una cassiera cosa ha avviato la riga. E in **3. The house rule** togli il widget di terze parti dal sito, senza rompere il pagamento, e scegli la frase che tutti ricorderanno.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la serie speciale **The Clipboard** ti mette in una biglietteria di concerti immaginaria la cui pagina mostra un finto controllo anti-robot. In **1. I am not a robot** leggi cosa mette il pulsante negli appunti, senza mai lanciarlo, e trovi da dove viene il blocco. In **2. The box office after** ritrovi sul computer di una cassiera cosa ha avviato la riga. E in **3. The house rule** togli il widget di terze parti dal sito, senza rompere il pagamento, e scegli la frase che tutti ricorderanno.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

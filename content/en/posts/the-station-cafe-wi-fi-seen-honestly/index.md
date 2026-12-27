@@ -124,7 +124,7 @@ That's why the old advice, *never use public Wi-Fi*, is outdated. The new one is
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the side series **L'Escale** is exactly this episode, seen from the café's side and in audit mode only: in **1. What you really see** you read a capture and discover that travellers only show the names of sites, in **2. The twin** you follow a "faster Wi-Fi" sticker to a network the café never created and have it removed, in **3. The neighbours** you close the path between guests, and in **4. Before the train** you clean up your own laptop's saved networks. The **On the road** path strings it together with QR codes and lookalike messages.
+In [BREACH](https://breach.insertnocoin.eu/), the side series **L'Escale** is exactly this episode, seen from the café's side and in audit mode only: in **1. What you really see** you read a capture and discover that travellers only show the names of sites, in **2. The twin** you follow a "faster Wi-Fi" sticker to a network the café never created and have it removed, in **3. The neighbours** you close the path between guests, and in **4. Before the train** you clean up your own laptop's saved networks. The **On the road** path strings it together with QR codes and lookalike messages.
 
 {{< alert "circle-info" >}}
 **Takeaway**

@@ -119,7 +119,7 @@ Gli assistenti di programmazione sono bravissimi nel primo test: scrivono quello
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la **Season 12: the prototype** racconta proprio questa storia: un'app di aiuto tra vicini scritta in un weekend con un assistente di programmazione, quattrocento iscritti, e una settimana di audit su quello che nessuno ha riletto: **1. The key in the bundle**, **2. Every row to everyone**, **3. The demo account**, **4. The shared conversation**, poi **5. Review what the AI wrote** e **6. Write the rules**. Nello store della community, il **Case file 43: the test account** si ispira al chatbot per le assunzioni del 2025: un account di prova aperto da anni, e **2. Whose file is this**, dove ogni candidatura è solo un numero.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la **Season 12: the prototype** racconta proprio questa storia: un'app di aiuto tra vicini scritta in un weekend con un assistente di programmazione, quattrocento iscritti, e una settimana di audit su quello che nessuno ha riletto: **1. The key in the bundle**, **2. Every row to everyone**, **3. The demo account**, **4. The shared conversation**, poi **5. Review what the AI wrote** e **6. Write the rules**. Nello store della community, il **Case file 43: the test account** si ispira al chatbot per le assunzioni del 2025: un account di prova aperto da anni, e **2. Whose file is this**, dove ogni candidatura è solo un numero.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

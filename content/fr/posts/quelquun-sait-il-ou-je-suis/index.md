@@ -123,7 +123,7 @@ Alors, quand on a peur, l'ordre est : **parler à quelqu'un, faire un plan, puis
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le hors-série **La Pastille** se passe dans une permanence d'aide numérique. Il se joue uniquement du côté de la personne qui demande de l'aide, avec son accord, sur ses seuls appareils : **1. Ce qui voyage avec elle**, **2. Ce que dit le téléphone**, et **3. Le plan de Nadia**, écrit avec elle. On n'y apprend aucune technique de surveillance. On y apprend à reconnaître les signes, et pourquoi sa sécurité passe avant le ménage.
+Dans [BREACH](https://breach.insertnocoin.eu/), le hors-série **La Pastille** se passe dans une permanence d'aide numérique. Il se joue uniquement du côté de la personne qui demande de l'aide, avec son accord, sur ses seuls appareils : **1. Ce qui voyage avec elle**, **2. Ce que dit le téléphone**, et **3. Le plan de Nadia**, écrit avec elle. On n'y apprend aucune technique de surveillance. On y apprend à reconnaître les signes, et pourquoi sa sécurité passe avant le ménage.
 
 {{< alert "circle-info" >}}
 **À retenir**

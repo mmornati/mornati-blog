@@ -119,7 +119,7 @@ Deux détails font toute la différence :
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le hors-série **le Coffre** se passe dans une petite mutuelle : **1. La copie oubliée**, **2. Le lien qui se devine** et **3. Un coffre lent**, où vous migrez vers un stockage lent et salé, sans jamais chercher le mot de passe d'un adhérent. Dans la boutique communautaire, le **Dossier 18 : la clé à la maison** s'inspire du vol des sauvegardes d'un gestionnaire de mots de passe en 2022 : **1. Ce qui reste en clair**, **2. 3 heures du matin** et **3. Les clés à part**.
+Dans [BREACH](https://breach.insertnocoin.eu/), le hors-série **le Coffre** se passe dans une petite mutuelle : **1. La copie oubliée**, **2. Le lien qui se devine** et **3. Un coffre lent**, où vous migrez vers un stockage lent et salé, sans jamais chercher le mot de passe d'un adhérent. Dans la boutique communautaire, le **Dossier 18 : la clé à la maison** s'inspire du vol des sauvegardes d'un gestionnaire de mots de passe en 2022 : **1. Ce qui reste en clair**, **2. 3 heures du matin** et **3. Les clés à part**.
 
 {{< alert "circle-info" >}}
 **À retenir**

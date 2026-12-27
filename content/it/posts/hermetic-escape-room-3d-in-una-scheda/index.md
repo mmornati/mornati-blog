@@ -28,7 +28,7 @@ Dicembre è stato il mese del 3D. OpenAI ha pubblicato [GPT-6.3 Astra](https://o
 
 Gli screenshot fanno effetto. Ma uno screenshot non ti dice se l'ombra è calcolata o dipinta, se il riflesso è un vero riflesso, o se il tutto gira a 12 fotogrammi al secondo. Volevo controllare di persona, su qualcosa di divertente, e vedere anche come si comporta da vero gioco web.
 
-Il risultato si chiama [**Hermetic**](https://hermetic.mornati.net/): dieci escape room in 3D, in una scheda del browser. Mi sono spinto un po' più in là del previsto.
+Il risultato si chiama [**Hermetic**](https://hermetic.insertnocoin.eu/): dieci escape room in 3D, in una scheda del browser. Mi sono spinto un po' più in là del previsto.
 
 ## Cosa sanno fare i modelli, e cosa si vede male
 
@@ -184,4 +184,4 @@ Ma la velocità non è la lezione principale. Me ne porto a casa tre:
 
 E i limiti: i miei numeri vengono da un solo Mac e da un solo fotogramma. I robot giocano in formato telefono, che non è un telefono. E la difficoltà l'ha giudicata soprattutto un solo giocatore, io.
 
-Quindi ho bisogno di te. [Scegli una stanza](https://hermetic.mornati.net/), porta qualcuno con te per Tain, e raccontami nei commenti dove ti sei bloccato, e se era un blocco piacevole. E se l'immagine diventa sfocata sul tuo telefono, ora sai perché: il motore scambia pixel con fluidità.
+Quindi ho bisogno di te. [Scegli una stanza](https://hermetic.insertnocoin.eu/), porta qualcuno con te per Tain, e raccontami nei commenti dove ti sei bloccato, e se era un blocco piacevole. E se l'immagine diventa sfocata sul tuo telefono, ora sai perché: il motore scambia pixel con fluidità.

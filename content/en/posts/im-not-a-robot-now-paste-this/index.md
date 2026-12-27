@@ -118,7 +118,7 @@ The rule fits in one sentence: **no real check ever asks you to paste something 
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the side series **The Clipboard** puts you at a fictional concert ticket office whose page shows a fake robot check. In **1. I am not a robot** you read what the button puts on the clipboard, without ever running it, and find where the block comes from. In **2. The box office after** you find on a box office workstation what the line started. And in **3. The house rule** you remove the third-party widget from the site, without breaking payment, and choose the sentence everyone will remember.
+In [BREACH](https://breach.insertnocoin.eu/), the side series **The Clipboard** puts you at a fictional concert ticket office whose page shows a fake robot check. In **1. I am not a robot** you read what the button puts on the clipboard, without ever running it, and find where the block comes from. In **2. The box office after** you find on a box office workstation what the line started. And in **3. The house rule** you remove the third-party widget from the site, without breaking payment, and choose the sentence everyone will remember.
 
 {{< alert "circle-info" >}}
 **Takeaway**

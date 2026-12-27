@@ -116,7 +116,7 @@ Nobody has to break in. The company **opens the door itself**, sends the keys, a
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the community store's **Case file 44: the first day** is inspired by the security company's story: **1. The new hire's laptop**, where you read the workstation and isolate it, and **2. The hiring, backwards**, where you go over the hiring step by step to see where it could have stopped. The last mission tells the facts, with its sources.
+In [BREACH](https://breach.insertnocoin.eu/), the community store's **Case file 44: the first day** is inspired by the security company's story: **1. The new hire's laptop**, where you read the workstation and isolate it, and **2. The hiring, backwards**, where you go over the hiring step by step to see where it could have stopped. The last mission tells the facts, with its sources.
 
 {{< alert "circle-info" >}}
 **Takeaway**

@@ -122,7 +122,7 @@ Se hai incollato qualcosa che non dovevi:
 
 ## Vivilo in BREACH
 
-Nello store della community di [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il **Case file 17: what gets pasted** si ispira al caso del 2023: sotto mandato, individui i grandi upload nel log di un gateway di IA, scrivi il filtro che tiene il riservato in casa, e l'ultima missione racconta i fatti, con le fonti. Il **Side series: Shadow AI** ti porta in un'agenzia di selezione dove nessuno ha dichiarato di usare l'IA: con la DPO, ritrovi nei log dove vanno i CV.
+Nello store della community di [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il **Case file 17: what gets pasted** si ispira al caso del 2023: sotto mandato, individui i grandi upload nel log di un gateway di IA, scrivi il filtro che tiene il riservato in casa, e l'ultima missione racconta i fatti, con le fonti. Il **Side series: Shadow AI** ti porta in un'agenzia di selezione dove nessuno ha dichiarato di usare l'IA: con la DPO, ritrovi nei log dove vanno i CV.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

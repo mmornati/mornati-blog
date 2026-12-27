@@ -127,7 +127,7 @@ Non la si può rendere immune. Si possono limitare tre cose:
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la **Mission 3: Nova knows too much** presenta la prompt injection diretta: l'assistente di NovaMind tiene segrete le sue istruzioni, finché lo si chiede con gentilezza. La **Mission 4: The trapped CV** è il meccanismo di questo episodio: un'IA seleziona le candidature di NovaMind e legge ogni curriculum fino all'ultima riga, comprese le righe che le danno ordini. Nello store della community, il **Case file 07: without a click** si ispira alla falla del 2025 su un assistente da ufficio: su mandato, capisci come una semplice mail, mai aperta, fa uscire informazioni interne, poi metti i compartimenti che mancavano.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la **Mission 3: Nova knows too much** presenta la prompt injection diretta: l'assistente di NovaMind tiene segrete le sue istruzioni, finché lo si chiede con gentilezza. La **Mission 4: The trapped CV** è il meccanismo di questo episodio: un'IA seleziona le candidature di NovaMind e legge ogni curriculum fino all'ultima riga, comprese le righe che le danno ordini. Nello store della community, il **Case file 07: without a click** si ispira alla falla del 2025 su un assistente da ufficio: su mandato, capisci come una semplice mail, mai aperta, fa uscire informazioni interne, poi metti i compartimenti che mancavano.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

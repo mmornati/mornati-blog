@@ -115,7 +115,7 @@ Un message utile dit trois choses : **ce qui s'est passé**, **ce que ça change
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le **Dossier 27 : la page de trop** de la boutique communautaire s'inspire du vol par logiciel de transfert de 2023, et se joue entièrement côté défense : **1. La page de trop**, où vous trouvez ce que l'intrus a laissé et fermez la porte, et **2. La liste**, où vous dressez la liste de ce qui est sorti et de qui doit être prévenu. La dernière mission raconte les faits, sources à l'appui.
+Dans [BREACH](https://breach.insertnocoin.eu/), le **Dossier 27 : la page de trop** de la boutique communautaire s'inspire du vol par logiciel de transfert de 2023, et se joue entièrement côté défense : **1. La page de trop**, où vous trouvez ce que l'intrus a laissé et fermez la porte, et **2. La liste**, où vous dressez la liste de ce qui est sorti et de qui doit être prévenu. La dernière mission raconte les faits, sources à l'appui.
 
 {{< alert "circle-info" >}}
 **À retenir**

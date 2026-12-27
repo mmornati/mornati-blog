@@ -115,7 +115,7 @@ Du jour au lendemain, la version 1 pointe vers un autre code, sans qu'on ait cha
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), la **saison 2, la chaîne de fabrication**, se passe dans un éditeur de logiciels : **1. À livre ouvert**, **2. La version la plus haute gagne** et **3. La question manquante**. Dans la boutique communautaire, plusieurs dossiers s'inspirent de cas réels : **Dossier 01 : le script de confiance**, **Dossier 06 : une demi-seconde de trop**, **Dossier 19 : l'étiquette qui a bougé**, **Dossier 29 : la mise à jour signée** et **Dossier 42 : la copie cachée**.
+Dans [BREACH](https://breach.insertnocoin.eu/), la **saison 2, la chaîne de fabrication**, se passe dans un éditeur de logiciels : **1. À livre ouvert**, **2. La version la plus haute gagne** et **3. La question manquante**. Dans la boutique communautaire, plusieurs dossiers s'inspirent de cas réels : **Dossier 01 : le script de confiance**, **Dossier 06 : une demi-seconde de trop**, **Dossier 19 : l'étiquette qui a bougé**, **Dossier 29 : la mise à jour signée** et **Dossier 42 : la copie cachée**.
 
 {{< alert "circle-info" >}}
 **À retenir**

@@ -119,7 +119,7 @@ The answer to the second question is your real blast radius. A filter needs to r
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), **Season 6: head in the cloud** walks through the usual cloud mistakes: **1. The open bucket**, **2. The pipeline's token**, **3. Too many rights** and **4. The consent**. In the community store, **Case file 05: the role that was too wide** is inspired by the 2019 bank breach: in **1. The configuration review** you find the role, in **2. The gateway that helps too much** you show how far it leads without touching a single customer file, and in **3. Least privilege** you close it.
+In [BREACH](https://breach.insertnocoin.eu/), **Season 6: head in the cloud** walks through the usual cloud mistakes: **1. The open bucket**, **2. The pipeline's token**, **3. Too many rights** and **4. The consent**. In the community store, **Case file 05: the role that was too wide** is inspired by the 2019 bank breach: in **1. The configuration review** you find the role, in **2. The gateway that helps too much** you show how far it leads without touching a single customer file, and in **3. Least privilege** you close it.
 
 {{< alert "circle-info" >}}
 **Takeaway**

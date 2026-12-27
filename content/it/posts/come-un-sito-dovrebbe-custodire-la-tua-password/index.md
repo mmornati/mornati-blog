@@ -119,7 +119,7 @@ Due dettagli fanno tutta la differenza:
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la serie speciale **the Vault** si svolge in una piccola mutua sanitaria: **1. The forgotten copy**, **2. The guessable link** e **3. A slow vault**, dove migri verso una conservazione lenta e salata, senza mai cercare la password di un iscritto. Nello store della community, il **Case file 18: the key at home** si ispira al furto dei backup di un gestore di password nel 2022: **1. What stays in clear**, **2. 3 a.m.** e **3. Keys kept apart**.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la serie speciale **the Vault** si svolge in una piccola mutua sanitaria: **1. The forgotten copy**, **2. The guessable link** e **3. A slow vault**, dove migri verso una conservazione lenta e salata, senza mai cercare la password di un iscritto. Nello store della community, il **Case file 18: the key at home** si ispira al furto dei backup di un gestore di password nel 2022: **1. What stays in clear**, **2. 3 a.m.** e **3. Keys kept apart**.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

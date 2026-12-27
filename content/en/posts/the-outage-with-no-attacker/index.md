@@ -119,7 +119,7 @@ And because some days nothing will help, the other half of the answer is a quest
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the community store's **Case file 24: the Friday of the counters** is inspired by the July 2024 outage, with no attacker at all. In **1. Every counter at once** you find the faulty file in the journal of a counter stuck in recovery mode, in **2. The keys in the safe** you repair in the right order, and in **3. The rings** you set up delivery rings so the next bad update stops at the canary.
+In [BREACH](https://breach.insertnocoin.eu/), the community store's **Case file 24: the Friday of the counters** is inspired by the July 2024 outage, with no attacker at all. In **1. Every counter at once** you find the faulty file in the journal of a counter stuck in recovery mode, in **2. The keys in the safe** you repair in the right order, and in **3. The rings** you set up delivery rings so the next bad update stops at the canary.
 
 {{< alert "circle-info" >}}
 **Takeaway**

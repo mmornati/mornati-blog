@@ -116,7 +116,7 @@ Alors la vérification est la même que pour un mail : **lisez l'adresse** que v
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le hors-série **L'Étiquette** se passe dans une ville fictive : **1. L'horodateur**, **2. Le colis**, **3. Le mail sans lien**, et **4. Nos propres QR codes**, où les affiches de la ville mènent à un domaine qu'elle a perdu. Côté défense, vous lisez chaque QR code sans jamais l'ouvrir, vous bloquez, vous détectez, et vous écrivez les règles des QR codes de la ville.
+Dans [BREACH](https://breach.insertnocoin.eu/), le hors-série **L'Étiquette** se passe dans une ville fictive : **1. L'horodateur**, **2. Le colis**, **3. Le mail sans lien**, et **4. Nos propres QR codes**, où les affiches de la ville mènent à un domaine qu'elle a perdu. Côté défense, vous lisez chaque QR code sans jamais l'ouvrir, vous bloquez, vous détectez, et vous écrivez les règles des QR codes de la ville.
 
 {{< alert "circle-info" >}}
 **À retenir**

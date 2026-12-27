@@ -116,7 +116,7 @@ Quindi il controllo è lo stesso di una mail: **leggi l'indirizzo** che mostra i
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la serie speciale **The Sticker** si svolge in una città immaginaria: **1. The parking meter**, **2. The parcel**, **3. The mail with no link**, e **4. Our own QR codes**, dove i manifesti del comune portano a un dominio che ha perso. Dal lato della difesa, leggi ogni QR code senza mai aprirlo, blocchi, rilevi, e scrivi le regole dei QR code della città.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la serie speciale **The Sticker** si svolge in una città immaginaria: **1. The parking meter**, **2. The parcel**, **3. The mail with no link**, e **4. Our own QR codes**, dove i manifesti del comune portano a un dominio che ha perso. Dal lato della difesa, leggi ogni QR code senza mai aprirlo, blocchi, rilevi, e scrivi le regole dei QR code della città.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

@@ -148,5 +148,5 @@
     "   -'    '-",
   ].join("\n");
   console.log("%c" + page + "\n", "font-family: monospace; line-height: 1.2");
-  console.log(data.console.hello + "\n" + data.console.tip + "\n" + data.console.game + " https://breach-game.github.io/breach/");
+  console.log(data.console.hello + "\n" + data.console.tip + "\n" + data.console.game + " https://breach.insertnocoin.eu/");
 })();

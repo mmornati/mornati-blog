@@ -117,7 +117,7 @@ Alors la question n'est pas seulement *où est la clé ?* C'est **combien elle p
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le **Dossier 11 : le robinet ouvert** de la boutique communautaire s'inspire de l'attaque de 2024 : dans **1. La facture**, vous lisez une facture comme un journal, dans **2. Le robinet ouvert**, vous trouvez la clé oubliée et mesurez ce qu'elle peut dépenser, et dans **3. Un budget sur le robinet**, vous lui donnez des limites. La dernière mission raconte les faits, source à l'appui.
+Dans [BREACH](https://breach.insertnocoin.eu/), le **Dossier 11 : le robinet ouvert** de la boutique communautaire s'inspire de l'attaque de 2024 : dans **1. La facture**, vous lisez une facture comme un journal, dans **2. Le robinet ouvert**, vous trouvez la clé oubliée et mesurez ce qu'elle peut dépenser, et dans **3. Un budget sur le robinet**, vous lui donnez des limites. La dernière mission raconte les faits, source à l'appui.
 
 {{< alert "circle-info" >}}
 **À retenir**

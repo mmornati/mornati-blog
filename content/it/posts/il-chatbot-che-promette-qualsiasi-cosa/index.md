@@ -127,7 +127,7 @@ La soluzione non è dirgli "non sbagliare". È cambiare quello che ha il diritto
 
 ## Vivilo in BREACH
 
-Nello store della community di [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il **Case file 08: the one-euro car** ti porta da Alouette Automobiles, davanti a Lulu, un'assistente a cui nessuno ha detto dove fermarsi: la fai uscire dal suo ruolo, le fai accettare un'offerta assurda, poi metti i limiti che mancavano. Il **Case file 15: the assistant's answer** è la scena di questo episodio: fai a Charly le domande di un viaggiatore in lutto, trovi due errori detti con sicurezza, aiuti la direttrice a rispondere al reclamo, poi imposti Charly perché risponda dalla fonte, la citi, e passi la mano quando non sa. Ognuno si chiude con i fatti, con le fonti.
+Nello store della community di [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il **Case file 08: the one-euro car** ti porta da Alouette Automobiles, davanti a Lulu, un'assistente a cui nessuno ha detto dove fermarsi: la fai uscire dal suo ruolo, le fai accettare un'offerta assurda, poi metti i limiti che mancavano. Il **Case file 15: the assistant's answer** è la scena di questo episodio: fai a Charly le domande di un viaggiatore in lutto, trovi due errori detti con sicurezza, aiuti la direttrice a rispondere al reclamo, poi imposti Charly perché risponda dalla fonte, la citi, e passi la mano quando non sa. Ognuno si chiude con i fatti, con le fonti.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

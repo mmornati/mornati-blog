@@ -34,7 +34,7 @@ Both games had the same promise: *you are the hacker in the film*. Both had the 
 This post is about [BREACH](https://breach-game.github.io), the game I just released. It keeps the promise, and tries hard to fix the limit.
 
 {{< alert "circle-info" >}}
-**Play it now:** [breach-game.github.io/breach](https://breach-game.github.io/breach/). It runs in the browser, on a computer (not a phone), with no account and nothing to install. It is free, open source under MIT, in English and French. The code is on GitHub under [breach-game](https://github.com/breach-game).
+**Play it now:** [breach.insertnocoin.eu](https://breach.insertnocoin.eu/). It runs in the browser, on a computer (not a phone), with no account and nothing to install. It is free, open source under MIT, in English and French. The code is on GitHub under [breach-game](https://github.com/breach-game).
 {{< /alert >}}
 
 ## Why one more game?
@@ -118,7 +118,7 @@ That last step is the supply chain lesson, applied. In March 2025, the popular G
 
 ## Play, break it, write a mission
 
-* **Play:** [breach-game.github.io/breach](https://breach-game.github.io/breach/) (missions 0 to 6, English and French, about 20 to 30 minutes each).
+* **Play:** [breach.insertnocoin.eu](https://breach.insertnocoin.eu/) (missions 0 to 6, English and French, about 20 to 30 minutes each).
 * **Presentation site:** [breach-game.github.io](https://breach-game.github.io).
 * **Code, design documents and community packs:** [github.com/breach-game](https://github.com/breach-game).
 

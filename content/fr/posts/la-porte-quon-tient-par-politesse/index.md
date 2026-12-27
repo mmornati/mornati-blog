@@ -115,7 +115,7 @@ Alors la règle, ce n'est pas « méfiez-vous des gens ». C'est : **laissez le 
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le hors-série **Le Badge** se passe dans un bureau d'études : **1. La porte tenue**, **2. La clé du parking** et **3. Le règlement**. Côté défense, sans aucune technique de copie : vous lisez le journal du contrôle d'accès, vous regardez une clé trouvée sans jamais la brancher, puis vous écrivez les règles qui tiennent sans rendre les gens méfiants.
+Dans [BREACH](https://breach.insertnocoin.eu/), le hors-série **Le Badge** se passe dans un bureau d'études : **1. La porte tenue**, **2. La clé du parking** et **3. Le règlement**. Côté défense, sans aucune technique de copie : vous lisez le journal du contrôle d'accès, vous regardez une clé trouvée sans jamais la brancher, puis vous écrivez les règles qui tiennent sans rendre les gens méfiants.
 
 {{< alert "circle-info" >}}
 **À retenir**

@@ -122,7 +122,7 @@ If you pasted something you shouldn't have:
 
 ## Live it in BREACH
 
-In the [BREACH](https://breach-game.github.io/breach/) community store, **Case file 17: what gets pasted** is inspired by the 2023 case: under contract, you spot the big uploads in an AI gateway's log, write the filter that keeps confidential data at home, and the last mission tells the real story with sources. **Side series: Shadow AI** puts you in a recruiting agency where nobody declared using AI: with the DPO, you find in the logs where the CVs go.
+In the [BREACH](https://breach.insertnocoin.eu/) community store, **Case file 17: what gets pasted** is inspired by the 2023 case: under contract, you spot the big uploads in an AI gateway's log, write the filter that keeps confidential data at home, and the last mission tells the real story with sources. **Side series: Shadow AI** puts you in a recruiting agency where nobody declared using AI: with the DPO, you find in the logs where the CVs go.
 
 {{< alert "circle-info" >}}
 **Takeaway**

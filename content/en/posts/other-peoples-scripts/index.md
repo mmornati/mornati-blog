@@ -116,7 +116,7 @@ The same goes for **browser extensions**: they can read the pages you visit, and
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), the community store has three case files on this: **Case file 34: the stowaway** (inspired by the airline: *1. The stowaway*, *2. The cargo account*), **Case file 16: somebody else's script** (inspired by the free script service: *1. Somebody else's script*, *2. The diverted visitors*, *3. Load only what you checked*) and **Case file 46: the Christmas extension** (*1. The store's notice*, *2. Version 3.10.4*).
+In [BREACH](https://breach.insertnocoin.eu/), the community store has three case files on this: **Case file 34: the stowaway** (inspired by the airline: *1. The stowaway*, *2. The cargo account*), **Case file 16: somebody else's script** (inspired by the free script service: *1. Somebody else's script*, *2. The diverted visitors*, *3. Load only what you checked*) and **Case file 46: the Christmas extension** (*1. The store's notice*, *2. Version 3.10.4*).
 
 {{< alert "circle-info" >}}
 **Takeaway**

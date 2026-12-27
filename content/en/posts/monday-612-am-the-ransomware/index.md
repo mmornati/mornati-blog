@@ -123,7 +123,7 @@ That's why two things decide how Monday ends. A **backup the attacker can't reac
 
 ## Live it in BREACH
 
-Season 4 of [BREACH](https://breach-game.github.io/breach/), **The town hall**, is this episode, played from the defender's side. **1. Monday, 6:12 am** puts you on the logs of the town hall of Corbelle while something is still running: find the backup account that logs in from a workstation with a password, when it only ever comes from a server with a key, and decide what to cut. **2. The crisis cell** has you advise a mayor who must decide before noon, **3. Restore without reinfecting** and **4. Never again** do what their titles say. In the community store, **Case file 39: five in the morning** is inspired by the 2021 pipeline: an old remote access, a ransom at dawn, and an hour to decide whether to stop everything.
+Season 4 of [BREACH](https://breach.insertnocoin.eu/), **The town hall**, is this episode, played from the defender's side. **1. Monday, 6:12 am** puts you on the logs of the town hall of Corbelle while something is still running: find the backup account that logs in from a workstation with a password, when it only ever comes from a server with a key, and decide what to cut. **2. The crisis cell** has you advise a mayor who must decide before noon, **3. Restore without reinfecting** and **4. Never again** do what their titles say. In the community store, **Case file 39: five in the morning** is inspired by the 2021 pipeline: an old remote access, a ransom at dawn, and an hour to decide whether to stop everything.
 
 {{< alert "circle-info" >}}
 **Takeaway**

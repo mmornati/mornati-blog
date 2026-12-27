@@ -124,7 +124,7 @@ Trois verrous ferment cette porte :
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le **Dossier 22 : le mot de passe du salon** s'inspire des vols de 2024. Dans **1. Le portable du prestataire**, vous ouvrez l'archive laissée par un logiciel espion sur un ordinateur personnel, dans **2. Sans seconde étape**, vous arrêtez les copies en révoquant le bon identifiant, et dans **3. Les lieux sûrs**, vous changez la serrure et répondez à la demande de rançon.
+Dans [BREACH](https://breach.insertnocoin.eu/), le **Dossier 22 : le mot de passe du salon** s'inspire des vols de 2024. Dans **1. Le portable du prestataire**, vous ouvrez l'archive laissée par un logiciel espion sur un ordinateur personnel, dans **2. Sans seconde étape**, vous arrêtez les copies en révoquant le bon identifiant, et dans **3. Les lieux sûrs**, vous changez la serrure et répondez à la demande de rançon.
 
 {{< alert "circle-info" >}}
 **À retenir**

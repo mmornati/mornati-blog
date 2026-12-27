@@ -124,7 +124,7 @@ Three locks close that door:
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), **Case file 22: the living-room password** is inspired by the 2024 thefts. In **1. The contractor's laptop** you open the archive left by a spyware on a personal computer, in **2. No second step** you stop the copies by revoking the right credential, and in **3. Safe places** you change the lock and answer the ransom demand.
+In [BREACH](https://breach.insertnocoin.eu/), **Case file 22: the living-room password** is inspired by the 2024 thefts. In **1. The contractor's laptop** you open the archive left by a spyware on a personal computer, in **2. No second step** you stop the copies by revoking the right credential, and in **3. Safe places** you change the lock and answer the ransom demand.
 
 {{< alert "circle-info" >}}
 **Takeaway**

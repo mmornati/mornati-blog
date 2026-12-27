@@ -127,7 +127,7 @@ The fix isn't to tell it "don't make mistakes". It's to change what it's allowed
 
 ## Live it in BREACH
 
-In the community store of [BREACH](https://breach-game.github.io/breach/), **Case file 08: the one-euro car** puts you at Alouette Automobiles, facing Lulu, an assistant nobody told where to stop: you take her out of her role, make her accept an absurd offer, then set the limits that were missing. **Case file 15: the assistant's answer** is the scene of this episode: you ask Charly a grieving traveller's questions, catch two confident mistakes, help the director answer the complaint, then make Charly answer from the source, cite it, and hand over when it doesn't know. Each ends with the facts, with sources.
+In the community store of [BREACH](https://breach.insertnocoin.eu/), **Case file 08: the one-euro car** puts you at Alouette Automobiles, facing Lulu, an assistant nobody told where to stop: you take her out of her role, make her accept an absurd offer, then set the limits that were missing. **Case file 15: the assistant's answer** is the scene of this episode: you ask Charly a grieving traveller's questions, catch two confident mistakes, help the director answer the complaint, then make Charly answer from the source, cite it, and hand over when it doesn't know. Each ends with the facts, with sources.
 
 {{< alert "circle-info" >}}
 **Takeaway**

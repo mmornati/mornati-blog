@@ -125,7 +125,7 @@ Se trovi un dispositivo sconosciuto, o impostazioni che non hai fatto tu:
 
 ## Vivilo in BREACH
 
-La stagione 10 di [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), **The house**, si gioca in una casa di famiglia invece che in un'azienda. **1. The inventory** ti fa contare i dispositivi della famiglia Lemerle (pensano dodici, il router ne vede tredici), e **2. The router** ti fa aprire le impostazioni con la password del manuale, trovare la porta che l'UPnP ha aperto per la telecamera, e correggere le sei impostazioni qui sopra, compresa la discussione con una sedicenne sulla sua console. Ogni debriefing si chiude con una scheda "da fare a casa". Il percorso **Securing your home** mette tutto in ordine, con quattro storie vere.
+La stagione 10 di [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), **The house**, si gioca in una casa di famiglia invece che in un'azienda. **1. The inventory** ti fa contare i dispositivi della famiglia Lemerle (pensano dodici, il router ne vede tredici), e **2. The router** ti fa aprire le impostazioni con la password del manuale, trovare la porta che l'UPnP ha aperto per la telecamera, e correggere le sei impostazioni qui sopra, compresa la discussione con una sedicenne sulla sua console. Ogni debriefing si chiude con una scheda "da fare a casa". Il percorso **Securing your home** mette tutto in ordine, con quattro storie vere.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

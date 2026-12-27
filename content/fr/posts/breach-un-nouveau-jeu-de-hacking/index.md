@@ -34,7 +34,7 @@ Les deux jeux faisaient la même promesse : *tu es le hacker du film*. Et ils av
 Ce post parle de [BREACH](https://breach-game.github.io), le jeu que je viens de publier. Il garde la promesse, et essaie vraiment de corriger la limite.
 
 {{< alert "circle-info" >}}
-**Jouer tout de suite :** [breach-game.github.io/breach](https://breach-game.github.io/breach/). Ça tourne dans le navigateur, sur ordinateur (pas sur téléphone), sans compte et sans rien installer. C'est gratuit, open source sous licence MIT, en français et en anglais. Le code est sur GitHub, dans l'organisation [breach-game](https://github.com/breach-game).
+**Jouer tout de suite :** [breach.insertnocoin.eu](https://breach.insertnocoin.eu/). Ça tourne dans le navigateur, sur ordinateur (pas sur téléphone), sans compte et sans rien installer. C'est gratuit, open source sous licence MIT, en français et en anglais. Le code est sur GitHub, dans l'organisation [breach-game](https://github.com/breach-game).
 {{< /alert >}}
 
 ## Pourquoi un jeu de plus ?
@@ -118,7 +118,7 @@ Cette dernière étape, c'est la leçon sur la chaîne d'approvisionnement, appl
 
 ## Jouez, cassez-le, écrivez une mission
 
-* **Jouer :** [breach-game.github.io/breach](https://breach-game.github.io/breach/) (missions 0 à 6, en français et en anglais, 20 à 30 minutes chacune environ).
+* **Jouer :** [breach.insertnocoin.eu](https://breach.insertnocoin.eu/) (missions 0 à 6, en français et en anglais, 20 à 30 minutes chacune environ).
 * **Site de présentation :** [breach-game.github.io](https://breach-game.github.io).
 * **Code, documents de conception et packs communautaires :** [github.com/breach-game](https://github.com/breach-game).
 

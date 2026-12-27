@@ -123,7 +123,7 @@ Moins chaque clé ouvre de portes, moins une clé volée coûte cher.
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), trois dossiers de la boutique communautaire traitent ce sujet côté défense. Le **Dossier 36 : le frigoriste** s'inspire du vol de cartes de 2013 : vous suivez les données des caisses jusqu'à la sortie, puis remontez jusqu'au compte d'un prestataire qui n'aurait jamais dû les voir. Le **Dossier 41 : le connecteur du chat** est le cas de 2025 : dans **1. Le jeton de Converso**, vous lisez le journal de l'API et retirez le jeton, et dans **2. Ce que disaient les tickets**, vous cherchez dans les tickets exportés les clés que des gens y avaient collées. Le **Dossier 13 : le fichier de diagnostic** montre un autre chemin par un fournisseur : une session d'administrateur tirée d'un fichier joint à un ticket chez un fournisseur d'identité.
+Dans [BREACH](https://breach.insertnocoin.eu/), trois dossiers de la boutique communautaire traitent ce sujet côté défense. Le **Dossier 36 : le frigoriste** s'inspire du vol de cartes de 2013 : vous suivez les données des caisses jusqu'à la sortie, puis remontez jusqu'au compte d'un prestataire qui n'aurait jamais dû les voir. Le **Dossier 41 : le connecteur du chat** est le cas de 2025 : dans **1. Le jeton de Converso**, vous lisez le journal de l'API et retirez le jeton, et dans **2. Ce que disaient les tickets**, vous cherchez dans les tickets exportés les clés que des gens y avaient collées. Le **Dossier 13 : le fichier de diagnostic** montre un autre chemin par un fournisseur : une session d'administrateur tirée d'un fichier joint à un ticket chez un fournisseur d'identité.
 
 {{< alert "circle-info" >}}
 **À retenir**

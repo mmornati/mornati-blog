@@ -136,7 +136,7 @@ Alors l'ordre compte :
 
 ## Le vivre dans BREACH
 
-[BREACH](https://breach-game.github.io/breach/) commence exactement ici. Dans la **Mission 1 : Empreinte**, la toute première du jeu, vous regardez ce qu'une entreprise montre au monde sans s'en rendre compte : DNS, offres d'emploi, une forge de code publique. Vous clonez un dépôt et lisez son historique avec `git log` et `git show`, jusqu'à trouver une clé commitée « temporairement » un vendredi soir et retirée le lundi. Dans **Saison 6 · 2. Le jeton du pipeline**, vous suivez le jeton d'un robot de déploiement imprimé dans un journal de CI public pendant une séance de débogage, et vous voyez pourquoi un compte robot mérite le même soin que celui d'un administrateur.
+[BREACH](https://breach.insertnocoin.eu/) commence exactement ici. Dans la **Mission 1 : Empreinte**, la toute première du jeu, vous regardez ce qu'une entreprise montre au monde sans s'en rendre compte : DNS, offres d'emploi, une forge de code publique. Vous clonez un dépôt et lisez son historique avec `git log` et `git show`, jusqu'à trouver une clé commitée « temporairement » un vendredi soir et retirée le lundi. Dans **Saison 6 · 2. Le jeton du pipeline**, vous suivez le jeton d'un robot de déploiement imprimé dans un journal de CI public pendant une séance de débogage, et vous voyez pourquoi un compte robot mérite le même soin que celui d'un administrateur.
 
 {{< alert "circle-info" >}}
 **À retenir**

@@ -122,7 +122,7 @@ Two things break the chain. A **different password per site**: the forum's passw
 
 ## Live it in BREACH
 
-In the community store of [BREACH](https://breach-game.github.io/breach/), **Case file 21: twelve hundred cousins** is inspired by the 2023 DNA service leak. You spot failed sign-ins that arrive once per address, measure with `jq` how many relatives a single opened account can see, then set the front door: second step required, leaked passwords refused, an email for each new device. **Case file 33: the voice in the living room** starts from the 2019 camera accounts: you close the opened sessions, rewrite the sign-in policy, then face a more awkward question about who, inside the company, can watch customers' videos. Each ends with a mission that tells the facts, with sources.
+In the community store of [BREACH](https://breach.insertnocoin.eu/), **Case file 21: twelve hundred cousins** is inspired by the 2023 DNA service leak. You spot failed sign-ins that arrive once per address, measure with `jq` how many relatives a single opened account can see, then set the front door: second step required, leaked passwords refused, an email for each new device. **Case file 33: the voice in the living room** starts from the 2019 camera accounts: you close the opened sessions, rewrite the sign-in policy, then face a more awkward question about who, inside the company, can watch customers' videos. Each ends with a mission that tells the facts, with sources.
 
 {{< alert "circle-info" >}}
 **Takeaway**

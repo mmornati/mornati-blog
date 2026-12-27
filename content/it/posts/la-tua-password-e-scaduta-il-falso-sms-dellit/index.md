@@ -129,7 +129,7 @@ Una **chiave di sicurezza** (un piccolo oggetto USB o NFC) o una **passkey** (la
 
 ## Vivilo in BREACH
 
-Nello store della community di [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), il **Case file 38: your password has expired** si ispira alla campagna dell'estate 2022. Nella parte 1 sei dalla parte della difesa: leggi l'SMS su un telefono di test, trovi dove porta il link, conti gli account che accedono da un indirizzo sconosciuto e li chiudi. Nella parte 2 guardi il team pilota che stava provando le chiavi di sicurezza: stesso SMS, stessi errori, niente perso. Poi riscrivi la policy di accesso e decidi chi riceve una chiave per primo. L'ultima missione racconta i fatti, con le fonti.
+Nello store della community di [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), il **Case file 38: your password has expired** si ispira alla campagna dell'estate 2022. Nella parte 1 sei dalla parte della difesa: leggi l'SMS su un telefono di test, trovi dove porta il link, conti gli account che accedono da un indirizzo sconosciuto e li chiudi. Nella parte 2 guardi il team pilota che stava provando le chiavi di sicurezza: stesso SMS, stessi errori, niente perso. Poi riscrivi la policy di accesso e decidi chi riceve una chiave per primo. L'ultima missione racconta i fatti, con le fonti.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

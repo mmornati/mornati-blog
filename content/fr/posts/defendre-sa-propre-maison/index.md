@@ -88,7 +88,7 @@ Les mêmes pièces existent au travail, sous d'autres noms :
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), la finale, c'est la **saison 9, Silence** : une nuit, à 3 h 17, quelqu'un se connecte chez votre propre cabinet. **1. Trois heures dix-sept**, **2. Les règles qu'il fallait** et **3. Silence** : vous défendez votre propre maison avec tout ce que les saisons vous ont appris (lire les journaux, couper au plus près, écrire les règles, rendre un rapport honnête). Aucune commande nouvelle : c'est l'examen.
+Dans [BREACH](https://breach.insertnocoin.eu/), la finale, c'est la **saison 9, Silence** : une nuit, à 3 h 17, quelqu'un se connecte chez votre propre cabinet. **1. Trois heures dix-sept**, **2. Les règles qu'il fallait** et **3. Silence** : vous défendez votre propre maison avec tout ce que les saisons vous ont appris (lire les journaux, couper au plus près, écrire les règles, rendre un rapport honnête). Aucune commande nouvelle : c'est l'examen.
 
 {{< alert "circle-info" >}}
 **À retenir**

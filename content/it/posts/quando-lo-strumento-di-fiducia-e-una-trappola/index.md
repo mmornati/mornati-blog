@@ -115,7 +115,7 @@ Fissa invece l'**impronta esatta** del codice (un hash di commit, un checksum de
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la **season 2, the build chain**, si svolge in una software house: **1. In the open**, **2. Highest version wins** e **3. The missing question**. Nello store della community, diversi case file si ispirano a casi reali: **Case file 01: the trusted script**, **Case file 06: half a second too long**, **Case file 19: the tag that moved**, **Case file 29: the signed update** e **Case file 42: the hidden copy**.
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la **season 2, the build chain**, si svolge in una software house: **1. In the open**, **2. Highest version wins** e **3. The missing question**. Nello store della community, diversi case file si ispirano a casi reali: **Case file 01: the trusted script**, **Case file 06: half a second too long**, **Case file 19: the tag that moved**, **Case file 29: the signed update** e **Case file 42: the hidden copy**.
 
 {{< alert "circle-info" >}}
 **Da ricordare**

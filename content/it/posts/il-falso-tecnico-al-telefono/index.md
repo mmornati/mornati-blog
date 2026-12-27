@@ -128,7 +128,7 @@ Se lavori all'help desk e pensi di aver resettato la persona sbagliata: avvisa s
 
 ## Vivilo in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/) (in inglese e francese), la missione 2, **The talkative intern**, ti mette dall'altra parte della linea: Théo, stagista alla chat del supporto, conosce le regole e vuole davvero aiutare, e tu devi ottenere quello che ti serve senza minacce né bugie sulla legge. Il debriefing mostra poi la conversazione dal lato di NovaMind. Per la storia completa del caso Twitter, lo store della community propone il **Case file 03: The phone call** (difficoltà 1, giocato sotto mandato, chiuso da una scheda con le fonti).
+In [BREACH](https://breach.insertnocoin.eu/) (in inglese e francese), la missione 2, **The talkative intern**, ti mette dall'altra parte della linea: Théo, stagista alla chat del supporto, conosce le regole e vuole davvero aiutare, e tu devi ottenere quello che ti serve senza minacce né bugie sulla legge. Il debriefing mostra poi la conversazione dal lato di NovaMind. Per la storia completa del caso Twitter, lo store della community propone il **Case file 03: The phone call** (difficoltà 1, giocato sotto mandato, chiuso da una scheda con le fonti).
 
 {{< alert "circle-info" >}}
 **Da ricordare**

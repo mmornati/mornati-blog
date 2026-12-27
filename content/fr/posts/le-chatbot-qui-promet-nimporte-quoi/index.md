@@ -127,7 +127,7 @@ La parade n'est pas de lui dire « ne te trompe pas ». C'est de changer ce qu'i
 
 ## Le vivre dans BREACH
 
-Dans la boutique communautaire de [BREACH](https://breach-game.github.io/breach/), le **Dossier 08 : la voiture à un euro** vous emmène chez Alouette Automobiles, face à Lulu, une assistante à qui personne n'a dit où s'arrêter : vous la faites sortir de son rôle, lui faites accepter une offre absurde, puis posez les limites qui manquaient. Le **Dossier 15 : la réponse de l'assistant** est la scène de cet épisode : vous posez à Charly les questions d'un voyageur en deuil, relevez deux erreurs dites avec assurance, aidez la directrice à répondre à la réclamation, puis réglez Charly pour qu'il réponde depuis la source, la cite, et passe la main quand il ne sait pas. Chacun se termine par les faits, sources à l'appui.
+Dans la boutique communautaire de [BREACH](https://breach.insertnocoin.eu/), le **Dossier 08 : la voiture à un euro** vous emmène chez Alouette Automobiles, face à Lulu, une assistante à qui personne n'a dit où s'arrêter : vous la faites sortir de son rôle, lui faites accepter une offre absurde, puis posez les limites qui manquaient. Le **Dossier 15 : la réponse de l'assistant** est la scène de cet épisode : vous posez à Charly les questions d'un voyageur en deuil, relevez deux erreurs dites avec assurance, aidez la directrice à répondre à la réclamation, puis réglez Charly pour qu'il réponde depuis la source, la cite, et passe la main quand il ne sait pas. Chacun se termine par les faits, sources à l'appui.
 
 {{< alert "circle-info" >}}
 **À retenir**

@@ -115,7 +115,7 @@ Pin the **exact fingerprint** of the code instead (a commit hash, a package chec
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), **season 2, the build chain**, takes place at a software company: **1. In the open**, **2. Highest version wins** and **3. The missing question**. In the community store, several case files are inspired by real incidents: **Case file 01: the trusted script**, **Case file 06: half a second too long**, **Case file 19: the tag that moved**, **Case file 29: the signed update** and **Case file 42: the hidden copy**.
+In [BREACH](https://breach.insertnocoin.eu/), **season 2, the build chain**, takes place at a software company: **1. In the open**, **2. Highest version wins** and **3. The missing question**. In the community store, several case files are inspired by real incidents: **Case file 01: the trusted script**, **Case file 06: half a second too long**, **Case file 19: the tag that moved**, **Case file 29: the signed update** and **Case file 42: the hidden copy**.
 
 {{< alert "circle-info" >}}
 **Takeaway**

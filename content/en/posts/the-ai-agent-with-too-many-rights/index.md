@@ -118,7 +118,7 @@ Give it everything, and one mistake reaches everything. Give it only what the ta
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), **Mission 5 "Too much power"** puts you in front of Atlas, an internal agent plugged into every tool with admin rights: you only have to ask. The Blue Team mission **"Atlas under influence"** shows the other side, where shutting the agent down isn't enough and you have to undo what it already did. In the community store, **Case file 02: the agent that helps too much** is inspired by the 2025 research on agents connected to a forge (a canary file out of a private repository with a plain issue, then the leash), and **Case file 14: the freeze** by the deleted production database (watch the agent live, write the guardrail, separate production from its playground).
+In [BREACH](https://breach.insertnocoin.eu/), **Mission 5 "Too much power"** puts you in front of Atlas, an internal agent plugged into every tool with admin rights: you only have to ask. The Blue Team mission **"Atlas under influence"** shows the other side, where shutting the agent down isn't enough and you have to undo what it already did. In the community store, **Case file 02: the agent that helps too much** is inspired by the 2025 research on agents connected to a forge (a canary file out of a private repository with a plain issue, then the leash), and **Case file 14: the freeze** by the deleted production database (watch the agent live, write the guardrail, separate production from its playground).
 
 {{< alert "circle-info" >}}
 **Takeaway**

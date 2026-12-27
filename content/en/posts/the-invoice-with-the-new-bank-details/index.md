@@ -120,7 +120,7 @@ In both cases, **nothing in the email itself** can tell you for sure. The only c
 
 ## Live it in BREACH
 
-The [BREACH](https://breach-game.github.io/breach/) side series **The look-alike domain** follows a small accounting firm whose clients receive fake invoices with a new IBAN. In **1. The invoice that changes bank**, you read the headers of the fake email, see SPF, DKIM and DMARC pass, query the domain's whois and understand why "authenticated" does not mean "ours". **2. Our own name** has the fraudsters use the firm's real domain: you read its policy with `dig` and harden SPF and DMARC without breaking the newsletter. **3. What the website tells** asks how the fraudsters knew who pays the invoices and with which software, and has you reduce what the firm publishes.
+The [BREACH](https://breach.insertnocoin.eu/) side series **The look-alike domain** follows a small accounting firm whose clients receive fake invoices with a new IBAN. In **1. The invoice that changes bank**, you read the headers of the fake email, see SPF, DKIM and DMARC pass, query the domain's whois and understand why "authenticated" does not mean "ours". **2. Our own name** has the fraudsters use the firm's real domain: you read its policy with `dig` and harden SPF and DMARC without breaking the newsletter. **3. What the website tells** asks how the fraudsters knew who pays the invoices and with which software, and has you reduce what the firm publishes.
 
 {{< alert "circle-info" >}}
 **Takeaway**

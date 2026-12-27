@@ -124,7 +124,7 @@ Deux règles couvrent presque tout : **n'approuvez que ce que vous avez lancé**
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), le **Dossier 04 : le bouton « Approuver »** s'inspire de l'intrusion de 2022 chez un service de VTC : sous mandat, vous entrez avec un mot de passe en vente, un téléphone qui sonne trop et un fichier mal rangé, sans aucune faille logicielle, puis vous fermez les trois portes. Le **Dossier 45 : le code de la réunion** se joue côté défense : une fausse invitation à une visio demande de taper un code sur la vraie page de connexion, et la personne ouvre sa propre session à l'attaquant, deuxième facteur compris. Vous lisez le journal de connexions, fermez les sessions, puis écrivez la règle qui repère ce flux.
+Dans [BREACH](https://breach.insertnocoin.eu/), le **Dossier 04 : le bouton « Approuver »** s'inspire de l'intrusion de 2022 chez un service de VTC : sous mandat, vous entrez avec un mot de passe en vente, un téléphone qui sonne trop et un fichier mal rangé, sans aucune faille logicielle, puis vous fermez les trois portes. Le **Dossier 45 : le code de la réunion** se joue côté défense : une fausse invitation à une visio demande de taper un code sur la vraie page de connexion, et la personne ouvre sa propre session à l'attaquant, deuxième facteur compris. Vous lisez le journal de connexions, fermez les sessions, puis écrivez la règle qui repère ce flux.
 
 {{< alert "circle-info" >}}
 **À retenir**

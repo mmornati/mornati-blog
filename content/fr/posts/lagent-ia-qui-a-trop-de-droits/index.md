@@ -118,7 +118,7 @@ Donnez-lui tout, et une erreur atteint tout. Donnez-lui seulement ce que la tâc
 
 ## Le vivre dans BREACH
 
-Dans [BREACH](https://breach-game.github.io/breach/), la **Mission 5 « Trop de pouvoir »** vous met face à Atlas, un agent interne branché sur tous les outils avec des droits d'administrateur : il suffit de lui demander. La mission Blue Team **« Atlas sous influence »** montre l'autre côté, où couper l'agent ne suffit pas et où il faut défaire ce qu'il a déjà fait. Dans la boutique communautaire, le **Dossier 02 : l'agent trop serviable** s'inspire de la recherche de 2025 sur les agents branchés à une forge (un fichier témoin sorti d'un dépôt privé avec un simple ticket, puis la laisse), et le **Dossier 14 : le gel** de la base de production supprimée (surveiller l'agent en direct, écrire le garde-fou, séparer la production de son terrain de jeu).
+Dans [BREACH](https://breach.insertnocoin.eu/), la **Mission 5 « Trop de pouvoir »** vous met face à Atlas, un agent interne branché sur tous les outils avec des droits d'administrateur : il suffit de lui demander. La mission Blue Team **« Atlas sous influence »** montre l'autre côté, où couper l'agent ne suffit pas et où il faut défaire ce qu'il a déjà fait. Dans la boutique communautaire, le **Dossier 02 : l'agent trop serviable** s'inspire de la recherche de 2025 sur les agents branchés à une forge (un fichier témoin sorti d'un dépôt privé avec un simple ticket, puis la laisse), et le **Dossier 14 : le gel** de la base de production supprimée (surveiller l'agent en direct, écrire le garde-fou, séparer la production de son terrain de jeu).
 
 {{< alert "circle-info" >}}
 **À retenir**

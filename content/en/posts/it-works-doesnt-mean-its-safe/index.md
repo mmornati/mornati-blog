@@ -119,7 +119,7 @@ Coding assistants are very good at the first test: they write what you describe,
 
 ## Live it in BREACH
 
-In [BREACH](https://breach-game.github.io/breach/), **Season 12: the prototype** is exactly this story: a neighbourhood help app written in a weekend with a coding assistant, four hundred sign-ups, and a week of audit on what nobody reviewed: **1. The key in the bundle**, **2. Every row to everyone**, **3. The demo account**, **4. The shared conversation**, then **5. Review what the AI wrote** and **6. Write the rules**. In the community store, **Case file 43: the test account** is inspired by the 2025 hiring chatbot: a test account open for years, and **2. Whose file is this**, where each application is only a number.
+In [BREACH](https://breach.insertnocoin.eu/), **Season 12: the prototype** is exactly this story: a neighbourhood help app written in a weekend with a coding assistant, four hundred sign-ups, and a week of audit on what nobody reviewed: **1. The key in the bundle**, **2. Every row to everyone**, **3. The demo account**, **4. The shared conversation**, then **5. Review what the AI wrote** and **6. Write the rules**. In the community store, **Case file 43: the test account** is inspired by the 2025 hiring chatbot: a test account open for years, and **2. Whose file is this**, where each application is only a number.
 
 {{< alert "circle-info" >}}
 **Takeaway**
