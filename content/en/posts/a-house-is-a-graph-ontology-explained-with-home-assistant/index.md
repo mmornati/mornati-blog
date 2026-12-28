@@ -44,7 +44,7 @@ flowchart LR
   A -->|contains| D[Device<br/>light_salon]
   D -->|exposes| E[Entity<br/>light.light_salon]
   E -->|is a| K[Light<br/>domain light]
-  K -.->|also called| W["lumière", "lamp",<br/>"light", "luce"]
+  K -.->|also called| W["lumière, lamp,<br/>light, luce"]
   E -.->|carries| L[Labels, aliases]
 ```
 
