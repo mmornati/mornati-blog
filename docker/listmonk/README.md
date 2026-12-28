@@ -66,7 +66,7 @@ then open <http://localhost:9000/admin> and create the account. If port 9000 is 
 computer), set `LISTMONK_ADMIN_PORT` and adapt the tunnel.
 
 Check from outside: `https://news.example.com/subscription/form` answers, while `/admin` and `/api/lists` do
-not (404 or 503 from Traefik).
+not (404 or 503 from Traefik). `/api/public/captcha/altcha` is the only path under `/api` that is routed.
 
 ## 3. Settings in Listmonk
 
@@ -74,8 +74,12 @@ not (404 or 503 from Traefik).
   "from" address, public subscription page **on**, opt-in confirmation **on**, public archive off.
 - **Privacy:** "Disable tracking" **on**. The form promises readers that opens and clicks are not tracked.
   Keep the `List-Unsubscribe` header on.
-- **Security:** leave CAPTCHA **off**: Listmonk would refuse the form of the blog, which has none. Sign-ups are
-  protected by a hidden trap field, five tries a minute per visitor and thirty in all (Traefik) and the confirmation e-mail.
+- **Security:** CAPTCHA → **ALTCHA on**, complexity **50000**, and `https://blog.example.com` (the blog, no slash at the
+  end) in the trusted URLs, or the blog cannot read the puzzle. The visitor's browser solves it when the form is sent
+  (`assets/js/newsletter.js`): nothing to click, no third party. Turn it on only when the blog and this stack are
+  deployed with it; before that Listmonk refuses every sign-up. A trap field, the limits in Traefik (five tries a minute
+  per visitor, thirty in all) and the confirmation e-mail complete it. Without ALTCHA, bots found the form in three
+  days, and each fake address costs a confirmation e-mail.
 - **SMTP:** the relay of step 1; use the test button. Then subscribe once and look at the link in the confirmation
   e-mail: it must start with the root URL, not with a domain of the relay.
 - **Performance:** the default allows 100 e-mails a second. Concurrency 1 and message rate 2 suit a small free plan.

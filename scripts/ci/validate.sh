@@ -22,3 +22,4 @@ node scripts/ci/solar_test.js public
 node scripts/ci/hunt_test.js public
 node scripts/ci/voices_test.js
 python3 scripts/ci/newsletter_digest_test.py
+node scripts/ci/newsletter_form_test.js public
