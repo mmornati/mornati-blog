@@ -12,7 +12,7 @@ deploy (the same pair indexnow.py uses). For every new English article URL:
 (--urls skips the diff: the CircleCI scheduled publication computes it with
 --new and hands the list to the mastodon-announce.yml GitHub workflow)
 
-1. wait until the page answers 200 (Coolify pulls the `deploy` branch a bit
+1. wait until the page answers 200, several times in a row (Coolify pulls the `deploy` branch a bit
    after the push, and Mastodon builds the link card when the toot is posted);
 2. take the message written with the article: the `mastodon` field in the front
    matter of the English post, read from the checkout;
@@ -141,23 +141,43 @@ def fetch(url):
         return resp.read().decode("utf-8", "replace")
 
 
-def wait_for_live(url, timeout_s=900, step_s=20):
-    """Return the page HTML once it is served, or None after timeout_s."""
-    deadline = time.time() + timeout_s
-    while True:
-        try:
-            body = fetch(url)
-            # The 404 page is served with a 200 by some setups: check it is the real page.
-            if f'property="og:url" content="{url}"' in body or f"property=og:url content={url}" in body:
-                return body
+def served(url):
+    """The page HTML when the article and its cover are both served, else None."""
+    try:
+        body = fetch(url)
+        # The 404 page is served with a 200 by some setups: check it is the real page.
+        if f'property="og:url" content="{url}"' not in body and f"property=og:url content={url}" not in body:
             print(f"  {url}: served but not the article yet")
-        except urllib.error.HTTPError as e:
-            print(f"  {url}: HTTP {e.code}")
-        except Exception as e:  # noqa: BLE001 - network hiccups are retried
-            print(f"  {url}: {e}")
+            return None
+        cover = parse_article(body)["image"]
+        if cover:
+            req = urllib.request.Request(cover, headers={"User-Agent": USER_AGENT})
+            urllib.request.urlopen(req, timeout=30).close()
+        return body
+    except urllib.error.HTTPError as e:
+        print(f"  {e.url}: HTTP {e.code}")
+    except Exception as e:  # noqa: BLE001 - network hiccups are retried
+        print(f"  {url}: {e}")
+    return None
+
+
+def wait_for_live(url, timeout_s=900, step_s=20, stable=5, stable_step_s=8):
+    """Return the page HTML once it is served steadily, or None after timeout_s.
+
+    While Coolify swaps the containers, the old one (404) and the new one (200) answer
+    in turn for a few seconds. Mastodon reads the page once, right after the toot, and a
+    404 leaves the toot without its link card: wait for `stable` good answers in a row.
+    """
+    deadline = time.time() + timeout_s
+    good = 0
+    while True:
+        body = served(url)
+        good = good + 1 if body else 0
+        if good >= stable:
+            return body
         if time.time() > deadline:
             return None
-        time.sleep(step_s)
+        time.sleep(stable_step_s if good else step_s)
 
 
 def parse_article(page):
@@ -169,6 +189,7 @@ def parse_article(page):
         "title": html.unescape(p.meta.get("og:title", "")),
         "description": html.unescape(p.meta.get("og:description", "")),
         "tags": [t for t in p.tags if t],
+        "image": p.meta.get("og:image", ""),
     }
 
 
