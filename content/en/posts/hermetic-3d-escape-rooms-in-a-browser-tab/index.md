@@ -22,6 +22,10 @@ showHero: true
 keyfigure: '10 rooms, 0 downloaded 3D models, 333 tests'
 description: "Everybody is posting 3D scenes made by the latest models, Claude Opus 5.6 and GPT-6.3 Astra. I wanted to know what is behind the screenshot: real shadows, real reflections, and a frame rate you can play with. So I built Hermetic with Claude, ten 3D escape rooms in a browser tab. What the benchmarks say, how the engine works, what each effect costs on my Mac, and how to test a game nobody has played yet."
 summary: "A pretty 3D screenshot proves very little. Hermetic is my test of what Claude Opus 5.6 can do in 3D once you ask for real shadows, real mirrors and a game that can be finished: ten escape rooms in three.js, no build step, no downloaded art. I removed the effects one by one to see what they do and what they cost, and found that the expensive one was not the one I expected. With the rules kept out of the 3D, robots that play every room to the end, and a page that talks to nobody."
+mastodon: |-
+  Everybody posts 3D scenes made by the latest models. A screenshot doesn't say if the shadows are real, so I built Hermetic with Claude: ten 3D escape rooms in a browser tab, with no downloaded models. Then I removed the effects one by one to see what each does and costs. Post-processing was eating two thirds of the frame.
+
+  #ThreeJS #WebGL #GameDev #ClaudeCode
 ---
 
 December has been a month of 3D. OpenAI released [GPT-6.3 Astra](https://openai.com/index/introducing-gpt-6-3-astra/) on the 11th, Anthropic released [Claude Opus 5.6](https://www.anthropic.com/news/claude-opus-5-6) on the 21st, and people keep posting cities, racing games and shooters ever since, often "from one prompt".

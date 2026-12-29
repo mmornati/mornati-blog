@@ -23,6 +23,10 @@ description: "Proton keeps my photos encrypted, so it cannot look inside them. p
 summary: "Opening the library, jumping back to 2008, searching for a beach, opening the 13,289 photos of one person: Proton Drive web and proton-faces, timed side by side on 80,290 photos. Why a comparison like this is not a race, how a page of photos went from 3 seconds to 62 ms without rewriting anything in Rust, and how the search went from 'every house in the library' to 'the house in our village'. With the 550 GB my own indexer wrote for nothing."
 projects:
 - proton-photos
+mastodon: |-
+  Proton keeps my photos encrypted, so it can't look inside them. proton-faces does that part at home, on a small Intel N100. On 80,290 photos, going back to 2008 takes 0.35 s. My app was slow at first and I wanted to rewrite it in Rust. The culprit was a hard disk: a page of 200 photos went from seconds to 62 ms.
+
+  #SelfHosting #ProtonDrive #Photos #Privacy
 ---
 
 In August I wrote about [how I built proton-faces](/proton-faces-search-proton-photos/): a small self-hosted application that adds search, faces and places to my Proton Photos library. At the end the index worked. The question I had left open was the one that matters every day: **is it pleasant to use?**

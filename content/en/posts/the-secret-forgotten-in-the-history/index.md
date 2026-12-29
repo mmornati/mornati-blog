@@ -21,6 +21,10 @@ cover: cover.jpg
 showHero: true
 description: "Friday evening, an access key committed \"just to test\"; Monday, the file deleted. The repository is public and Git forgets nothing: the key is one command away, and it still works. In 2025, nearly 29 million new secrets were found in public commits on GitHub, and 70% of those leaked in 2022 still worked two years later. A car maker's key sat in a public repository for five years. Why deleting isn't revoking, who reads your pushes within minutes, the right order when it happens, and how to keep secrets out of the code."
 summary: "A key committed on Friday, a file deleted on Monday, a public repository that remembers everything. Millions of secrets leak like this every year, and most stay valid for years. Why deleting the file changes nothing, the order that does (revoke, then clean), and the habits and tools that stop the commit before it leaves."
+mastodon: |-
+  Ordinary Attacks, episode 8: a key committed on Friday "just to test", the file deleted on Monday. Git keeps it, and the key still works. Of the secrets leaked on GitHub in 2022, 70% were still valid two years later. Why deleting is not revoking, and the right order when it happens.
+
+  #Cybersecurity #Git #DevSecOps #Secrets
 ---
 
 {{< badge >}}Tech teams{{< /badge >}}

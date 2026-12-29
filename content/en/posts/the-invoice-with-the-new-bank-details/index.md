@@ -21,6 +21,10 @@ cover: cover.jpg
 showHero: true
 description: "An email from your usual supplier: same logo, same signature, same tone, and one small change, the bank details. Between 2013 and 2015 two tech giants paid more than $100 million to a fake copy of one of their real suppliers; in 2024 the FBI recorded $2.77 billion lost to this kind of fraud. Why the email checks all pass, why the only verification that works happens outside email, and the simple rule that stops it: new bank details are confirmed by phone, on a number you already had."
 summary: "The fake invoice doesn't look fake: it comes from a look-alike domain set up properly, or from the supplier's real, hacked mailbox. How two tech giants lost more than $100 million this way, why authenticated does not mean ours, and the callback rule that stops it in every company, from the bakery to the multinational."
+mastodon: |-
+  Ordinary Attacks, episode 10: the usual supplier, the usual logo, new bank details. Facebook and Google wired more than $100 million to a fake copy of a real supplier. The email checks all pass, because the look-alike domain is set up properly. The check that works is a phone call, on a number you already had.
+
+  #Cybersecurity #Phishing #BEC #Fraud
 ---
 
 {{< badge >}}At work{{< /badge >}}

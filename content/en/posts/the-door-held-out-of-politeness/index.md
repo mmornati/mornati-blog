@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "Arms full of boxes, someone smiles at the badge door and you hold it open; in the car park, a USB stick labelled salaries, confidential. Two small kindnesses, and two of the oldest ways into a company. In a 2016 university study, between 45 and 98 percent of about 300 dropped USB sticks were picked up and plugged in, and in 2022 the FBI warned that criminals were posting USB sticks to companies disguised as gifts. Why both tricks use our kindness, and how to stay kind while letting the badge and the IT team do the checking."
 summary: "A door held for someone with their arms full, a USB stick found in the car park. How politeness and helpfulness open the way into an office and a computer, what studies and the FBI have seen, and the friendly rules that keep people kind without making them suspicious."
+mastodon: |-
+  Ordinary Attacks, episode 31: you hold the badge door for someone with their arms full, and you find a USB stick labelled "Salaries" in the car park. In a 2016 study, researchers dropped 297 sticks on a campus and the first was plugged in within six minutes. How to stay kind and let the badge and the IT team do the checking.
+
+  #Cybersecurity #SocialEngineering #USB
 ---
 
 {{< badge >}}At work{{< /badge >}}

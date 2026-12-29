@@ -19,6 +19,10 @@ showHero: true
 keyfigure: '13.4 GB sent in 17 days'
 description: "My network monitoring saw my iPhone send 13.4 GB to an XPENG storage in 17 days. I wrote to the manufacturer, with my measurements and six questions. They answered every one. What these uploads contain, the setting that turns them off, what stays vague, and how to ask your own manufacturer."
 summary: "A network alert, a phone sending up to 3.7 GB in a day, and a question to XPENG. The answer: road data to improve driver assistance, which may include images from the exterior cameras, and a setting in the car that I had turned on and forgotten. A support team that really answers, and a short guide to writing to yours."
+mastodon: |-
+  My network monitoring saw my iPhone send 13.4 GB to an XPENG storage in 17 days. I wrote to them with my measurements and six questions, and they answered every one. It is road data for driver assistance, it may include images from the exterior cameras, and I had turned the setting on myself and forgotten it.
+
+  #XPENG #Privacy #GDPR #EV
 ---
 
 This week I explained [how I get my XPENG's data](/getting-your-xpeng-data-three-ways/), then [what it teaches me](/a-teslamate-for-my-xpeng/). That leaves the other direction: what the car itself sends.

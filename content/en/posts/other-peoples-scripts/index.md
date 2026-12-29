@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "You type your card number on a payment page that looks like the company's own. But it loads dozens of scripts from other companies, and each one runs with the same powers as the page. In 2018 a few lines added to an airline's payment page copied customers' cards for about two weeks (a 20-million-pound fine); in 2024 a free script loaded by more than 100,000 websites changed owner and started redirecting visitors; at Christmas 2024 dozens of browser extensions were hijacked overnight. Why borrowed code is risky, and how to invite only the guests you know."
 summary: "A payment page that loads dozens of other companies' scripts, a free script service bought and booby-trapped, browser extensions hijacked at Christmas. Why code fetched from elsewhere can change at any time, and the list, hosting, fingerprint and policy that keep it under control."
+mastodon: |-
+  Ordinary Attacks, episode 35: a payment page can load dozens of scripts from other companies, each with the same powers as the page. In 2024 a free script used by more than 100,000 websites changed owner and started redirecting visitors. Borrowed code is fetched again on every visit, so it can change without you touching anything.
+
+  #Cybersecurity #WebDev #JavaScript #SupplyChain
 ---
 
 {{< badge >}}At work{{< /badge >}}

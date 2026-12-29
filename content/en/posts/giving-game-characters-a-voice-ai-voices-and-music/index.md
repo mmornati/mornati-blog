@@ -21,6 +21,10 @@ showHero: true
 keyfigure: '262,000 characters to say, about $21 of voices'
 description: "One scene of my adventure game, played by ElevenLabs, by Gemini, and by mumbles computed in the browser, with three waltzes to choose from. The listening page is inside the post, so you can judge for yourself. With the prices of voice and music services, the licences, who uses them in video games, and what players, actors and developers say about them."
 summary: "Is it easy to give a voice to the characters of a small game? I took one scene of The Lost Property Office and had it played by ElevenLabs, by Gemini and by a mumble synthesiser, with three versions of the waltz at the ball. You can listen to all of it in the post. I also worked out what the whole game would cost, in money, hours of listening and megabytes, and I tell you what I preferred."
+mastodon: |-
+  I gave voices to one scene of my adventure game: two takes by ElevenLabs, one by Gemini, and mumbles computed in the browser. You can listen to all of them in the post and pick your own. Voicing the first episodes, in two languages, would cost about $21 a take. The real price is hours of listening.
+
+  #GameDev #TextToSpeech #ElevenLabs #IndieDev
 ---
 
 [The Lost Property Office](https://odilon.insertnocoin.eu/) is a small adventure game, free and [open source](https://github.com/mmornati/odilon), played in the browser. Its characters talk a lot, but only in speech bubbles. And the music is computed by the browser, note by note.

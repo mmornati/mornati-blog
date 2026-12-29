@@ -22,6 +22,10 @@ showHero: true
 keyfigure: '1 old scan, 20 minutes to the first walkable version'
 description: "I had one bad scan of my house's floor plan and a pile of ordinary photos. I gave them to Claude Opus 5.6 to test its 3D skills: 20 minutes later I had clean plans and a house to walk through in the browser. How it was done, which scripts it wrote for itself, a drone photo compared with the 3D from the same position, what other tools do, and what is still wrong."
 summary: "My house was built in 1972, renovated around 2007, and its only plan is a scan with holes in it. I gave it to Claude Opus 5.6 with my photos, to see how far it could go in 3D. It redrew the plans, built a 3D visit that works offline in a browser, and wrote its own tools on the way, from the light calculation to a check that no bed blocks a door. With a real drone photo next to the 3D view, the other tools I found, and the mistakes I left in."
+mastodon: |-
+  The only plan of my house is a bad scan with holes in it. I gave it to Claude Opus 5.6 with ordinary photos: twenty minutes later I had clean plans and a 3D house to walk through in the browser. A drone photo next to the 3D view shows what is right. I also list what is still wrong, because I live there and I see every mistake.
+
+  #ThreeJS #3DModeling #ClaudeCode #AI
 ---
 
 My house was built in 1972. The previous owner renovated it around 2007 or 2008, and left us the only plan we have: a scanned A4 sheet with colours full of holes, dimensions too small to read, and a few figures added by pen. The cellar is counted in the total surface, but nobody drew it.

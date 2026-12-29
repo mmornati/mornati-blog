@@ -21,6 +21,10 @@ cover: cover.jpg
 showHero: true
 description: "A security bulletin on Monday, critical flaw, patch available; a ticket that says \"after the release\"; and two months later, a request on the customer portal that nobody recognises. In 2017 a credit bureau got the alert in March and was breached in May through the one portal nobody had patched, exposing 145 million people; in 2021, six months after the Log4Shell fix, attackers were still getting in through unpatched servers. Why the patch is a race you're in whether you like it or not, and the three things that win it: know where the component is, start with what faces the internet, and check what really runs."
 summary: "Most breaches don't need a new flaw, just an old one with a patch nobody installed. How a credit bureau and the Log4Shell aftermath showed it, why attackers read the same bulletins you do, and why \"deployed\" isn't \"running\"."
+mastodon: |-
+  Ordinary Attacks, episode 14: the bulletin arrives on day 1, the ticket says "after the release", and on day 62 someone else has read the bulletin too. Equifax was alerted in March 2017 and breached in May, through the one portal nobody had patched. Three things win that race, and "deployed" is not the same as "running".
+
+  #Cybersecurity #PatchManagement #DevOps
 ---
 
 {{< badge >}}Tech teams{{< /badge >}}

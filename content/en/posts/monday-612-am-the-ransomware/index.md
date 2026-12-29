@@ -21,6 +21,10 @@ cover: cover.jpg
 showHero: true
 description: "Monday, 6:12 am, at a small town hall: none of the shared folders open, each holds the same note asking for €80,000, and something is still running on the network. In 2021 a major US fuel pipeline stopped for days after attackers came in through an old remote access protected by a single password; in 2024, France's cyber agency handled 218 incidents at local authorities, about 18 a month. Why ransomware is the last step of an attack that started weeks before, what to do in the first hour, and the two things that decide how Monday ends."
 summary: "The ransom note is the end of the story, not the beginning: weeks before, someone came in through a forgotten access, explored, and went after the backups. What happened at a US pipeline and in French town halls, what to do in the first hour (unplug, don't switch off, call), and why a backup out of reach and a plan on paper decide everything."
+mastodon: |-
+  Ordinary Attacks, episode 9: Monday, 6:12 am, a small town hall, and every shared folder holds the same ransom note. The note is the end of the story: the attackers came in weeks before. In 2021 a US fuel pipeline stopped for days because of one old VPN account with a single password. What to do in the first hour, and what decides how Monday ends.
+
+  #Cybersecurity #Ransomware #Backup
 ---
 
 {{< badge >}}For everyone{{< /badge >}}

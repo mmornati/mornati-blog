@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "You want two concert tickets; the page asks you to prove you're not a robot, then to finish the check by pressing Windows and R, then Ctrl and V, then Enter; the page had quietly copied a command, and by pasting it you installed a password thief yourself. Microsoft first saw this \"ClickFix\" trick in 2024 in emails with fake error pages; since then it has spread to fake robot checks on real, hacked websites. Why a website asks your hands to do what it can't do itself, and the one rule that stops it: no real check ever asks you to paste something into your computer."
 summary: "A fake \"I'm not a robot\" box that asks you to press three key combinations is not checking you, it's using you. How the trick works, why it gets past protections, and the one rule to remember."
+mastodon: |-
+  Ordinary Attacks, episode 22: a robot check asks you to press Windows and R, then Ctrl and V, then Enter. You have just installed a password thief with your own hands. The trick is called ClickFix, and it also runs on real sites that were hacked. One rule stops it: no real check asks you to paste something into your computer.
+
+  #Cybersecurity #ClickFix #Malware
 ---
 
 {{< badge >}}For everyone{{< /badge >}}

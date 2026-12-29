@@ -20,6 +20,10 @@ cover: cover.jpg
 showHero: true
 description: "Four years ago, a free copy of a paid program on a family computer; in the background, a small program copied every saved password, including a work account; four years later, someone logs in with it, and it still works. That's how about 165 customers of a cloud data platform were robbed in 2024, with passwords from infections going back to 2020, on accounts without a second step. How infostealers work, why a stolen password doesn't expire on its own, and the three locks that close the door: a second step everywhere, devices you control, and passwords that change after an infection."
 summary: "Infostealers don't break anything: they quietly take what your browser keeps, and the bundle waits on the market for years. How old infections fed the 2024 data thefts on a cloud platform, why nearly half the infected machines holding work logins weren't company devices, and how to make an old password useless."
+mastodon: |-
+  Ordinary Attacks, episode 18: a cracked program on the family computer copies every password saved in the browser. Four years later, one still opens a work account. In 2024 about 165 organisations using Snowflake were notified after thefts that mostly used passwords stolen this way, some since 2020. Three locks make an old password useless.
+
+  #Cybersecurity #Infostealer #MFA
 ---
 
 {{< badge >}}At work{{< /badge >}}

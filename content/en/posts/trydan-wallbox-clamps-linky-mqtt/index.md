@@ -24,6 +24,10 @@ description: "On 23 December the house went dark during a charge: 42 A on a sing
 summary: "Clamps that read 12% too low during a charge since the first day, and a daytime reading that drops on 9 January 2026. A power cut that came from one phase, not from the total. V2C support advising another source of measurement. And the fix: Home Assistant reads the Linky over Zigbee, works out real watts and publishes them over MQTT for the wallbox. With the trap of VA taken for watts, what other users do, and what is not tested yet."
 projects:
 - home-energy
+mastodon: |-
+  On 23 December the house went dark while the car was charging: 42 A on a single phase, and a wallbox that thought it had room. Twenty months of readings show its clamps read 12% too low during a charge, since the first month. So I replaced them with the smart meter itself, read by Home Assistant and sent over MQTT.
+
+  #HomeAssistant #EVCharging #MQTT #Zigbee
 ---
 
 On 23 December, around 14:01, the house went dark. The car had just started charging.

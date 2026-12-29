@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "You park in a hurry; on the meter, a sticker says scan to pay, no app needed; the page looks official, you enter your plate and your card, two euros, paid; the sticker was put there that morning, the meter never saw your payment, and someone else now has your card. In 2024 and 2025, towns from Nice to Geneva found fake QR stickers on their meters, and Monaco reminded drivers that none of its 86 meters has a real QR code. Why a QR code is just a link you can't read, why a sticker costs nothing, and the two-second check that stops it."
 summary: "A QR code is a link written so that only your phone can read it, and a sticker lets anyone put their link over the real one. Fake parking meter codes across Europe, and the habits that make them harmless: touch the code, read the address, use the official app."
+mastodon: |-
+  Ordinary Attacks, episode 26: a sticker on the parking meter says "scan to pay". You pay two euros, the meter never sees them, and someone else has your card. Monaco had to remind drivers that none of its 86 meters has a real QR code. A QR code is a link you can't read, so read the address before you type anything.
+
+  #Cybersecurity #Quishing #QRCode
 ---
 
 {{< badge >}}For everyone{{< /badge >}}

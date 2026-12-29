@@ -20,7 +20,7 @@ The argument is the post file, e.g. `content/en/posts/<folder>/index.md`. Withou
    It lists every open item with its block, and the translations of the post.
 2. **Read the whole post** (and its translations) before changing anything: a comment often affects
    more than its block (a renamed term, a removed claim repeated in the summary, the front matter
-   `description`/`summary`/`keyfigure`).
+   `description`/`summary`/`keyfigure`, and `mastodon`, the announcement, in the English post only).
 3. **Apply everything**, in the source post:
    - *comment*: do what it asks. "Selected words" tell you exactly where. A comment on the whole post
      can touch any part, front matter included.

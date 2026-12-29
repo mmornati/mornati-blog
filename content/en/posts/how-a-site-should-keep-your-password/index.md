@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "One day, a copy of a site's user table leaves the building: a backup, an old export, a log file. Everything then depends on one column: in plain text the passwords are read in a second, as a slow, salted fingerprint they take years. In 2024 a social network was fined 91 million euros in Europe for passwords kept in plain text on internal systems, and in 2022 a password manager lost backups of its customers' vaults. How a site should keep your password (a fingerprint, salted, slow on purpose), and what you can do on your side."
 summary: "A site should never keep your password, only a slow, salted fingerprint of it. A 91-million-euro fine for plain-text passwords, a password manager's stolen vault backups, and the storage rules that make a leaked copy almost useless."
+mastodon: |-
+  Ordinary Attacks, episode 32: a copy of the user table leaves the building, and everything depends on one column. In plain text the passwords are read in a second; as a slow, salted fingerprint, they take years. Meta was fined 91 million euros in 2024 for plain text ones. A site that can email you your password is doing it wrong.
+
+  #Cybersecurity #Passwords #AppSec
 ---
 
 {{< badge >}}Tech teams{{< /badge >}}

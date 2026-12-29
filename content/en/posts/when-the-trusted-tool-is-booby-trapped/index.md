@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "Your application is not only your code: it's hundreds of pieces written by others, and you trust them because everyone uses them. That's exactly why an attacker would rather trap one piece. In 2024 a Linux compression library hid a back door added by a contributor trusted for two years; in 2025 a build tool used in more than 23,000 projects was changed overnight and printed their secret keys into the logs. How the software supply chain gets trapped, why a version label is not a guarantee, and what to pin, list and limit."
 summary: "A back door in a Linux library caught by half a second, a build tool used by 23,000 projects that started leaking secrets overnight, a self-replicating worm in npm. Why trusted pieces get trapped, and how pinning, an inventory and fewer secrets limit the damage."
+mastodon: |-
+  Ordinary Attacks, episode 33: your application is mostly code written by others. In 2024 a back door in the xz library was caught because SSH logins took half a second too long. In 2025 a GitHub Action used by 23,000 repositories started printing secrets into the logs. A version label can be moved, a fingerprint can't.
+
+  #Cybersecurity #SupplyChain #OpenSource #DevSecOps
 ---
 
 {{< badge >}}Tech teams{{< /badge >}}

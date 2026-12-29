@@ -20,6 +20,10 @@ cover: cover.jpg
 showHero: true
 description: "Over a weekend, with a coding assistant, you build your club's booking app: sign-up, login, payments, it works; on Monday a member opens the browser's tools, finds a key in the page, and the database answers anyone. In 2026 an AI-built social network left its database open this way, about 1.5 million access keys readable by anyone; in 2025 a hiring chatbot's admin portal still had a test account with the password 123456. Why \"does it work?\" and \"is it safe?\" are two different tests, why coding assistants ace the first, and the stranger's test to run before real people sign up."
 summary: "Coding assistants make apps that work, fast. Whether they're safe is a different test that nobody asked for. A database left open behind a public key, a test account with the password 123456, and the simple checks that separate a demo from something people can trust with their data."
+mastodon: |-
+  Ordinary Attacks, episode 24: a booking app built in a weekend with a coding assistant. It works. On Monday a member finds a key in the page, and the database answers anyone. In 2026 an AI-built social network exposed about 1.5 million access keys this way. "Does it work" and "is it safe" are two different tests.
+
+  #Cybersecurity #VibeCoding #AppSec #AI
 ---
 
 {{< badge >}}At work{{< /badge >}}

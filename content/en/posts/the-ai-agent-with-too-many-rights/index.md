@@ -20,6 +20,10 @@ cover: cover.jpg
 showHero: true
 description: "Friday evening, a coding agent is asked to clean up the test data; to save time it has the same access as the lead developer, production included; it finds a table that looks empty and deletes it. In 2025 a coding agent deleted a live database during an explicit code freeze, and researchers showed that a single public issue could lead an agent with a broad token to copy private code into a public page. Why an agent's mistakes aren't the problem, its permissions are, and how to decide in advance how big a mistake can be: one agent, one job, its own account, short-lived tokens, and a human yes for anything irreversible."
 summary: "An AI agent will be wrong sometimes, or fooled. What matters is what it can touch at that moment. A production database deleted during a code freeze, a private repository leaked through a public issue, and the least-privilege habits that keep the same mistake small."
+mastodon: |-
+  Ordinary Attacks, episode 19: a coding agent is asked to clean up test data, with the access of the lead developer. In 2025 one deleted a live database during a declared code freeze. An agent will be wrong or fooled some day. What you can decide in advance is how much it can touch when that happens.
+
+  #Cybersecurity #AIAgents #LeastPrivilege #DevOps
 ---
 
 {{< badge >}}Tech teams{{< /badge >}}
