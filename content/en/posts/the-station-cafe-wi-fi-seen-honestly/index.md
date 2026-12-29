@@ -20,6 +20,10 @@ cover: cover.jpg
 showHero: true
 description: "Twenty minutes before the train, two networks in the station café, Café Guest and Café Guest 5G, and a welcome page that asks you to sign in with your email account; except the café never created that network. An honest look at public Wi-Fi: thanks to encryption, a neighbour sees the names of the sites you visit, not what you read or type; the real risks are elsewhere, like the fake networks a man was charged over in Australia in 2024, which asked airport and plane passengers for their email logins. Why \"never use public Wi-Fi\" is outdated advice, and the one rule that replaces it."
 summary: "\"Never use public Wi-Fi\" was good advice in 2010. Today almost everything is encrypted, and the real dangers are a twin network that asks for your password, a folder shared with the whole room, and a laptop that joins anything with a familiar name."
+mastodon: |-
+  Ordinary Attacks, episode 17: "never use public Wi-Fi" was good advice in 2010. Today almost everything is encrypted, and the neighbour sees which sites you visit, not what you read there. The real danger is the twin network whose welcome page asks for your email password. One rule replaces the old advice.
+
+  #Cybersecurity #WiFi #Privacy #Phishing
 ---
 
 {{< badge >}}For everyone{{< /badge >}}

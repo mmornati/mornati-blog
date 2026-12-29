@@ -4,7 +4,8 @@
 Usage: mastodon_post.py <old-urls.txt> <new-urls.txt>
        mastodon_post.py --new <old-urls.txt> <new-urls.txt>   (prints the articles to announce)
        mastodon_post.py --urls <article-url>...   (announces these articles)
-       mastodon_post.py --check [article-url]   (checks the secrets, posts nothing)
+       mastodon_post.py --check [article-url]   (checks the token and prints a toot, posts nothing)
+       mastodon_post.py --lint   (checks the messages written in the posts, needs no network)
 
 Both files come from scripts/ci/sitemap_urls.sh, taken before and after the
 deploy (the same pair indexnow.py uses). For every new English article URL:
@@ -13,16 +14,23 @@ deploy (the same pair indexnow.py uses). For every new English article URL:
 
 1. wait until the page answers 200 (Coolify pulls the `deploy` branch a bit
    after the push, and Mastodon builds the link card when the toot is posted);
-2. read the article from the live page and ask Claude for a short toot;
+2. take the message written with the article: the `mastodon` field in the front
+   matter of the English post, read from the checkout;
 3. post it, with the link appended by this script so it is always there.
 
+The message is reviewed with the article, in its pull request:
+
+    mastodon: |-
+      One or two sentences on what the article brings.
+
+      #HomeAssistant #SelfHosting
+
+A post without a message is announced with its title and description.
 One toot per article: the French and Italian versions are not announced.
 
 Environment:
   MASTODON_TOKEN      access token with the write:statuses scope (required to post)
   MASTODON_INSTANCE   default https://mastodon.social
-  ANTHROPIC_API_KEY   when missing or when Claude fails, the toot falls back to
-                      the article title and description
   MASTODON_DRY_RUN=1  print the toots instead of posting them
   MASTODON_MAX_POSTS  safety cap per deploy (default 3): above it nothing is
                       posted, since that means the "before" list was empty or wrong
@@ -36,71 +44,77 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from html.parser import HTMLParser
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scheduled_posts import FM_RE, ROOT, parse_post, unquote  # noqa: E402
 
 HOST = "blog.mornati.net"
 INSTANCE = os.environ.get("MASTODON_INSTANCE", "https://mastodon.social").rstrip("/")
-MODEL = "claude-opus-5-5"
 TOOT_LIMIT = 500
 URL_WEIGHT = 23  # Mastodon counts every link as 23 characters
-MAX_ARTICLE_CHARS = 60000
+MAX_HASHTAGS = 4
 USER_AGENT = "mornati-blog-ci/1.0 (+https://blog.mornati.net/)"
 
-SYSTEM_PROMPT = """You write the Mastodon post that announces a new article on Marco Mornati's personal tech blog (self-hosting, home automation, open source, AI tooling).
-
-Read the article, then write the post in English, in the first person, as Marco:
-- one or two short sentences that say what the article is about and why it is worth reading: the concrete problem, the result or the surprise. Be specific, use the article's own facts and numbers.
-- no hype, no marketing words ("game-changer", "dive into", "unlock", "excited to share"), no emoji, no exclamation marks, no question to the reader.
-- end with 2 to 4 hashtags in CamelCase on their own line, taken from the article's topics (for example #HomeAssistant #SelfHosting).
-- do not write the link: it is added after your text.
-- at most 380 characters in total, hashtags included.
-
-Reply with the post text only, nothing before or after it."""
-
-
-class ArticleParser(HTMLParser):
-    """Collects the meta tags and the visible text of <article>."""
-
-    SKIP = {"script", "style", "noscript", "svg", "nav", "aside", "footer", "button"}
+class MetaParser(HTMLParser):
+    """Collects the meta tags of a page."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.meta = {}
         self.tags = []
-        self.text = []
-        self.article_depth = 0
-        self.skip_depth = 0
 
     def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
-        if tag == "meta":
-            key = a.get("property") or a.get("name")
-            if key == "article:tag":
-                self.tags.append(a.get("content", ""))
-            elif key and key not in self.meta:
-                self.meta[key] = a.get("content", "")
+        if tag != "meta":
             return
-        if tag == "article":
-            self.article_depth += 1
-        elif self.article_depth and tag in self.SKIP:
-            self.skip_depth += 1
-        if self.article_depth and tag in {"p", "li", "h1", "h2", "h3", "h4", "pre", "tr", "br"}:
-            self.text.append("\n")
+        a = dict(attrs)
+        key = a.get("property") or a.get("name")
+        if key == "article:tag":
+            self.tags.append(a.get("content", ""))
+        elif key and key not in self.meta:
+            self.meta[key] = a.get("content", "")
 
-    def handle_endtag(self, tag):
-        if tag == "article" and self.article_depth:
-            self.article_depth -= 1
-        elif self.article_depth and tag in self.SKIP and self.skip_depth:
-            self.skip_depth -= 1
 
-    def handle_data(self, data):
-        if self.article_depth and not self.skip_depth:
-            self.text.append(data)
+def front_message(text):
+    """The `mastodon` block of a post's front matter; None when the field is absent.
 
-    def article_text(self):
-        raw = "".join(self.text)
-        lines = (re.sub(r"[ \t]+", " ", ln).strip() for ln in raw.splitlines())
-        return "\n".join(ln for ln in lines if ln)
+    Only the `|-` block form is read (no YAML library on the runner); any other
+    form gives "", which --lint reports.
+    """
+    fm = FM_RE.match(text)
+    if not fm or not re.search(r"^mastodon:", fm.group(1), re.M):
+        return None
+    m = re.search(r"^mastodon: *\|-?[ \t]*\n((?:(?:  .*|[ \t]*)(?:\n|\Z))+)", fm.group(1), re.M)
+    if not m:
+        return ""
+    return "\n".join(ln[2:].rstrip() for ln in m.group(1).splitlines()).strip()
+
+
+def english_posts():
+    """(path, slug, post, message) of every English post in the checkout."""
+    for index in sorted((ROOT / "content/en/posts").glob("*/index.md")):
+        path, text = index.relative_to(ROOT).as_posix(), index.read_text(encoding="utf-8")
+        post = parse_post(path, text)
+        if post:
+            slug = re.search(r"^slug: *(.+)$", FM_RE.match(text).group(1), re.M)
+            yield path, unquote(slug.group(1)) if slug else post.folder, post, front_message(text)
+
+
+def written_toot(url):
+    """The message written for this article URL, or None when it cannot be used."""
+    wanted = url.rstrip("/").rsplit("/", 1)[-1]
+    for path, slug, _, message in english_posts():
+        if slug != wanted:
+            continue
+        problems = message_problems(message) if message is not None else ["no `mastodon` message"]
+        if problems:
+            print(f"  {path}: {'; '.join(problems)}: using the title and description")
+            return None
+        return message
+    print(f"  no post with the slug {wanted}: using the title and description")
+    return None
 
 
 def read_urls(path):
@@ -147,7 +161,7 @@ def wait_for_live(url, timeout_s=900, step_s=20):
 
 
 def parse_article(page):
-    p = ArticleParser()
+    p = MetaParser()
     p.feed(page)
     return {
         "type": p.meta.get("og:type", ""),
@@ -155,7 +169,6 @@ def parse_article(page):
         "title": html.unescape(p.meta.get("og:title", "")),
         "description": html.unescape(p.meta.get("og:description", "")),
         "tags": [t for t in p.tags if t],
-        "text": p.article_text(),
     }
 
 
@@ -183,57 +196,37 @@ def fallback_toot(article):
     return body + (f"\n\n{tags}" if tags else "")
 
 
-def claude_toot(article, url):
-    """Ask Claude for the toot body; None when it cannot be used."""
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("  ANTHROPIC_API_KEY not set: using the fallback text")
-        return None
-    try:
-        import anthropic
-    except ImportError:
-        print("  anthropic SDK not installed: using the fallback text")
-        return None
+def message_problems(message):
+    """What prevents a written message from being posted as it is."""
+    if not message:
+        return ["the `mastodon` field must be a `|-` block with some text"]
+    out = []
+    if re.search(r"https?://", message):
+        out.append("contains a link (it is added when posting)")
+    weight = toot_weight(message) + 2 + URL_WEIGHT
+    if weight > TOOT_LIMIT:
+        out.append(f"{weight} characters with the link, the limit is {TOOT_LIMIT}")
+    return out
 
-    text = article["text"]
-    if len(text) > MAX_ARTICLE_CHARS:
-        print(f"  article is {len(text)} chars; sending the first {MAX_ARTICLE_CHARS}")
-        text = text[:MAX_ARTICLE_CHARS]
-    user = (
-        f"Title: {article['title']}\n"
-        f"URL: {url}\n"
-        f"Tags: {', '.join(article['tags'])}\n"
-        f"Description: {article['description']}\n\n"
-        f"<article>\n{text}\n</article>"
-    )
-    client = anthropic.Anthropic()
-    try:
-        resp = client.beta.messages.create(
-            model=MODEL,
-            max_tokens=4000,
-            system=SYSTEM_PROMPT,
-            output_config={"effort": "low"},
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-            messages=[{"role": "user", "content": user}],
-        )
-    except anthropic.APIStatusError as e:
-        print(f"  Claude API error {e.status_code}: {e.message}")
-        return None
-    except anthropic.APIConnectionError as e:
-        print(f"  Claude connection error: {e}")
-        return None
 
-    if resp.stop_reason != "end_turn":
-        print(f"  Claude stopped with {resp.stop_reason}: using the fallback text")
-        return None
-    body = "".join(b.text for b in resp.content if b.type == "text").strip()
-    body = re.sub(r"https?://\S+", "", body).strip()  # the link is ours to add
-    if not body:
-        return None
-    if toot_weight(f"{body}\n\n{url}") > TOOT_LIMIT:
-        print(f"  Claude's text is too long ({len(body)} chars): using the fallback text")
-        return None
-    return body
+def lint():
+    """--lint: every waiting post has a message, and every message can be posted."""
+    now, errors, count = datetime.now(timezone.utc), [], 0
+    for path, _, post, message in english_posts():
+        if message is None:
+            if not post.draft and post.date and post.date > now:
+                errors.append(f"{path}: waiting to be published without a `mastodon` message")
+            continue
+        count += 1
+        problems = message_problems(message)
+        tags = re.findall(r"(?<!\S)#\w+", message)
+        if message and not 1 <= len(tags) <= MAX_HASHTAGS:
+            problems.append(f"{len(tags)} hashtags, expected 1 to {MAX_HASHTAGS}")
+        errors += [f"{path}: {p}" for p in problems]
+    for e in errors:
+        print(f"::error::{e}" if os.environ.get("GITHUB_ACTIONS") else e)
+    print(f"{count} Mastodon message(s) checked, {len(errors)} problem(s)")
+    return 1 if errors else 0
 
 
 def post_toot(status, url):
@@ -292,7 +285,7 @@ def check_token():
 
 
 def check(url=None):
-    """--check: validate the token, then write (not post) the toot for an article."""
+    """--check: validate the token, then print (not post) the toot of an article."""
     ok = check_token()
     if not url:
         feed = fetch(f"https://{HOST}/rss.xml")
@@ -300,11 +293,7 @@ def check(url=None):
         url = next((u for u in links if u != f"https://{HOST}/"), None)
     print(f"Sample article: {url}")
     article = parse_article(fetch(url))
-    body = claude_toot(article, url)
-    if body is None:
-        print("Claude: no usable text (see above)")
-        ok = False
-        body = fallback_toot(article)
+    body = written_toot(url) or fallback_toot(article)
     status = f"{body}\n\n{url}"
     print(f"Toot ({toot_weight(status)}/{TOOT_LIMIT} chars), not posted:\n---\n{status}\n---")
     return 0 if ok else 1
@@ -335,7 +324,7 @@ def announce(urls):
         if article["type"] != "article" or article["section"] != "posts":
             print(f"  not a post (og:type={article['type']}, section={article['section']}): skipped")
             continue
-        body = claude_toot(article, url) or fallback_toot(article)
+        body = written_toot(url) or fallback_toot(article)
         status = f"{body}\n\n{url}"
         print("  ---\n" + "\n".join("  " + ln for ln in status.splitlines()) + "\n  ---")
         if dry:
@@ -346,6 +335,8 @@ def announce(urls):
 
 
 def main(argv):
+    if argv[1:] == ["--lint"]:
+        return lint()
     if len(argv) >= 2 and argv[1] == "--check":
         return check(argv[2] if len(argv) > 2 else None)
     if len(argv) >= 2 and argv[1] == "--urls":
@@ -359,7 +350,7 @@ def main(argv):
             print(url)
         return 0
     if len(argv) != 3:
-        print("\n".join(__doc__.strip().splitlines()[2:6]), file=sys.stderr)
+        print("\n".join(__doc__.strip().splitlines()[2:7]), file=sys.stderr)
         return 2
     old, new = read_urls(argv[1]), read_urls(argv[2])
     urls = candidate_urls(new - old)

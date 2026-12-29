@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "On the security screen, hundreds of alerts scroll by, like every night; one is red, malware, highest severity; someone sees it and passes it on, nobody acts, and three weeks later millions of bank cards are gone. In 2013 a large US retailer's brand-new detection tool raised the alarm several times; the alerts were escalated, then left without action, and about 40 million cards were stolen. Why an alert with no owner is just information, how the real one drowns in noise, and what makes a good alert: rare, clear, with a name and a first action."
 summary: "The tool rang, the alert was seen, forwarded, and nobody acted. Why detection without response changes nothing, how alert noise and missing owners let the important one slip by, and how to build fewer alerts that someone actually acts on."
+mastodon: |-
+  Ordinary Attacks, episode 30: one red line among hundreds of alerts. Someone sees it, forwards it, and nobody acts. In 2013 the new detection tool at Target raised the alarm several times before 40 million cards were gone. An alert without an owner is just information. A good one is rare, clear, and has a name and a first action.
+
+  #Cybersecurity #BlueTeam #Monitoring
 ---
 
 {{< badge >}}Tech teams{{< /badge >}}

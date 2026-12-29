@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "A great remote candidate: a strong CV, a smooth video interview, good references. On Monday the company ships the laptop, to an address that changed at the last minute. Except the colleague doesn't exist: the face, the name and the history were borrowed. In 2024 a security company told how the laptop of such a new hire tried to load malicious software within minutes, and in 2025 the FBI warned that fake remote employees, once found out, demanded ransoms for stolen data. How fake hires get through, the small signs, and the checks that stay kind."
 summary: "Fake remote employees with borrowed identities get hired, receive a laptop and the access that comes with it. What a security company and the FBI saw, why remote hiring has gaps, and the identity, shipping and access checks that close them without turning onboarding into an interrogation."
+mastodon: |-
+  Ordinary Attacks, episode 34: a strong CV, a smooth video interview, good references, and the new colleague doesn't exist. In 2024 the security company KnowBe4 told how it had hired one: the laptop tried to load malware shortly after it was switched on. The small signs, and the checks that stay kind.
+
+  #Cybersecurity #RemoteWork #Hiring
 ---
 
 {{< badge >}}At work{{< /badge >}}

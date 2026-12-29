@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "Friday, 6 p.m.: the team confirms that customer data has left the building. The question is no longer how, but who to tell, what to say, and by when, and the clock has already started. In 2023 a flaw in a file transfer product hit thousands of organisations, many of which learned about it from a supplier weeks later; in 2026 two French telecom operators were fined 42 million euros, partly because the emails sent to their customers didn't say enough. The 72-hour rule, the message that actually helps people, and the plan to write before you need it."
 summary: "After a data leak, who must be told, how fast, and with which words: the 72 hours to the authority, informing people without delay, a supplier's breach that becomes yours, and a 42-million-euro fine that also judged the customer emails. And the plan to prepare while everything is calm."
+mastodon: |-
+  Ordinary Attacks, episode 36: Friday, 6 pm, customer data has left the building and the 72-hour clock has started. In 2026 two French operators were fined 42 million euros, and the regulator also faulted the emails sent to customers. Who to tell, what a useful message says, and the plan to write while everything is calm.
+
+  #Cybersecurity #GDPR #DataBreach
 ---
 
 {{< badge >}}At work{{< /badge >}}

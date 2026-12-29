@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "The last episode of the series. Thirty-six real cases (fake texts, cloned voices, open cloud cupboards, trapped tools, forgotten doors) and behind each one, no genius: an ordinary trick on an ordinary day. That's the good news: if the attacks are ordinary, the defence can be too. The two habits that came back again and again, your house defended room by room, and three things to do this weekend."
 summary: "The series finale: what 36 real cases have in common, the two habits that would have stopped or limited most of them, a home checklist room by room (accounts, devices, messages, family, memories), and three things to do this weekend."
+mastodon: |-
+  Ordinary Attacks, the last episode. Thirty-six real cases, and behind each one no genius, only an ordinary trick on an ordinary day. So the defence can be ordinary too. The two habits that would have stopped or limited most of them, your house room by room, and three things to do this weekend.
+
+  #Cybersecurity #Privacy #MFA #Backup
 ---
 
 {{< badge >}}For everyone{{< /badge >}}

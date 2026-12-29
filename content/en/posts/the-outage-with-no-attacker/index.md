@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "Friday morning, every check-in screen at the airport turns blue, then the clinic's, then the bank's, and nobody broke in: a security update pushed to every machine at once made them all fall at once. In July 2024, one faulty content file from a security vendor crashed about 8.5 million Windows computers, each to be repaired by hand, often with a recovery key stored on a machine that was down too. Why availability is part of security, why rings beat \"everyone at once\", and the question every team should answer before that day: if everything is down, how do we keep working?"
 summary: "Not every incident has an attacker. A security update that crashed 8.5 million computers in a morning, recovery keys locked inside the machines that needed them, and how rings, a paper fallback and a rehearsed plan turn \"everything stops\" into \"some things slow down\"."
+mastodon: |-
+  Ordinary Attacks, episode 21: every screen at the airport turns blue, then at the clinic, then at the bank, and nobody broke in. In July 2024 one faulty CrowdStrike file crashed about 8.5 million Windows machines, many repaired by hand. Why updates should go out in rings, and the question to settle before that day.
+
+  #Cybersecurity #Resilience #SysAdmin
 ---
 
 {{< badge >}}At work{{< /badge >}}

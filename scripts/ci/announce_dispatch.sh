@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Ask GitHub to announce on Mastodon the articles a CircleCI publication added: the toot is
-# written and posted by .github/workflows/mastodon-announce.yml, where the Mastodon and
-# Anthropic secrets live, so CircleCI only needs a token allowed to dispatch that workflow.
+# Ask GitHub to announce on Mastodon the articles a CircleCI publication added: the toot,
+# written in the post, is sent by .github/workflows/mastodon-announce.yml, where the Mastodon
+# secret lives, so CircleCI only needs a token allowed to dispatch that workflow.
 #
 #   announce_dispatch.sh <old-urls.txt> <new-urls.txt>
 #

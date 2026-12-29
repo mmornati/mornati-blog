@@ -20,6 +20,10 @@ cover: cover.jpg
 showHero: true
 description: "The cloud bill for the team's little AI prototype is usually twenty euros a month; this month it's in the thousands and still climbing, because a key forgotten in old code has been running paid AI models day and night for someone else. In 2024 researchers named it LLMjacking, with a worst-case estimate of more than 46,000 dollars a day. Why an API key is a tap whoever holds it can open, where keys leak, and why the real question is how much a key can spend before anyone notices."
 summary: "A key forgotten in an old prototype, found by a robot, resold, and used to run someone else's AI on your bill. LLMjacking, the researchers' worst-case estimates, and the habits that put a budget, an alert and an end date on every key."
+mastodon: |-
+  Ordinary Attacks, episode 28: a forgotten prototype costs twenty euros a month. This month it is in the thousands, because someone found its key and runs paid AI models on your account. Researchers call it LLMjacking, with a worst case above $46,000 a day. The useful question is how much a key can spend before anyone notices.
+
+  #Cybersecurity #LLMjacking #CloudSecurity
 ---
 
 {{< badge >}}Tech teams{{< /badge >}}

@@ -61,8 +61,12 @@ workflow (see `DEPLOYMENT.md` §7).
 2. Drop images next to it as `cover.{jpg,png,...}` (becomes the card image) and
    inline images in `static/images/<slug>/` — reference them as
    `/images/<slug>/...`
-3. Commit and push; CI builds, syncs images to Cloudinary, and redeploys.
-4. When you later rework a published post, add `lastmod: '<ISO date>'` to its
+3. In the English post, write the Mastodon announcement as a `mastodon: |-` block in
+   the front matter: 500 characters at most with the link (it counts for 23 and is
+   added when posting), 1 to 4 hashtags. Pull requests check it; by hand:
+   `python3 scripts/ci/mastodon_post.py --lint`.
+4. Commit and push; CI builds, syncs images to Cloudinary, and redeploys.
+5. When you later rework a published post, add `lastmod: '<ISO date>'` to its
    front matter: the post then shows "Updated <date>" next to its publication
    date (and `lastVerified` still drives the "last verified" note).
 

@@ -20,6 +20,10 @@ cover: cover.jpg
 showHero: true
 description: "Two years ago, marketing plugged a chat widget into the customer database with one click on \"Allow\"; tonight, at the widget's vendor, someone steals its access key; by morning every support ticket has been copied, including the ones where people pasted passwords. In 2013 a retail chain lost about 40 million cards through its refrigeration contractor's login; in 2025, tokens stolen from a chat tool's vendor opened the customer databases of many companies at once. Why every supplier with access holds one of your keys, and the three questions to ask about each one: what does it open, until when, and who would notice if it were used at night?"
 summary: "Your security doesn't stop at your own walls: it includes every key you've handed to a contractor, a SaaS app or an integration. A refrigeration contractor's login behind a 40-million-card theft, a chat connector that exported CRMs across companies, and how to keep a supplier's bad day from becoming yours."
+mastodon: |-
+  Ordinary Attacks, episode 20: two years ago someone clicked "Allow" to connect a chat widget to the customer database. Tonight its vendor gets robbed, and the key still works. In 2013 the way into Target, and 40 million cards, was the login of a refrigeration contractor. Three questions to ask about every key you handed out.
+
+  #Cybersecurity #SupplyChain #OAuth
 ---
 
 {{< badge >}}At work{{< /badge >}}

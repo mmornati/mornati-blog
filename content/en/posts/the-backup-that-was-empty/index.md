@@ -20,6 +20,10 @@ cover: cover.jpg
 showHero: true
 description: "A table deleted by mistake, no panic, there's a backup every night; except that every night for three weeks, the backup said \"done\" and saved nothing. In 2017 a shipping giant lost about 150 directory servers at once because they copied each other, and was saved by one in Ghana that a power cut had taken offline; the same year, a software company lost six hours of data because none of its backup methods worked when it needed them. Why a copy that syncs isn't a backup, what the 3-2-1 rule really asks, and why a backup only exists once you've restored it."
 summary: "Everyone has backups until the day they need one. A shipping giant saved by a power cut in Ghana, a software company whose safety nets all failed on the same day, and the simple habits that make a backup real: one copy out of reach, and a restore you've actually tried."
+mastodon: |-
+  Ordinary Attacks, episode 15: every night for three weeks the backup said "done" and saved nothing. In 2017 Maersk lost about 150 domain controllers at once, because they copied each other. One survived in Ghana, thanks to a power cut. Why a copy that syncs is not a backup, and why a backup only exists once you have restored it.
+
+  #Cybersecurity #Backup #SysAdmin
 ---
 
 {{< badge >}}At work{{< /badge >}}

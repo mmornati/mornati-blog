@@ -24,6 +24,10 @@ summary: "The same agent, the same tasks, one interface at a time: CLI, CLI with
 keyfigure: 'From 0.45x to 26x the tokens of the CLI, depending on the service'
 projects:
 - leanproxy-mcp
+mastodon: |-
+  Should an agent reach a service through its CLI or an MCP server? Most answers are impressions, so I built ifbench and ran the same agent on the same tasks 697 times. On Home Assistant the MCP server sends 26 times the tokens of the CLI. On Postgres both cost the same. I also thought my own proxy always paid off, and it doesn't.
+
+  #MCP #AIAgents #OpenSource #Benchmark
 ---
 
 "MCP is dead, long live the CLI." You have probably read that sentence this year, or its opposite. A coding agent like Claude Code or Copilot can reach GitHub in two ways: through GitHub's **MCP server**, or by running the `gh` command in a terminal, as you would. The same goes for a Postgres database, a browser, Home Assistant. Which one should you give it?

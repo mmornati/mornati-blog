@@ -20,6 +20,10 @@ cover: cover.jpg
 showHero: true
 description: "An email says your tennis licence expires and asks for three euros; your name, your club, it looks right, but it was sent to the address you only ever gave the tennis federation, so you know at once it isn't them and that their file has leaked. In 2024 a French retailer lost the contact details of about 1.5 million customers, in 2026 the French Tennis Federation about 1.2 million members, and targeted phishing followed months later. How an email alias per site turns you into a leak detector: you see which site leaked, you switch off that one address, and nothing else changes."
 summary: "Leaks are not your fault, but you can make them harmless. One email alias per site tells you which company leaked your details, makes phishing that uses them easy to spot, and lets you close that door in one click without changing anything else."
+mastodon: |-
+  Ordinary Attacks, episode 23: an email says your tennis licence expires. It was sent to an address you only ever gave to the tennis federation, so you know at once that their file has leaked. One email alias per site tells you who lost your details, and lets you close that door without changing anything else.
+
+  #Cybersecurity #EmailAlias #Privacy #Phishing
 ---
 
 {{< badge >}}For everyone{{< /badge >}}

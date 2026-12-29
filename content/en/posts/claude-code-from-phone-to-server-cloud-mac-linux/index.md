@@ -21,6 +21,10 @@ showHero: true
 description: "More and more often, I send a request to Claude from my phone without opening a PC. The cloud handles a large part of it, but it can't see my network, my services or my data. Here is how Claude Code moves from the cloud to one of my machines, how I turned a small headless Linux box into an always-available one (systemd service included), and where to put secrets so Claude can use them without reading them."
 summary: "Three ways to give Claude a real machine from a phone: a cloud session that borrows your computer, a project that sends a task to it, or a session opened directly on it. What each one needs, how to configure a cloud environment and its network secrets, how to run Remote Control as a permanent service on a headless Linux box, and the limits to know before letting an agent work in your home."
 keyfigure: 'One phone, one cloud, two machines'
+mastodon: |-
+  More and more often I send a request to Claude Code from my phone and never open a PC. The cloud does a lot, but it can't see my network, my logs or my data. Three ways to give it a real machine, how I run Remote Control as a systemd service on a small headless Linux box, and where to put the secrets.
+
+  #ClaudeCode #SelfHosting #Linux #AIAgents
 ---
 
 A year ago, asking a coding agent for something meant opening the laptop, opening a terminal, and going to the right folder. Today, more and more often, I don't open a PC at all. I type the request on my phone, put the phone away, and review the result later.

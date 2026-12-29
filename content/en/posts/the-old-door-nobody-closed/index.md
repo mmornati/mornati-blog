@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "You receive a link to your document, with a number at the end; out of curiosity you change one digit, and someone else's document opens: no password, no hacking, just a door nobody thought to lock. In 2019 a US title insurer left about 885 million documents one number away from each other, and in 2022 an Australian operator's forgotten interface exposed more than 9.5 million customers, according to the regulator. The two doors (a guessable link, an old entrance nobody watches) and the one question that closes both: does the system check who is asking, every time?"
 summary: "A link where changing one digit opens someone else's file, and an old interface nobody watches anymore. Two simple doors behind huge leaks, and the habit that closes them: check who is asking, on every request, at every door, old ones included."
+mastodon: |-
+  Ordinary Attacks, episode 29: you change one digit in a link and someone else's document opens. No hacking, just a door nobody locked. In 2019 a US title insurer left about 885 million documents one number away from each other. One question closes most of these doors: does the system check who is asking, on every request.
+
+  #Cybersecurity #AppSec #IDOR #API
 ---
 
 {{< badge >}}At work{{< /badge >}}

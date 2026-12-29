@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "In front of a bank's website stands a filter whose job is to stop bad requests, and to do it, it holds a key to the cloud; someone finds that the filter will fetch an internal address on request, gets its key, and that key opens every cupboard: hundreds of folders of customer files. In 2019 this exposed data on about 106 million people at a large US bank, and the regulator later fined it 80 million dollars. Why in the cloud the question isn't only who can reach a service but what its key opens if borrowed, and how one narrow role per service keeps a mistake on a single shelf."
 summary: "In the cloud, every service carries a key. One day, one of them will be borrowed. A firewall whose role could read every storage bucket, data on about 106 million people, an 80-million-dollar fine, and the least-privilege habits that keep a misconfiguration small."
+mastodon: |-
+  Ordinary Attacks, episode 25: a filter protects a bank's website, and its cloud role can also read every storage bucket. In 2019 that exposed data on about 106 million people at Capital One, and an $80 million fine followed. In the cloud, also ask what a service's key opens once someone borrows it.
+
+  #Cybersecurity #CloudSecurity #LeastPrivilege #IAM
 ---
 
 {{< badge >}}Tech teams{{< /badge >}}

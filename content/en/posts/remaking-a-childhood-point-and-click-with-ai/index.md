@@ -21,6 +21,10 @@ showHero: true
 keyfigure: '3 episodes, 4.7 million actions tried, 0 dead ends'
 description: "As a child, I loved point and click adventure games. I wanted to see if I could remake one with AI, by guiding it with my own ideas. The result is a free game in three episodes, in the browser. How to guide the AI, how the engine makes each new episode simpler, how a robot tries every action, and where this kind of game stands today."
 summary: "A village where it has been Tuesday for forty years, a hero who cannot lie, and a 1,800-line engine that knows nothing about the story. The Lost Property Office is my attempt to find the point and click games of my childhood again, with Claude to write, draw and code. The third episode needed 173 more lines in the engine. What has become easy, and what still isn't."
+mastodon: |-
+  As a child I loved point and click adventures, so I tried to make one with AI, guided by my own ideas. The hero returns lost objects and cannot lie: to say a lie, he first has to make it true. It is free, in the browser. How I guided the AI, an engine that knows nothing about the story, and a robot that tries every action.
+
+  #PointAndClick #GameDev #TypeScript #IndieDev
 ---
 
 When I was a child, I loved point and click adventure games. You click on everything, you pick up an absurd object, you try to use it on everyone, and you laugh at the answer.

@@ -19,6 +19,10 @@ cover: cover.jpg
 showHero: true
 description: "For weeks she has had a feeling: he always seems to know where she is; one evening her phone shows an alert, an unknown tag has been moving with her, and it is in the lining of her bag. In 2024 Apple and Google added the same unwanted-tracker alert to iPhone and Android, and in 2023 a single security vendor found stalkerware on the phones of 31,031 of its users. The three usual ways someone knows where you are (a tag, an app, a shared account), the signs, and why, when you are afraid, safety comes before the clean-up."
 summary: "A tag in a bag, an app nobody remembers installing, a shared account that still shares a location. How to recognise the signs that someone follows you through your devices, and why the right order is talk to someone, make a plan, and only then clean up."
+mastodon: |-
+  Ordinary Attacks, episode 27: for weeks she has felt that he always knows where she is. Then her phone reports an unknown tag moving with her. A tag, an app or a shared account: the three usual ways, and the signs. Removing it can warn the person who put it there, so the order matters: talk to someone, make a plan, then clean up.
+
+  #Stalkerware #Privacy #DigitalSafety
 ---
 
 {{< badge >}}For everyone{{< /badge >}}

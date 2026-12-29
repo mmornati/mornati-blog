@@ -23,6 +23,10 @@ showHero: true
 keyfigure: '1 row per second, 30 days back'
 description: "When I bought my XPENG G6, getting my own data out was \"neither planned nor expected\". Almost two years later I have three ways to do it: a dongle on the diagnostic port, the cloud behind the app, and the official export that the EU Data Act makes XPENG provide. What each one gives, what can break, and xpeng-bridge, the small open source program that brings them together."
 summary: "A WiCAN Pro dongle that empties itself when the car gets home, XPENG's cloud read live with a second account, and the official export: one row per second over 30 days, with no certificate and no hardware. Which data comes from where, why the position changes everything, what could stop tomorrow, and how to keep your history at home with a single Compose file."
+mastodon: |-
+  When I bought my XPENG G6, getting my own data out was "neither planned nor expected". Almost two years later I have three ways: a dongle on the diagnostic port, the cloud behind the app, and the official export of the EU Data Act, one row per second over 30 days, with no hardware. And xpeng-bridge, the open source tool that brings them together.
+
+  #XPENG #EV #DataAct #OpenSource
 ---
 
 You can read everything and its opposite about electric cars. Before buying my XPENG G6, I spent months researching. Since then, for almost two years: zero problems.

@@ -21,6 +21,10 @@ cover: cover.jpg
 showHero: true
 description: "One in the morning, fifteen sign-in requests on your phone, then a message from \"IT support\": just approve it and it will stop. In 2022, that's how an attacker got inside a major ride-hailing company; in 2025, fake meeting invitations had people type a \"meeting code\" on the real sign-in page and hand over their account, second factor included. What a second factor really proves, why some can be given away and others can't, and the two rules that close the gap: approve only what you started, never type a code someone sent you."
 summary: "Two-factor authentication stops most account takeovers, but not the ones where you're asked to help. The approve-button flood at a ride-hailing company in 2022, the fake meeting code of 2025, what a second factor really proves, and why passkeys and security keys are the ones you can't give away."
+mastodon: |-
+  Ordinary Attacks, episode 12: one in the morning, fifteen sign-in requests on your phone, then "IT support" asks you to approve just one. That is how an attacker got into Uber in 2022. A second factor proves you were there, not that you understood what you approved. Why a passkey can't be given away, and two rules to remember.
+
+  #Cybersecurity #MFA #Passkeys
 ---
 
 {{< badge >}}At work{{< /badge >}}

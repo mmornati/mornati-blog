@@ -20,6 +20,10 @@ cover: cover.jpg
 showHero: true
 description: "A message from the CEO about a confidential deal, a video call where the CEO, the finance director and a lawyer are on screen, and fifteen transfers to make today without telling anyone; except that everyone in the call is fake. In 2024 an employee of an engineering firm sent about $25 million this way; in 2025 the cloned voice of an Italian minister called business leaders for money, and one of them paid about a million euros. Why seeing is no longer proof, why the fraud always rides on a channel the fraudster controls, and the three habits that stop it: hang up, call back on a number you already have, and let a second person sign."
 summary: "A face and a voice can now be made from a few minutes of video. How a deepfaked video call cost a firm $25 million, how a cloned minister's voice raised a million euros, and why the answer isn't spotting the fake but checking on a channel you control."
+mastodon: |-
+  Ordinary Attacks, episode 16: a video call with the finance director and several colleagues, and everyone in it is fake except you. In 2024 an employee of the engineering firm Arup sent about $25 million after a call like that. The answer is not to spot the fake. It is to hang up and call back on a number you already have.
+
+  #Cybersecurity #Deepfake #SocialEngineering
 ---
 
 {{< badge >}}For everyone{{< /badge >}}

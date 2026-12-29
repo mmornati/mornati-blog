@@ -21,6 +21,10 @@ cover: cover.jpg
 showHero: true
 description: "Sunday evening, a notification: new sign-in to your camera account, from a city you've never been to. The camera watches the living room where the children play. In 2016, hundreds of thousands of cameras and video recorders were taken over with about sixty factory passwords and knocked major websites offline; in 2021, a single support account at a camera maker could see more than 150,000 customer cameras. The keys a home camera really has, the ones you control, and the five minutes that close most of them."
 summary: "A home camera has more keys than its owner thinks: the factory password, the account password, the shares nobody remembers, and the maker's own cloud. What happened with the 2016 camera botnet and the 2021 camera maker breach, and the five-minute routine that closes the doors you control."
+mastodon: |-
+  Ordinary Attacks, episode 11: Sunday evening, someone signs in to your living-room camera from a city you have never visited. In 2016 about sixty factory passwords were enough to take over hundreds of thousands of cameras and recorders. A home camera has more keys than its owner thinks. Five minutes close most of them.
+
+  #Cybersecurity #IoT #Privacy #SmartHome
 ---
 
 {{< badge >}}For everyone{{< /badge >}}

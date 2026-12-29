@@ -22,6 +22,10 @@ showHero: true
 keyfigure: '20.5 kWh/100 km below 5 °C, 15.2 above 20 °C'
 description: "A TeslaMate-style dashboard for my XPENG G6, in Home Assistant. Consumption by temperature and by speed, five fast charges compared, the cost of 100 km at home, the state of the battery after 35,000 km, and my driving measured every second. With the gaps in the data, and what it says about me."
 summary: "The cold adds a third to the consumption of my everyday drives. Between 30 and 100 km/h, speed changes almost nothing; at 120, it does. A battery at 9 °C still charges from 10 to 80% in 24 minutes. After 35,000 km, it has kept 99% of its health. My numbers, how they are computed, the ones I do not have, and why I am not showing my map."
+mastodon: |-
+  I wanted a TeslaMate for my XPENG G6, so I built the dashboard in Home Assistant. Below 5 °C my everyday drives use a third more than in mild weather. From 30 to 100 km/h the speed changes almost nothing, then the air takes over. The battery still reports 99% health after 35,000 km. With the gaps in my data, and why I don't show my map.
+
+  #XPENG #EV #HomeAssistant #TeslaMate
 ---
 
 On Monday I explained [how I get my XPENG's data](/getting-your-xpeng-data-three-ways/): a dongle, the cloud behind the app and the official export. Here is what I made of it, and above all what I learned.

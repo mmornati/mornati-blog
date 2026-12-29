@@ -21,6 +21,10 @@ cover: cover.jpg
 showHero: true
 description: "You ask your AI assistant to summarise your inbox; it reads everything, including an email you never opened, with a line in white text written for the assistant. In 2025, researchers showed that one such email could make a widely used workplace assistant leak internal information without a single click; in job applications, about one CV in a hundred now hides instructions for the AI that screens it. Why an AI can't reliably tell information from orders, and the three things you can limit: what it reads, what it can do, and where it can send."
 summary: "Indirect prompt injection, without jargon: an AI assistant reads an email, a web page or a CV, and treats a hidden line as an order. The zero-click workplace assistant flaw of 2025, the hidden lines in CVs, why there's no perfect filter, and the partitions that keep a fooled assistant from doing damage."
+mastodon: |-
+  Ordinary Attacks, episode 13: you ask an AI assistant to summarise your inbox, and one email holds a line in white text written for the assistant. In 2025 researchers showed that such an email could make Microsoft 365 Copilot leak internal data without a click. There is no perfect filter, but you can limit what it reads, does and sends.
+
+  #Cybersecurity #PromptInjection #AI
 ---
 
 {{< badge >}}At work{{< /badge >}}
