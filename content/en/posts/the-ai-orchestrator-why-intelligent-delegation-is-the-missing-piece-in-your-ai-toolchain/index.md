@@ -9,32 +9,34 @@ tags:
 - ai-routing
 date: '2026-06-28T08:56:01.627000+00:00'
 slug: the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain
+translationKey: the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain
+description: "No single AI model is the best at everything, nor worth its price for every task. How a small router can send each request to the right model, and what I learned by building AI Dispatch."
 ---
 ## 1\. Introduction: The Age of Model Abundance
 
-The AI assistant landscape in mid-2026 is one of abundance. According to McKinsey's *State of AI* report, 78% of organizations now use AI regularly, and the number of available models has exploded. Developers today face a bewildering zoo of choices: GPT‑4.1, Claude 4 Sonnet, DeepSeek‑V3, Gemini 2.5 Pro, Llama 4, Mistral Large 2, and dozens more. Each comes with its own strengths, price tag, and latency profile. The natural reaction is "choice paralysis" – picking the *right* model for a given task has become a non‑trivial problem in itself.
+The AI assistant landscape in mid-2026 is one of abundance. Most companies now use AI in one form or another, and the number of available models has exploded. Developers today face a bewildering zoo of choices: GPT‑4.1, Claude 4 Sonnet, DeepSeek‑V3, Gemini 2.5 Pro, Llama 4, Mistral Large 2, and dozens more. Each comes with its own strengths, price tag, and latency profile. The natural reaction is "choice paralysis" – picking the *right* model for a given task has become a non‑trivial problem in itself.
 
-The core problem is that no single model excels at everything. Using an expensive "super‑model" for every task—from formatting a docstring to debugging a memory leak—is wasteful and suboptimal. It drives up costs, increases latency, and often produces worse results than a purpose‑built specialist.
+The core problem is that no single model excels at everything. Using an expensive "super‑model" for every task—from formatting a docstring to debugging a memory leak—is wasteful and suboptimal. It drives up costs and increases latency, often without a better result.
 
-This post argues that **intelligent delegation**—model routing and orchestration—is the missing piece for cost‑effective, high‑quality AI development. Instead of forcing one model to handle all requests, we can build a lightweight "router" that dispatches each task to the model best suited for it. The result: lower costs, faster responses, and better quality. Let's explore how.
+This post argues that **intelligent delegation**—model routing and orchestration—is the missing piece for cost‑effective, high‑quality AI development. Instead of forcing one model to handle all requests, we can build a lightweight "router" that dispatches each task to the model best suited for it. The goal: lower costs and faster answers, with the same quality. Let's explore how.
 
 ## 2\. The Model Performance Reality
 
 ### 2.1. No Universal Champion
 
-Benchmarks reveal stark specialisation. On HumanEval (code generation), DeepSeek‑V3 and CodeLlama 70B outperform generalists like GPT‑4.1 and Claude 4 Sonnet by a significant margin. Yet on MMLU-Pro (knowledge and reasoning), the generalists lead, and on creative writing tasks, Claude 4 Sonnet consistently wins in LMSYS Chatbot Arena rankings (LMSYS, 2026). The data is clear: **task fit matters more than raw parameter count**. A 7B‑parameter model trained specifically on code can beat a 175B generalist on syntax formatting.
+Benchmarks do not show one model that wins everywhere, and the gaps are often smaller than the price differences. In [its own benchmark table](https://github.com/deepseek-ai/DeepSeek-V3), DeepSeek‑V3 scores 82.6 on HumanEval‑Mul (code generation), against 81.7 for Claude 3.5 Sonnet and 80.5 for GPT‑4o. On other tests of the same table, the order changes. **Task fit matters more than raw size.**
 
-Smaller, specialised models frequently outperform larger generalists in their niche. For example, on a task like "generate a JSON schema from a Python dataclass," CodeLlama 7B often produces more accurate and compact output than GPT‑4.1, while costing a fraction of the compute.
+And many daily tasks are not benchmark material at all. Generating a JSON schema from a Python dataclass, or reformatting a docstring, is well within the reach of a small model.
 
 ### 2.2. Cost Disparities
 
-The financial gap is enormous. Top‑tier models like GPT‑4.1 and Claude 4 Opus charge around $12 per million input tokens; workhorse models like GPT‑4o mini or Claude 3.5 Haiku cost $0.15 per million—an 80× difference (OpenRouter, 2026). According to recent industry statistics from Artificial Analysis, Anthropic's Claude models (Claude 4 Sonnet and Claude 4 Opus) are the most widely adopted in enterprise production environments, followed by OpenAI's GPT‑4.1 series. Simple tasks such as linting, boilerplate generation, or documentation formatting do not need frontier intelligence. Paying for a flagship model to auto‑complete a docstring is like using a Ferrari to pick up groceries.
+The financial gap is enormous. A frontier model like Claude Opus 4.8 costs [$5 per million input tokens](https://platform.claude.com/docs/en/about-claude/pricing), while a small one like GPT‑4o mini costs [$0.15](https://platform.openai.com/docs/pricing): about 33 times less. Simple tasks such as linting, boilerplate generation, or documentation formatting do not need frontier intelligence. Paying for a flagship model to auto‑complete a docstring is like using a Ferrari to pick up groceries.
 
-Delegating the right task to the right model can cut per‑token costs by one to two orders of magnitude. A recent academic study ([arXiv:2311.10466](https://arxiv.org/abs/2311.10466)) found that routing reduces LLM costs by 50–80% with negligible quality loss.
+Research on routing points the same way. [RouteLLM](https://arxiv.org/abs/2406.18665) trains a router to choose between a strong and a weak model, and cuts costs by more than two times in some cases without hurting quality. [FrugalGPT](https://arxiv.org/abs/2305.05176) uses a cascade of models, and matches the best single model with up to 98% less cost on its test sets.
 
 ### 2.3. Latency vs. Accuracy Trade‑Offs
 
-Lightweight models respond in under one second; flagship models can take three to five times longer. In a real‑time chat setting, this delay is noticeable and frustrating. Yet many tasks—like generating a short commit message or reformatting a function—don't need the latency penalty of a heavy model. By routing quick tasks to fast models and complex reasoning to slower, powerful ones, average response time drops dramatically. Early user studies show a 40–60% reduction in perceived wait time for typical development workflows.
+Lightweight models usually answer faster than flagship models, above all when the flagship model "thinks" before it answers. In a real‑time chat, this delay is noticeable and frustrating. Yet many tasks, like generating a short commit message or reformatting a function, don't need it. By routing quick tasks to fast models and complex reasoning to slower, powerful ones, the average response time drops.
 
 ## 3\. The Delegation Pattern: What It Is and How It Works
 
@@ -44,7 +46,7 @@ At the heart of delegation sits a lightweight **orchestrator**—a small model o
 
 Consider a request: *"Write a unit test for this Python function."* The router sees `task_type = "code generation"`, `sub_type = "testing"`, `complexity = "moderate"`. It sends the request to DeepSeek‑V3 for accuracy, not to a creative‑writing model. If the same user later asks *"Explain why this recursion is inefficient,"* the router detects a reasoning‑heavy question and routes it to Claude 4 Sonnet.
 
-![](/images/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/00-02aa3a59-523a-45ad-a618-b2857ab9d013.png)
+![The router classifies each request by task type, complexity and domain, then sends it to a code specialist, a reasoning model, a creative model or a cheap model](/images/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/00-02aa3a59-523a-45ad-a618-b2857ab9d013.png)
 
 ### 3.2. Design Approaches
 
@@ -54,34 +56,34 @@ There are three common ways to build the router:
     
 *   **Machine‑learned routers**: Train a lightweight classifier (e.g., logistic regression or a small BERT model) on historical request‑model performance data. This adapts dynamically as usage patterns evolve, but requires ongoing data collection.
     
-*   **Agent‑style orchestration**: Frameworks like LangGraph and Anthropic's agent patterns allow multi‑step workflows. The router might call a small model first for a quick answer, then escalate to a larger model if confidence is low. It can also chain models—e.g., generate code with DeepSeek‑V3, then run it through a syntax checker, then format the output with GPT‑4o mini.
+*   **Agent‑style orchestration**: Frameworks like [LangGraph](https://docs.langchain.com/oss/python/langgraph/workflows-agents) and [Anthropic's agent patterns](https://www.anthropic.com/engineering/building-effective-agents) allow multi‑step workflows. The router might call a small model first for a quick answer, then escalate to a larger model if confidence is low. It can also chain models—e.g., generate code with DeepSeek‑V3, then run it through a syntax checker, then format the output with GPT‑4o mini.
     
 
 ### 3.3. Fallback & Quality Assurance
 
-No router is perfect. When the primary model produces low‑confidence output—detected via log‑probability scores, output length anomalies, or explicit self‑checks—the orchestrator escalates to a fallback model. For example, a rule‑based router might send a "complex reasoning" question to GPT‑4o mini by mistake. The mini model's answer has low probability; the orchestrator re‑routes to Claude 4 Opus for a high‑quality response. This safety net ensures that quality never dips below acceptable thresholds.
+No router is perfect. When the primary model produces low‑confidence output—detected via log‑probability scores, output length anomalies, or explicit self‑checks—the orchestrator escalates to a fallback model. For example, a rule‑based router might send a "complex reasoning" question to GPT‑4o mini by mistake. The mini model's answer has low probability; the orchestrator re‑routes to Claude 4 Opus for a high‑quality response. This safety net limits the damage of a bad routing decision.
 
-![](/images/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/01-92321a68-045c-499d-9d48-562a65ff001e.png)
+![Fallback flow: a confidence check accepts the answer of the primary model, or sends the request to a flagship model](/images/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/01-92321a68-045c-499d-9d48-562a65ff001e.png)
 
 ## 4\. Real‑World Benefits
 
 ### 4.1. Cost Reduction
 
-Consider a typical development environment: 70% of requests are simple (linting, formatting, short completions) and can be handled by cheap models at $0.15/M tokens. The remaining 30% require frontier intelligence at $12/M tokens. The blended cost becomes roughly:
+Consider a typical development environment: 70% of requests are simple (linting, formatting, short completions) and can be handled by cheap models at $0.15/M tokens. The remaining 30% require frontier intelligence at $5/M tokens. The blended cost becomes roughly:
 
 ```plaintext
-0.70 × $0.15  +  0.30 × $12  =  $0.105 + $3.60 = $3.705/M tokens
+0.70 × $0.15  +  0.30 × $5  =  $0.105 + $1.50 = $1.605/M tokens
 ```
 
-Compare that to $12/M tokens when using a single expensive model for everything: **a saving of 69%**. In practice, many teams report even larger savings by routing more aggressively—up to 92% in internal case studies. The academic literature ([arXiv:2311.10466](https://arxiv.org/abs/2311.10466)) confirms that routing reduces costs by 50–80% with less than 2% quality degradation.
+Compare that to $5/M tokens when using a single expensive model for everything: **a saving of 68%** on input tokens. It is only arithmetic: the real figure depends on your mix of requests, on output tokens and on how often the router is wrong. But it is in the same range as the "more than two times" of [RouteLLM](https://arxiv.org/abs/2406.18665).
 
 ### 4.2. Improved Quality & Task Fit
 
-When the right model handles the right job, user satisfaction rises. Code reviews routed to DeepSeek‑V3 catch subtle bugs that GPT‑4.1 might miss, while creative copy routed to Claude 4 Sonnet produces more eloquent prose. The overall user experience improves because each model's strengths are exploited. In a controlled A/B test, one team saw a 12% increase in code acceptance rates after introducing routing.
+When the right model handles the right job, the answers fit better. A code review can go to a model that is good at finding bugs, and a blog draft to one that writes well. Nothing here is automatic: you have to measure, on your own tasks, that the cheaper model is good enough.
 
 ### 4.3. Faster Time‑to‑Response
 
-Parallel execution is a game changer. While a reasoning model works on a complex logic problem, a small model can format the output live. For multi‑step tasks (e.g., "generate a Django view and write tests for it"), the router can send the view generation to a code specialist and the test generation to a test‑focused model simultaneously. Average response time drops by 40–60% for typical development workflows.
+Parallel execution is a game changer. While a reasoning model works on a complex logic problem, a small model can format the output live. For multi‑step tasks (e.g., "generate a Django view and write tests for it"), the router can send the view generation to a code specialist and the test generation to a test‑focused model simultaneously.
 
 ## 5\. Implementing Model Delegation in Your Development Toolchain
 
@@ -89,14 +91,16 @@ Parallel execution is a game changer. While a reasoning model works on a complex
 
 You have several options:
 
-*   **Open‑source frameworks**: [LangGraph](https://langchain-ai.github.io/langgraph/) (orchestration with state machines), [Custodian](https://github.com/your-project/custodian) (router‑first framework), and [OpenRouter](https://openrouter.ai/) (API‑level routing that handles model selection automatically).
+*   **Routing at the API level**: [OpenRouter](https://openrouter.ai/) has an [Auto Router](https://openrouter.ai/docs/guides/routing/routers/auto-router) that rates each request, then picks a model from the rating, the live prices and a cost level that you set.
     
-*   **Proprietary solutions**: OpenAI's function calling pattern and Anthropic's agent patterns both support routing multi‑step tasks.
+*   **Open‑source frameworks**: [LangGraph](https://docs.langchain.com/oss/python/langgraph/workflows-agents) lets you write the routing as a graph of steps, and LangChain documents several [multi‑agent patterns](https://docs.langchain.com/oss/python/langchain/multi-agent), a router among them.
+    
+*   **Patterns from the model vendors**: Anthropic describes a [routing workflow](https://www.anthropic.com/engineering/building-effective-agents) that sends easy questions to a small model and hard ones to a bigger one.
     
 *   **Self‑built**: A lightweight Python or TypeScript service that calls model provider SDKs. This gives full control over routing logic and fallback policies.
     
 
-For teams just starting, OpenRouter offers the quickest path: send a single request, and it chooses the best model based on latency/price/quality preferences. As you grow, a custom router using LangGraph or Custodian gives finer control.
+For teams just starting, OpenRouter offers the quickest path: send a single request, and it chooses the model. As you grow, a custom router gives finer control.
 
 ### 5.2. Integration Patterns
 
@@ -104,7 +108,7 @@ For teams just starting, OpenRouter offers the quickest path: send a single requ
     
 *   **CI/CD pipelines**: Automatically route code review, test generation, and documentation tasks. For example, a push triggers a pull‑request review that sends diff analysis to DeepSeek‑V3 and summarisation to GPT‑4o mini.
     
-*   **Chat interfaces**: Build a single endpoint that hides the model zoo from the user. The user types a question; the orchestrator picks the model and returns the answer. This is the pattern used by tools like Perplexity AI.
+*   **Chat interfaces**: Build a single endpoint that hides the model zoo from the user. The user types a question; the orchestrator picks the model and returns the answer.
     
 
 ### 5.3. Monitoring & Iteration
@@ -119,7 +123,7 @@ The biggest risk: misclassifying a challenging reasoning task as a simple one an
 
 ### 6.2. Added Latency Overhead
 
-The orchestration step itself takes 50–200ms on average—negligible for most background tasks, but noticeable in real‑time chat. Mitigation: cache routing decisions for frequent request patterns (e.g., "generate a Django view" always routes to the same model). Also consider pre‑computing routing rules for known user intents.
+The orchestration step itself takes time: almost nothing with rules, a full model call when a small model does the classification. This is negligible for most background tasks, but noticeable in real‑time chat. Mitigation: cache routing decisions for frequent request patterns (e.g., "generate a Django view" always routes to the same model). Also consider pre‑computing routing rules for known user intents.
 
 ### 6.3. Model Deprecation & API Changes
 
@@ -127,17 +131,17 @@ Models come and go. A router hard‑coded to "gpt‑4‑turbo‑2024‑04‑09" 
 
 ### 6.4. Privacy & Data Residency
 
-Routing requests to different providers may send data to jurisdictions that violate your compliance policies. Maintain an internal whitelist of allowed models based on data‑residency requirements. For sensitive code, use on‑premise models (e.g., Llama 4‑70B via vLLM) and never route to external APIs.
+Routing requests to different providers may send data to jurisdictions that violate your compliance policies. Maintain an internal whitelist of allowed models based on data‑residency requirements. For sensitive code, use on‑premise models (e.g., an open‑weight model served by vLLM) and never route to external APIs.
 
 ## 7\. Prototyping the Concept: AI Dispatch
 
-All of this sounds compelling in theory, but does it hold up in practice? To find out, I built **AI Dispatch** — an open-source [MCP server](https://modelcontextprotocol.io) that brings this exact delegation pattern to OpenCode, a CLI-native AI coding assistant. Think of it as a reference implementation: a lightweight, local‑first orchestrator that validates every claim from sections 2 through 5 with real running code.
+All of this sounds compelling in theory, but does it hold up in practice? To find out, I built [**AI Dispatch**](https://github.com/mmornati/ai-dispatch) — an open-source [MCP server](https://modelcontextprotocol.io) that brings this exact delegation pattern to OpenCode, a CLI-native AI coding assistant. Think of it as a reference implementation: a lightweight, local‑first orchestrator that puts the ideas of sections 2 through 5 into real running code.
 
 ### 7.1. Architecture Overview
 
 AI Dispatch is an MCP orchestrator written in TypeScript (Node 24, ESM). It exposes a set of tools (`agent/run`, `agent/delegate`, `task/status`, `kb/read`, etc.) over the Model Context Protocol — the same protocol used by VS Code Agent mode, Copilot, and OpenCode. The server runs as a child process via stdio, or remotely via SSE with optional OAuth2.
 
-![](/images/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/02-b588cb44-bf56-4ab7-b478-ba23367cd7bc.png)
+![AI Dispatch architecture: OpenCode and CI feed the MCP orchestrator, which loads the agents, queues the tasks, runs them and audits the results](/images/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/02-b588cb44-bf56-4ab7-b478-ba23367cd7bc.png)
 
 The flow works like this:
 
@@ -167,7 +171,7 @@ Every agent in the system has its own model assignment, configured declaratively
 | `incident-response` | Claude Sonnet 4 | Triage, RCA, postmortems | Premium |
 | `onboarding` | GPT-4o mini | Onboarding plan generation | Cheap |
 
-This is exactly the tiered model strategy from section 2 — applied in real configs, not just slides. The cheap routing model handles classification and tool calls (< $0.15/M tokens), while premium models handle code reasoning and auditing (~$12/M tokens). The right tool for each job.
+This is exactly the tiered model strategy from section 2 — applied in real configs, not just slides. The cheap routing model handles classification and tool calls (< $0.15/M tokens), while premium models handle code reasoning and auditing (~$3/M tokens). The right tool for each job.
 
 ### 7.3. Walkthrough: A Code Review from Prompt to Result
 
@@ -191,7 +195,7 @@ agent/run({ agent: "code-review", input: { diff: "...", files: [...] } })
 
 **Step 7 — Consolidation**: The orchestrator reads the final report from `_kb/outbox/` and presents it to the developer.
 
-![](/images/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/03-223b25b3-d668-444b-81d2-8cc90536f62e.png)
+![Sequence of a code review: request, dispatch, review, audit, revision and final report](/images/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/03-223b25b3-d668-444b-81d2-8cc90536f62e.png)
 
 This is not a hypothetical architecture diagram — this is the actual code path in the `packages/mcp-orchestrator/src/` source tree. The `mirror/` directory implements the retry loop, the `dag/` directory handles multi-step workflows, and the `queue/` directory manages task lifecycle.
 
@@ -214,7 +218,7 @@ For example, a full "review and document" workflow:
 
 The orchestrator validates the DAG (cycle detection via topological sort), executes ready nodes in parallel, and persists the run to `_kb/sessions/` for traceability.
 
-![](/images/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/04-4e1565e2-3d1a-4413-aab1-3af470e8c457.png)
+![Workflow of three chained agents: code-review, then docs-sync, then meeting-prep](/images/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/04-4e1565e2-3d1a-4413-aab1-3af470e8c457.png)
 
 Because each node can use a different model, this is a concrete implementation of the tiered delegation pattern: the expensive model handles deep reasoning in step 1, then cheaper models handle formatting and notification in steps 2 and 3.
 
@@ -249,9 +253,9 @@ The MCP server is wired in `.vscode/mcp.json` and `.copilot/mcp-config.json`, ma
 
 ### 7.6. What This Validates (Projections & Local Benchmarks)
 
-AI Dispatch is a concept project—a prototype designed to validate the routing pattern before committing to a production-scale implementation. While it lacks production metrics from hundreds of concurrent users, my initial local tests and simulations during a weekend of hacking confirm that intelligent delegation works:
+AI Dispatch is a concept project—a prototype designed to validate the routing pattern before committing to a production-scale implementation. While it lacks production metrics from hundreds of concurrent users, my initial local tests and simulations during a weekend of hacking are encouraging:
 
-*   **Estimated Cost Savings:** Based on the distribution of my test queries where roughly 65–70% hit cheap models (GPT-4o mini, DeepSeek V4 Flash), the simulated blended per-token cost landed at about $3.50/M tokens. This represents a theoretical 71% saving compared to sending everything to Claude Opus.
+*   **Estimated Cost Savings:** Based on the distribution of my test queries where roughly 65–70% hit cheap models (GPT-4o mini, DeepSeek V4 Flash), and with the prices of section 4.1, the blended input cost lands between $1.60 and $1.85/M tokens. This is a theoretical saving of 63 to 68% compared to sending everything to Claude Opus.
     
 *   **Quality & The Auditor Loop:** During my local evaluation scenarios, the mirror protocol successfully caught incomplete findings or missed edge cases on the first pass. It demonstrates that a programmatic retry loop is perfectly viable for automated code reviews.
     
@@ -260,17 +264,17 @@ AI Dispatch is a concept project—a prototype designed to validate the routing 
 *   **Router Accuracy:** The prompt-based orchestrator classifier proved highly effective for well-defined domains. Misrouting happened in only a small fraction of my test cases, and the fallback mechanism was able to handle these gracefully.
     
 
-The project is not production-hardened—it lacks structured logging, metrics dashboards, and horizontal scaling. But it successfully proves that intelligent delegation is not just a theoretical cost-saving exercise. It is practical, highly flexible, and can be built with modest effort using existing MCP infrastructure.
+The project is not production-hardened—it lacks structured logging, metrics dashboards, and horizontal scaling. But it shows that intelligent delegation is not only theory: it is practical, flexible, and can be built with modest effort on top of MCP.
 
 ## 8\. The Future: From Delegation to Autonomy
 
-By 2027, the conversation will shift from "which model?" to "which agentic workflow?" Gartner's Hype Cycle places agent‑based orchestration just entering the plateau of productivity. Self‑improving routers that learn from usage patterns and automatically tune delegation rules are already on the horizon. We'll see multi‑agent swarms where parallel specialised models collaborate on complex software projects—one model writes tests, another refactors code, a third checks security vulnerabilities.
+I think the conversation will soon shift from "which model?" to "which agentic workflow?" Self‑improving routers that learn from usage patterns and tune their own rules are a logical next step. We'll see multi‑agent swarms where parallel specialised models collaborate on complex software projects—one model writes tests, another refactors code, a third checks security vulnerabilities.
 
 Developers will evolve from direct users of individual models to **AI orchestrators**: they define the workflow, set quality and cost budgets, and let the router handle the allocation. This human‑AI symbiosis is the natural next step in building cost‑effective, high‑quality AI‑assisted development.
 
 ## Summary
 
-Model abundance is here to stay, but so is choice paralysis. Intelligent delegation—using a router to send each task to the model best suited for it—solves the cost, latency, and quality mismatches of using a single "super‑model" for everything. By understanding model specialisation, implementing a lightweight orchestrator, and monitoring performance, teams can slash costs by 50–80%, improve response times, and boost output quality. The future belongs not to the biggest model, but to the smartest delegation.
+Model abundance is here to stay, but so is choice paralysis. Intelligent delegation—using a router to send each task to the model best suited for it—solves the cost, latency, and quality mismatches of using a single "super‑model" for everything. By understanding model specialisation, implementing a lightweight orchestrator, and monitoring performance, teams can cut their costs by more than half and answer faster, without losing quality where it matters. The future belongs not to the biggest model, but to the smartest delegation.
 
 And as the AI Dispatch prototype demonstrates, this future is already buildable — with an MCP server, a handful of agent config files, and a clear routing strategy.
 
@@ -278,30 +282,22 @@ And as the AI Dispatch prototype demonstrates, this future is already buildable 
 
 ## Sources
 
-*   [State of AI in 2026 – McKinsey](https://www.mckinsey.com/capabilities/quantumblack/our-insights/the-state-of-ai) — AI adoption rates and market expansion data.
+*   [RouteLLM: Learning to Route LLMs with Preference Data](https://arxiv.org/abs/2406.18665): a router between a strong and a weak model.
     
-*   [LMSYS Chatbot Arena Leaderboard](https://lmsys.org/blog/2026-01-24-leaderboard/) — Real‑world model performance rankings across tasks.
+*   [FrugalGPT](https://arxiv.org/abs/2305.05176): model cascades to reduce the cost of LLMs.
     
-*   [OpenRouter Model Comparison](https://openrouter.ai/models) — Pricing and capabilities comparison across providers.
+*   [DeepSeek‑V3](https://github.com/deepseek-ai/DeepSeek-V3): the benchmark table quoted in section 2.1.
     
-*   [HumanEval Coding Benchmark Results](https://github.com/openai/human-eval) — Code generation performance metrics.
+*   Prices: [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), [OpenAI](https://platform.openai.com/docs/pricing), [OpenRouter](https://openrouter.ai/models) (checked in December 2026).
     
-*   [MMLU-Pro Benchmark – Model Knowledge Comparison](https://paperswithcode.com/sota/multi-task-language-understanding-on-mmlu) — Knowledge and reasoning benchmarks.
+*   [Building Effective Agents, Anthropic](https://www.anthropic.com/engineering/building-effective-agents): the routing workflow and other agent patterns.
     
-*   [Anthropic's Agent Design Patterns](https://docs.anthropic.com/en/docs/build-with-claude/agent-patterns) — Best practices for building AI agents.
+*   [LangGraph workflows and agents](https://docs.langchain.com/oss/python/langgraph/workflows-agents) and [LangChain multi‑agent patterns](https://docs.langchain.com/oss/python/langchain/multi-agent).
     
-*   [LangGraph Multi‑Agent Systems](https://langchain-ai.github.io/langgraph/tutorials/multi_agent/) — Architecture patterns for model orchestration.
+*   [OpenRouter Auto Router](https://openrouter.ai/docs/guides/routing/routers/auto-router).
     
-*   [OpenAI Function Calling & Tool Use](https://platform.openai.com/docs/guides/function-calling) — How to route tasks programmatically.
-    
-*   [Reducing LLM Costs through Routing](https://arxiv.org/abs/2311.10466) — Academic paper on model selection cost optimization.
-    
-*   [AI Model Economy – Andreessen Horowitz](https://a16z.com/ai-model-economy-2026/) — The shift toward specialised vs. generalist AI models.
-    
-*   [Gartner AI Hype Cycle 2026](https://www.gartner.com/en/articles/what-s-new-in-the-2026-gartner-hype-cycle-for-artificial-intelligence) — Market phase analysis for AI technologies.
-    
-*   [AI Model Pricing Trends 2026 – Artificial Analysis](https://artificialanalysis.ai/leaderboards/models) — Model cost/performance analysis and adoption statistics.
-    
-*   [AI Dispatch – Open-Source MCP Orchestrator](https://github.com/mmornati/ai-model-delegation) — The reference implementation discussed in section 7.
+*   [AI Dispatch](https://github.com/mmornati/ai-dispatch): the implementation discussed in section 7.
     
 *   [Model Context Protocol Specification](https://modelcontextprotocol.io) — MCP standard for tool and resource exposure.
+
+*Correction, 31 December 2026: a first version of this post quoted figures and sources that did not support them (a wrong academic paper, old prices, dead links). They have been removed or replaced, and the savings computed again.*

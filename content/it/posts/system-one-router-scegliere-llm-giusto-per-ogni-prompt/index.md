@@ -27,7 +27,7 @@ projects:
 - ha-decision-models
 ---
 
-A giugno ho scritto sul [perché la delega intelligente è il pezzo mancante nella tua toolchain AI](/the-ai-orchestrator-why-intelligent-delegation-is-the-missing-piece-in-your-ai-toolchain/) (l'articolo è in inglese), e ho costruito [ai-dispatch](https://github.com/mmornati/ai-dispatch) per mettere alla prova l'idea: un orchestratore MCP che smistava il lavoro verso agenti specializzati, ognuno con il proprio modello. Funzionava abbastanza bene da convincermi che lo schema reggeva. Ma sotto sotto sapevo che la parte di "routing" era l'anello debole di tutto il progetto.
+A giugno ho scritto sul [perché la delega intelligente è il pezzo mancante nella tua toolchain AI](/it/lorchestratore-ia-perche-la-delega-intelligente-e-il-pezzo-mancante/), e ho costruito [ai-dispatch](https://github.com/mmornati/ai-dispatch) per mettere alla prova l'idea: un orchestratore MCP che smistava il lavoro verso agenti specializzati, ognuno con il proprio modello. Funzionava abbastanza bene da convincermi che lo schema reggeva. Ma sotto sotto sapevo che la parte di "routing" era l'anello debole di tutto il progetto.
 
 Poi, a settembre, sono arrivati quasi insieme due nuovi giocattoli: [**Jev**](https://openrouter.ai/docs/guides/community/jev), un modello decisionale di **TypeSafe** che uso tramite OpenRouter, e [**Laya**](https://huggingface.co/convaiinnovations/laya), un'alternativa open weights di **Convai Innovations** che gira su un normale portatile. Entrambi sono fatti per un solo compito: rispondere a domande tipizzate (scegli una di queste opzioni, dai un punteggio, sì o no) con probabilità calibrate, velocemente, senza scrivere testo. Esattamente quello che serve a un router di modelli.
 
