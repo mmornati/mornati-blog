@@ -25,7 +25,9 @@ Cyber Code Academy is a modern, gamified platform for mastering Python through i
 
 In this post, we'll take a deep dive into the admin section, a comprehensive suite of tools that simplifies everything from challenge creation to infrastructure monitoring. We'll explore how we leverage JSON storage, semantic validation, AI-powered generation, translation services, and Docker-based execution to create a scalable and maintainable platform.
 
-![](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/00-55251afa-b32c-4157-afe8-1088f4139e75.png)
+> **Update, December 2026:** Cyber Code Academy is no longer online. One year later, I had [a stronger model review the whole app](/one-year-later-a-stronger-model-reviews-my-vibe-coded-app/), and it found that some admin endpoints described here had no access check.
+
+![Admin dashboard: 160 challenges, and shortcuts to create a challenge, manage them, edit learning paths or use the AI generator](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/00-55251afa-b32c-4157-afe8-1088f4139e75.png)
 
 *The admin dashboard provides a centralized view of all platform operations*
 
@@ -71,9 +73,9 @@ The database model uses SQLAlchemy's `JSONB` type to store this flexible structu
 tests = Column(JSONB, nullable=False)  # Array of test objects
 ```
 
-![](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/01-1b0a3203-af0e-4d74-b9bc-b69b663cf888.png)
+![Challenge editor with one form per test instead of the raw JSON](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/01-1b0a3203-af0e-4d74-b9bc-b69b663cf888.png)
 
-*The challenge editor shows an UI over JSON structure of tests, making it easy to understand and modify test cases*
+*The challenge editor shows a UI over the JSON structure of the tests, making it easy to understand and modify test cases*
 
 ### Semantic Validation: Beyond Test Results
 
@@ -120,11 +122,11 @@ This approach is:
 * **Precise**: Can detect specific code patterns with high accuracy
     
 
-![](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/02-2d1ca894-fd25-42de-8e63-26407cbfadf6.png)
+![Settings of the semantic validation of a challenge](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/02-2d1ca894-fd25-42de-8e63-26407cbfadf6.png)
 
 *Admins can configure semantic validation constraints for each challenge*
 
-For admis there is a predefined prompt helping to write a proper AST JSON validator !
+For admins, there is a predefined prompt that helps to write a proper AST JSON validator!
 
 #### LLM-Based Validation (Flexible & Context-Aware)
 
@@ -258,7 +260,7 @@ This caching strategy:
 * Handles repeated translations (e.g., common phrases)
     
 
-![](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/03-fb803d64-928f-47a8-b5ba-c2dc9fd74050.png)
+![Translation editor with the original text and its translation side by side](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/03-fb803d64-928f-47a8-b5ba-c2dc9fd74050.png)
 
 *The translation editor shows side-by-side comparison of original and translated content*
 
@@ -377,7 +379,7 @@ async def generate_challenge(self, category, difficulty, concept, context):
         return challenge_json
 ```
 
-![](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/04-e17f3549-d532-4602-916c-6886367f7f56.png)
+![AI challenge generator form](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/04-e17f3549-d532-4602-916c-6886367f7f56.png)
 
 *Admins can generate complete challenges with just a few inputs*
 
@@ -452,7 +454,7 @@ The admin dashboard provides comprehensive analytics:
 * **Error Tracking**: Rate limits, failures, and retry patterns
     
 
-![](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/05-10dc07bb-a5a7-4fde-88e8-5952dc5869c7.png)
+![AI usage page: number of calls, success rate, tokens, average time and cost, by model and by call](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/05-10dc07bb-a5a7-4fde-88e8-5952dc5869c7.png)
 
 *The AI usage dashboard shows comprehensive statistics on API calls, costs, and performance*
 
@@ -524,7 +526,7 @@ The admin section provides real-time monitoring of the executor infrastructure:
 * **Utilization**: Percentage of pool capacity in use
     
 
-![](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/06-f2d39127-ae43-49ed-9df0-31a72e5fbd06.png)
+![Executor monitoring page: container pool, health status, statistics of the last seven days and execution history](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/06-f2d39127-ae43-49ed-9df0-31a72e5fbd06.png)
 
 *Real-time monitoring of executor pool health and status*
 
@@ -565,7 +567,7 @@ This is particularly valuable for AI-generated challenges. Even after manual rev
 * Syntax errors in generated test code
     
 
-![](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/07-0afab2a8-3170-4ef2-9c1f-aa7c0b460ffa.png)
+![Logs of a failed execution: the function find_max is not defined, so both tests fail](/images/behind-the-scenes-the-admin-section-of-cyber-code-academy/07-0afab2a8-3170-4ef2-9c1f-aa7c0b460ffa.png)
 
 *Admins can view detailed logs from failed executions to debug test issues*
 

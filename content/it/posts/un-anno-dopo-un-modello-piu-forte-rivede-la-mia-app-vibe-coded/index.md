@@ -77,7 +77,7 @@ Le prime righe del suo riassunto:
 
 `POST`, `PUT` e `DELETE /api/v1/challenges` non avevano **nessuna autenticazione**. Con `curl`, chiunque poteva cancellare tutte le sfide, o pubblicare una sfida da 1000 XP senza test. E una sfida senza test veniva sempre superata.
 
-Nessun exploit furbo: solo tre endpoint senza `Depends(require_admin)`. La sezione admin aveva il suo [articolo](/behind-the-scenes-the-admin-section-of-cyber-code-academy/), e le *pagine* admin controllavano il ruolo. L'API dietro no. I penetration test di gennaio coprivano la manipolazione dei JWT, la SQL injection e le evasioni dalla sandbox. Nessuno ha provato a chiamare l'endpoint senza token.
+Nessun exploit furbo: solo tre endpoint senza `Depends(require_admin)`. La sezione admin aveva il suo [articolo](/it/dietro-le-quinte-la-sezione-admin-di-cyber-code-academy/), e le *pagine* admin controllavano il ruolo. L'API dietro no. I penetration test di gennaio coprivano la manipolazione dei JWT, la SQL injection e le evasioni dalla sandbox. Nessuno ha provato a chiamare l'endpoint senza token.
 
 ### Qualsiasi studente poteva falsificare i propri risultati
 
