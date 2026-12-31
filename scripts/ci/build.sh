@@ -11,5 +11,6 @@ cd "$(dirname "$0")/../.."
 
 hugo --minify --gc --baseURL https://blog.mornati.net/
 python3 scripts/generate_redirects.py
+python3 scripts/markdown_pages.py
 python3 scripts/solar_page.py
 bash scripts/ci/pagefind.sh

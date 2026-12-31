@@ -36,6 +36,11 @@ Public Repository**:
 - **Publish directory:** `/` (the branch root *is* the site).
 - **Domain:** `blog.mornati.net` → enable HTTPS (Let's Encrypt via Traefik).
 
+- **Custom Nginx configuration:** paste [`docker/nginx.conf`](docker/nginx.conf), then restart the resource. It is Coolify's
+  default plus the Markdown versions (`/<slug>.md`): their content type, and the same file served at the post's own address
+  to clients that send `Accept: text/markdown`. Without it the `.md` files are served as `application/octet-stream`, so
+  browsers download them. Coolify does not read the file from the repository: paste it again after a change.
+
 DNS: point `blog.mornati.net` (A or CNAME) at the VPS IP. Nothing else is
 needed — every push to `main` triggers `deploy.yml`, which builds the site,
 syncs images to Cloudinary and force-pushes `public/` to `deploy`. Coolify
