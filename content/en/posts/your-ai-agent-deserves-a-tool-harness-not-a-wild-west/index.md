@@ -17,6 +17,7 @@ tags:
 - token-optimization
 date: '2026-05-31T16:47:18.187000+00:00'
 slug: your-ai-agent-deserves-a-tool-harness-not-a-wild-west
+translationKey: your-ai-agent-deserves-a-tool-harness-not-a-wild-west
 description: Move past the wild west of AI agents. Discover how to build a proxy-driven,
   benchmark-validated ecosystem to optimize your MCP tools and token costs.
 ---
@@ -100,7 +101,7 @@ This can be part of a real skill to let the LLM navigate through a product refer
 
 ### Why Size Constraints Matter
 
-We all learned this the hard way. Early skills were 3000+ word essays covering every possible variation, trying to script the unpredictable world of an LLM into a single predetermined path. Do we really need AI in that case? The LLM would lose track of the actual process inside all the documentation when the size is increasing.
+We all learned this the hard way. Early skills were 3000+ word essays covering every possible variation, trying to script the unpredictable world of an LLM into a single predetermined path. Do we really need AI in that case? The LLM would lose track of the actual process inside all the documentation as the size grew.
 
 Every skill follows a **context budget** now:
 
@@ -139,7 +140,7 @@ This changes how you design your harness. When the AI wants a customer name, giv
 
 Here's the part that took me a while to articulate clearly: it's not just the MCP layer that needs rethinking. **Your product APIs themselves should be designed with LLM usage in mind.**
 
-An LLM calling a standard REST endpoint gets everything back: every field, every nested object, every related resource. That's fine for a frontend that can display what it needs and ignore the rest (is fine, but your anyway wasting resource usage). For an LLM, every field is a token it has to process, and tokens cost money.
+An LLM calling a standard REST endpoint gets everything back: every field, every nested object, every related resource. That's fine for a frontend that can display what it needs and ignore the rest (it works, but you are wasting resources anyway). For an LLM, every field is a token it has to process, and tokens cost money.
 
 The solution isn't always "add an MCP on top." Sometimes it's worth going back to the API itself and asking: what would this look like if an AI agent were the primary consumer?
 
@@ -177,7 +178,7 @@ You cannot optimise what you do not measure. This is where the **proxy** and **b
 
 The proxy sits between every LLM client and the upstream provider. Every request, response, tool call, timing metric, and token count is captured, without changing a single line of application code.
 
-![](/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/00-80d278b0-a376-408d-9864-84f9618b9393.png)
+![The proxy sits between the application, the LLM provider and the MCP tools, and stores every capture in local storage](/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/00-80d278b0-a376-408d-9864-84f9618b9393.webp)
 
 The proxy has two modes:
 
@@ -295,7 +296,7 @@ The run score is the average across all captures, giving you a single number (0�
 
 Here is where it gets powerful. The benchmark is not a one-shot validation — it's a **learning loop**:
 
-![](/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/01-c8a26213-0a67-4cc1-a5b0-89467ddbe666.png)
+![The benchmark loop: run, inspect the raw captures, analyze the failures, improve the skill or MCP, run again](/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/01-c8a26213-0a67-4cc1-a5b0-89467ddbe666.png)
 
 **Step 1: Run the benchmark.** The proxy executes every prompt, saves every capture as a JSONL file in `~/.benchmark/`.
 
@@ -307,8 +308,9 @@ Here is where it gets powerful. The benchmark is not a one-shot validation — i
 
 **Step 5: Loop.** Re-run the benchmark. Did the score improve? Did any previously passing prompts regress?
 
-The goal is to run this loop regularly: benchmark, inspect, improve, re-benchmark. Even early iterations have shown us things we'd never have caught without the captures. The more consistent the loop, the faster the harness improves.  
-And, if you don't care a lot about your token (so far we could do it) you can ask to the LLM to do this loop autonomously with a stop KPI. It can runs for hours!!
+The goal is to run this loop regularly: benchmark, inspect, improve, re-benchmark. Even early iterations have shown us things we'd never have caught without the captures. The more consistent the loop, the faster the harness improves.
+
+And if you don't care too much about your tokens (so far we could afford it), you can ask the LLM to run this loop autonomously with a stop KPI. It can run for hours!!
 
 ### Token Costing in the Loop
 
@@ -366,7 +368,7 @@ The wild west of "give the LLM everything and hope" is behind us. The companies 
 
 * * *
 
-![](/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/02-2b13fbdb-286a-4a21-abc4-5912c95ba303.png)
+![The learning loop: benchmark, inspect, improve, loop](/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/02-2b13fbdb-286a-4a21-abc4-5912c95ba303.webp)
 
 * * *
 

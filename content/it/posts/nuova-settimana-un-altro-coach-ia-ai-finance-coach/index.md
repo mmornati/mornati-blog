@@ -382,7 +382,7 @@ La stessa idea vale per tutto ciò che conta: confermare una decisione di rispar
 
 Il progetto è sviluppato con Claude Code, e puoi usare Claude Code *sulla* tua istanza: apri la cartella, fai domande, lanci le skill (revisione mensile, spiegare un picco, what-if, trovare candidati per le detrazioni... 13 skill in tutto). Però un agente di coding che gira in quella cartella è **codice non fidato che gira con la tua identità**: può leggere file ed eseguire comandi con i tuoi permessi.
 
-È lo stesso punto che ho fatto in [Your AI agent deserves a tool harness, not a wild west](/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/) (in inglese). Il repository lo applica:
+È lo stesso punto che ho fatto in [Il vostro agente IA merita un harness, non un Far West](/it/il-vostro-agente-ia-merita-un-harness-non-un-far-west/). Il repository lo applica:
 
 - L'agente parla con i dati **solo tramite i tool MCP finanziari** (oscurati, in sola lettura) e può solo *proporre* modifiche alla memoria.
 - Un template, [`claude-settings.example.json`](https://github.com/mmornati/ai-finance-coach/blob/main/docs/claude-settings.example.json), contiene regole di deny per categoria: niente modifiche a `memory/`, niente accettazione di proposte, niente lettura della chiave di sessione o dei file di login della web app, niente `--yes` per scavalcare una conferma, niente `script` per simulare un terminale, niente dump del Portachiavi, e nessun accesso alla web app (in ogni forma di scrittura di `127.0.0.1`, `localhost`, `[::1]`, `0x7f...`, così l'agente non può recuperare il link di accesso monouso con `curl`).
