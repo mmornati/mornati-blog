@@ -25,7 +25,7 @@ As someone who enjoys automating every possible aspect of my home, integrating E
 * A Raspberry Pi (any model will do; I used an old RPi Rev B)
 * A CC1101 wireless module, which operates at the 433 MHz frequency—commonly used in various household devices
 
-This journey began with decrypting the communication protocol of the Everblue meter, thanks to a group of French enthusiasts who laid the groundwork. You can read [their original research](http://www.lamaisonsimon.fr/wiki/doku.php?id=maison2:compteur_d_eau:compteur_d_eau) (in French) and the [first project published on GitHub](https://github.com/neutrinus/everblu-meters), no longer maintained today. Several subsequent projects have built on this, utilizing platforms like Raspberry Pi, ESP8266, and ESP32.
+This journey began with decrypting the communication protocol of the Everblue meter, thanks to a group of French enthusiasts who laid the groundwork. You can read [their original research](https://web.archive.org/web/20251010024237/http://www.lamaisonsimon.fr/wiki/doku.php?id=maison2:compteur_d_eau:compteur_d_eau) (in French) and the [first project published on GitHub](https://github.com/neutrinus/everblu-meters), no longer maintained today. Several subsequent projects have built on this, utilizing platforms like Raspberry Pi, ESP8266, and ESP32.
 
 ## Step-by-Step Integration Process
 

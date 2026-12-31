@@ -25,7 +25,7 @@ J'aime automatiser tout ce qui peut l'être dans ma maison, et intégrer Everblu
 * Un Raspberry Pi (n'importe quel modèle conviendra ; j'ai utilisé un ancien RPi Rev B)
 * Un module sans fil CC1101, qui fonctionne à la fréquence 433 MHz — couramment utilisée dans divers appareils ménagers
 
-L'aventure a commencé par le décodage du protocole de communication du compteur Everblue, grâce à un groupe de passionnés français qui ont posé les bases. Vous pouvez lire [leur recherche d'origine](http://www.lamaisonsimon.fr/wiki/doku.php?id=maison2:compteur_d_eau:compteur_d_eau) et le [premier projet publié sur GitHub](https://github.com/neutrinus/everblu-meters), qui n'est plus maintenu aujourd'hui. Plusieurs projets sont partis de là, sur des plateformes comme Raspberry Pi, ESP8266 et ESP32.
+L'aventure a commencé par le décodage du protocole de communication du compteur Everblue, grâce à un groupe de passionnés français qui ont posé les bases. Vous pouvez lire [leur recherche d'origine](https://web.archive.org/web/20251010024237/http://www.lamaisonsimon.fr/wiki/doku.php?id=maison2:compteur_d_eau:compteur_d_eau) et le [premier projet publié sur GitHub](https://github.com/neutrinus/everblu-meters), qui n'est plus maintenu aujourd'hui. Plusieurs projets sont partis de là, sur des plateformes comme Raspberry Pi, ESP8266 et ESP32.
 
 ## L'intégration étape par étape
 
