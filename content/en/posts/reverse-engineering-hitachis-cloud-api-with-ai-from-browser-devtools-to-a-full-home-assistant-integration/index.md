@@ -1,9 +1,11 @@
 ---
 title: 'Reverse-Engineering Hitachi''s Cloud API with AI: From Browser DevTools to a Full Home Assistant Integration'
 categories:
+
 - smart-home
 - ai-coding-agents
 tags:
+
 - ai
 - python
 - reverse-engineering
@@ -11,15 +13,14 @@ tags:
 - hitachi
 date: '2026-02-25T12:30:56+00:00'
 slug: reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration
+translationKey: reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration
 aliases:
+
 - /reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration-1/
 projects:
+
 - hitachi-csnet
 ---
-
-
-
-# Reverse-Engineering Hitachi's Cloud API with AI: From Browser DevTools to a Full Home Assistant Integration
 
 When Hitachi replaced its older Hi-Kumo system with the [ATW-IOT-01 module](https://device.report/manual/12211094), it broke every existing Home Assistant integration for their heat pumps. The new system routes everything through a cloud service called [CSNet Manager](https://www.csnetmanager.com) — and there's no public API, no documentation, no SDK. Just a web app.
 
@@ -31,11 +32,11 @@ I decided to reverse-engineer it and build a [complete Home Assistant integratio
 
 The first thing I did was open the CSNet Manager website and fire up the browser's DevTools. The **Network tab** is your best friend when reverse-engineering any web application.
 
-![CSNet Manager Login Page](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_login_page.png)
+![The CSNet Manager login page](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_login_page.png)
 
 After logging in, the dashboard shows a clean interface with your heating zones — in my case, two zones ("Bibliothèque" and "Salon") with their target and current temperatures:
 
-![CSNet Manager Dashboard](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_dashboard.png)
+![The CSNet Manager dashboard with the two zones, Bibliothèque and Salon](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_dashboard.png)
 
 But the real gold is in what happens behind the scenes. Filtering by XHR/Fetch requests in the Network tab, I quickly found that the web app calls several REST endpoints, all returning JSON:
 
@@ -52,9 +53,9 @@ But the real gold is in what happens behind the scenes. Filtering by XHR/Fetch r
 
 Navigating directly to `/data/elements`, I could see the raw JSON response:
 
-![Raw JSON API Response](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_api_json_response.png)
+![The raw JSON response of /data/elements, with the private fields masked](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_api_json_response.png)
 
-> **💡 Tip:** If you're reverse-engineering a web service, start with the Network tab. If the API returns JSON (and not some proprietary binary format), you're in luck — the backporting work will be much simpler.
+> **💡 Tip:** If you're reverse-engineering a web service, start with the Network tab. If the API returns JSON (and not some proprietary binary format), you're in luck — the rest of the work will be much simpler.
 
 This was the first "good news": the API is straightforward HTTP calls with JSON responses. No WebSockets, no GraphQL, no obfuscated binary protocol. Just good old REST.
 
@@ -108,6 +109,7 @@ The answer was staring at me from the browser's Sources tab. The JavaScript file
 In a file like `csnet.js`, I found exactly what I needed:
 
 **Operation status codes:**
+
 ```javascript
 // From the CSNet Manager JavaScript source
 var OPST_OFF = 0;
@@ -125,6 +127,7 @@ var OPST_ALARM = 11;
 ```
 
 **Temperature limit validation:**
+
 ```javascript
 function validateValue(v, def) {
     if (v != null && v != undefined && v != 0 && v != -1)
@@ -134,6 +137,7 @@ function validateValue(v, def) {
 ```
 
 **Element type mapping:**
+
 - `elementType 1` = C1 Air circuit (standard heat pump, 8-35°C range)
 - `elementType 2` = C2 Air circuit
 - `elementType 3` = DHW (Domestic Hot Water)
@@ -191,7 +195,7 @@ With the architecture defined and the issues created, I entered the **implementa
 
 ### The Architect + Coder Model
 
-```
+```text
 ┌──────────────────────────────────────────────────────────┐
 │  Claude Opus (Architect)                                 │
 │  • Analyses JS source + JSON responses                   │
@@ -220,6 +224,7 @@ With the architecture defined and the issues created, I entered the **implementa
 **Why two models?** Using a highly capable model (Claude Opus) for architecture and a faster/cheaper model (Claude Sonnet, GitHub Copilot) for implementation keeps costs reasonable while maintaining quality. The architect model produces detailed enough specifications that a less powerful model can implement them accurately.
 
 For each issue:
+
 1. The coding AI creates a feature branch
 2. It implements the code following the issue specifications
 3. It writes unit tests
@@ -283,17 +288,20 @@ Numbers that tell the story:
 Let me be honest about what AI did and didn't do in this project.
 
 ### What AI excelled at:
+
 - **Code translation (JS → Python):** The AI could read JavaScript source code, understand the logic, and produce equivalent Python in minutes — work that would take hours manually
 - **Pattern recognition:** Mapping cryptic field names to meaningful constants across thousands of lines of JS
 - **Boilerplate generation:** Home Assistant integration structure, config flows, entity platforms — all the scaffolding that takes time to write but follows clear patterns
 - **Issue decomposition:** Breaking a complex project into well-structured, implementable user stories
 
 ### What AI couldn't do:
+
 - **Test with real hardware.** Only real devices connected to the CSNet cloud can validate the integration works
 - **Understand edge cases from a single data point.** AI could map `elementType: 1` to "air circuit", but it couldn't know that `elementType: 5` encodes temperature differently (multiplied by 10) without seeing the JS logic
 - **Replace community interaction.** Understanding that some users have legacy fan coils with a different speed mapping required human conversation and debugging
 
 ### The time comparison:
+
 - **With AI:** Core integration in **2-3 days**. Full-featured with community refinement in **a few weeks**
 - **Without AI (estimated):** Core integration would take **2-3 weeks** of reading JavaScript, understanding protocols, writing Python manually. Full-featured? **Months.**
 
@@ -348,6 +356,7 @@ The real magic wasn't just the AI. It was the combination of AI-accelerated deve
 ---
 
 **Links:**
+
 - 📦 **Repository:** [github.com/mmornati/home-assistant-csnet-home](https://github.com/mmornati/home-assistant-csnet-home)
 - 📚 **Documentation:** [mmornati.github.io/home-assistant-csnet-home](https://mmornati.github.io/home-assistant-csnet-home)
 - 💬 **Discussions:** [GitHub Discussions](https://github.com/mmornati/home-assistant-csnet-home/discussions)

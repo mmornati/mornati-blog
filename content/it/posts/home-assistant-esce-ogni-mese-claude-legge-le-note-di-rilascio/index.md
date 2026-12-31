@@ -23,7 +23,7 @@ projects:
 - hitachi-csnet
 ---
 
-La mia [integrazione Hitachi CSNet](https://github.com/mmornati/home-assistant-csnet-home) per Home Assistant è una tipica integrazione custom: qualche migliaio di righe di Python, una manciata di piattaforme di entità, un'API cloud ricostruita con il reverse engineering ([la storia è qui](/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/)). Gira dentro una piattaforma che **pubblica una nuova release ogni mese**, con una beta una settimana prima, e ogni release depreca, rinomina o rimuove qualcosa.
+La mia [integrazione Hitachi CSNet](https://github.com/mmornati/home-assistant-csnet-home) per Home Assistant è una tipica integrazione custom: qualche migliaio di righe di Python, una manciata di piattaforme di entità, un'API cloud ricostruita con il reverse engineering ([la storia è qui](/it/lapi-cloud-di-hitachi-decifrata-con-lia-fino-a-home-assistant/)). Gira dentro una piattaforma che **pubblica una nuova release ogni mese**, con una beta una settimana prima, e ogni release depreca, rinomina o rimuove qualcosa.
 
 Di solito un'integrazione custom lo scopre da una segnalazione di bug. Ed è così che è cominciata: una issue con un traceback `TypeError` dalla piattaforma climate "dagli ultimi aggiornamenti di Home Assistant". Ho chiesto a Claude Code di verificarla sull'ultima versione, e la sessione è andata molto oltre un singolo bug. Questo articolo parla di quello che ne è uscito: una CI che **legge le note di rilascio di Home Assistant al posto mio, scrive una issue con quello che si romperà, e aspetta che io aggiunga un'etichetta prima di provare a correggere qualsiasi cosa.**
 
