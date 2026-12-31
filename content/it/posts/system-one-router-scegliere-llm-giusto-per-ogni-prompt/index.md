@@ -343,7 +343,7 @@ Il mio prompt di partenza diceva più o meno: *"Adesso ci sono Jev e Laya. Tempo
 6.  installato Laya in un venv isolato dopo averne letto il sorgente, scritto il sidecar, il benchmark e il report HTML;
 7.  preparato il repository, il `.gitignore` (niente chiavi, niente log delle decisioni con prompt veri), la CI e il workflow di GitHub Pages.
 
-Il mio ruolo è stato quello che descrivevo nel mio [articolo su BMAD](/what-is-a-developer-when-we-use-coding-agents-my-1-day-bmad-experiment/) (in inglese): fare le domande, scegliere tra le opzioni proposte (Go, il nome del repository, il report pubblico) e mettere in discussione i risultati. Il codice, gli 80 prompt di test **e le loro etichette di riferimento** li ha scritti l'agente. È un bias da tenere a mente leggendo i numeri: il "riferimento" è un'opinione, non la verità. Lo stesso vale per le competenze in `config.yaml`: sono stime ragionate, chiaramente indicate come tali, finché il traffico reale non le sostituirà.
+Il mio ruolo è stato quello che descrivevo nel mio [articolo su BMAD](/it/cose-uno-sviluppatore-quando-si-usano-gli-agenti-di-coding-un-giorno-con-bmad/): fare le domande, scegliere tra le opzioni proposte (Go, il nome del repository, il report pubblico) e mettere in discussione i risultati. Il codice, gli 80 prompt di test **e le loro etichette di riferimento** li ha scritti l'agente. È un bias da tenere a mente leggendo i numeri: il "riferimento" è un'opinione, non la verità. Lo stesso vale per le competenze in `config.yaml`: sono stime ragionate, chiaramente indicate come tali, finché il traffico reale non le sostituirà.
 
 ## Prossimi passi
 
