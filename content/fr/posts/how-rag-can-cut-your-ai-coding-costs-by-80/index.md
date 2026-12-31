@@ -1,5 +1,5 @@
 ---
-title: Comment RAG peut réduire vos coûts de codage IA de 80%
+title: "Comment le RAG peut réduire de 80% le coût de l'IA pour coder"
 categories:
 - ai-coding-agents
 tags:
@@ -10,7 +10,8 @@ tags:
 - rag
 date: '2026-01-17T16:30:08.207000+00:00'
 slug: how-rag-can-cut-your-ai-coding-costs-by-80
-description: Apprenez comment la génération augmentée de récupération (RAG) réduit drastiquement les coûts de codage IA en gestionant efficacement l'utilisation des tokens dans les grandes bases de code
+translationKey: how-rag-can-cut-your-ai-coding-costs-by-80
+description: "Comment la génération augmentée par récupération (RAG) réduit fortement le coût des assistants de code IA, en ne consommant que les tokens utiles dans les grandes bases de code."
 projects:
 - nexus-dev
 ---
@@ -18,13 +19,13 @@ projects:
 
 
 
-## Le coût caché des assistants de codage IA
+## Le coût caché des assistants de code IA
 
-Si vous utilisez des assistants de codage IA comme GitHub Copilot, Cursor ou Claude, vous ne réalisez peut-être pas combien vous dépensez en contexte. Chaque fois que votre IA a besoin de comprendre votre base de code, elle consomme des **tokens** : la devise des grands modèles de langage (LLMs).
+Si vous utilisez des assistants de code IA comme GitHub Copilot, Cursor ou Claude, vous ne réalisez peut-être pas combien vous dépensez en contexte. Chaque fois que votre IA a besoin de comprendre votre base de code, elle consomme des **tokens** : la monnaie des grands modèles de langage (LLM).
 
-**Mais qu'est-ce exactement les tokens ?**
+**Mais les tokens, c'est quoi exactement ?**
 
-Think of tokens as the "words" that AI models understand. Ils ne sont pas exactement des mots, mais des morceaux de texte :
+Voyez les tokens comme les "mots" que comprennent les modèles d'IA. Ce ne sont pas exactement des mots, mais des morceaux de texte :
 
 * `"Hello, world!"` = 4 tokens
     
@@ -33,20 +34,20 @@ Think of tokens as the "words" that AI models understand. Ils ne sont pas exacte
 * Votre base de code entière ? Potentiellement des centaines de milliers de tokens
     
 
-Et voici le problème : **vous payez pour chaque token**. Avec GPT-4o, c'est 2,50 $ par million de tokens d'entrée et 10 $ par million de tokens de sortie. Ça s'accumule vite.
+Et c'est là que ça se corse : **vous payez pour chaque token**. Avec GPT-4o, c'est 2,50 $ par million de tokens d'entrée et 10 $ par million de tokens de sortie. Ça s'accumule vite.
 
 ---
 
-## Le problème : Le contexte traditionnel est coûteux
+## Le problème : le contexte traditionnel coûte cher
 
-Quand un assistant IA a besoin de comprendre votre code, il fait généralement une de ces choses :
+Quand un assistant IA a besoin de comprendre votre code, il procède en général de l'une de ces façons :
 
 | Méthode | Coût en tokens | Problème |
 | --- | --- | --- |
 | Lire des fichiers entiers | 1 000–10 000+ tokens/fichier | La plupart du contenu est hors sujet |
 | Rechercher avec grep | Variable | Pas de compréhension sémantique |
-| Coller le code manuellement | Surcharge utilisateur | Erreur-prone, incomplet |
-| Charger toute la base de code | 50 000–500 000+ tokens | Dépasse la plupart des contextes |
+| Coller le code manuellement | Du travail pour l'utilisateur | Source d'erreurs, incomplet |
+| Charger toute la base de code | 50 000–500 000+ tokens | Dépasse la plupart des fenêtres de contexte |
 
 **Exemple concret** : Pour comprendre comment une fonction de recherche fonctionne dans un projet, une IA pourrait avoir besoin de lire :
 
@@ -55,24 +56,24 @@ Quand un assistant IA a besoin de comprendre votre code, il fait généralement 
 * `database.py` (554 lignes → **3 514 tokens**)
     
 
-C'est **13 784 tokens** juste pour trouver quelques fonctions pertinentes.
+Soit **13 784 tokens** juste pour trouver quelques fonctions pertinentes.
 
 ---
 
-## La solution : RAG (Retrieval-Augmented Generation)
+## La solution : le RAG (Retrieval-Augmented Generation)
 
-RAG est une technique qui récupère uniquement les morceaux d'information pertinents avant de les envoyer à l'IA. Au lieu de balancer des fichiers entiers dans le contexte, RAG :
+Le RAG est une technique qui récupère uniquement les morceaux d'information pertinents avant de les envoyer à l'IA. Au lieu de verser des fichiers entiers dans le contexte, le RAG :
 
-1. **Pré-indexe** votre base de code en chunks sémantiques (fonctions, classes, sections de documentation)
+1. **Pré-indexe** votre base de code en blocs sémantiques, les *chunks* (fonctions, classes, sections de documentation)
     
 2. **Recherche** les chunks les plus pertinents en utilisant la similarité vectorielle
     
 3. **Retourne seulement ce qui est nécessaire** (typiquement 500–2 000 caractères par résultat)
     
 
-**Même exemple avec RAG** :
+**Le même exemple avec le RAG** :
 
-* Recherche pour "search semantic similarity" → retourne 5 chunks ciblés
+* Recherche de "search semantic similarity" → retourne 5 chunks ciblés
     
 * Coût en tokens : **1 679 tokens** (vs 13 784)
     
@@ -81,62 +82,62 @@ RAG est une technique qui récupère uniquement les morceaux d'information perti
 
 ---
 
-## Résultats réels de benchmark
+## Résultats réels du benchmark
 
-J'ai construit un [script de benchmark](https://github.com/mmornati/nexus-dev/blob/main/scripts/benchmark_rag_efficiency.py) pour mesurer les économies réelles de tokens en utilisant **des recherches RAG en direct** contre une base de code indexée.
+J'ai écrit un [script de benchmark](https://github.com/mmornati/nexus-dev/blob/main/scripts/benchmark_rag_efficiency.py) pour mesurer les économies réelles de tokens avec **de vraies recherches RAG** sur une base de code indexée.
 
-### Résultats vérifiés (Recherches RAG réelles)
+### Résultats vérifiés (vraies recherches RAG)
 
-Ces résultats utilisent **la recherche sémantique réelle** contre la base de données indexée du projet nexus-dev :
+Ces résultats viennent de **vraies recherches sémantiques** dans la base indexée du projet nexus-dev :
 
 | Cas de test | Sans RAG | Avec RAG | Économies |
 | --- | --- | --- | --- |
 | Trouver la fonction d'embedding | 3 883 tokens | 575 tokens | **85,2%** |
 | Comprendre le flux de recherche | 13 784 tokens | 1 679 tokens | **87,8%** |
-| Comment le chunking fonctionne | 2 264 tokens | 551 tokens | **75,7%** |
+| Comment fonctionne le découpage | 2 264 tokens | 551 tokens | **75,7%** |
 | Routage gateway MCP | 5 064 tokens | 2 958 tokens | **41,6%** |
 | Système d'enregistrement de leçons | 13 784 tokens | 1 664 tokens | **87,9%** |
 | **Total** | **38 779 tokens** | **7 427 tokens** | **80,8%** |
 
-> **Note** : Le cas "routage gateway MCP" montre des économies plus faibles (41,6%) parce que la recherche RAG a retourné un chunk large (2 174 tokens). Cela démontre que l'efficacité du RAG dépend de la façon dont votre code est chunké : des fonctions plus petites et ciblées donnent de meilleures économies.
+> **Note** : Le cas "routage gateway MCP" montre des économies plus faibles (41,6%) parce que la recherche RAG a retourné un seul gros bloc (2 174 tokens). L'efficacité du RAG dépend donc de la façon dont votre code est découpé : des fonctions plus petites et plus ciblées font économiser davantage.
 
 ### Ce que la recherche RAG retourne réellement
 
 Pour "Trouver la fonction d'embedding", au lieu de 585 lignes de `embeddings.py`, RAG retourne :
 
 ```plaintext
-🔍 embed: 55 tokens          (fonction d'embedding core)
+🔍 embed: 55 tokens          (fonction d'embedding principale)
 🔍 embed_batch: 207 tokens   (traitement par lots)  
 🔍 embed: 59 tokens          (implémentation alternative)
 🔍 _get_embedder: 92 tokens  (fonction factory)
 🔍 embed: 162 tokens         (autre variante)
 ─────────────────────────────────────────────
-Total: 575 tokens (vs 3 883 pour le fichier complet)
+Total: 575 tokens (contre 3 883 pour le fichier complet)
 ```
 
 ### Impact sur les coûts
 
 En utilisant les tarifs GPT-4o (2,50 $/1M tokens d'entrée) :
 
-| Métrique | Sans RAG | Avec RAG | Économies mensuelles* |
+| Métrique | Sans RAG | Avec RAG | Économies mensuelles\* |
 | --- | --- | --- | --- |
 | Par tâche | 38 779 tokens | 7 427 tokens | — |
 | Par session (10 tâches) | ~388K tokens | ~74K tokens | — |
 | 200 sessions/mois | 77,6M tokens | 14,8M tokens | — |
 | **Coût mensuel** | **194 $** | **37 $** | **157 $/mois** |
 
-*En假设 200 sessions de codage par mois avec 10 récupérations de contexte chacune
+\*Pour 200 sessions de développement par mois, avec 10 récupérations de contexte chacune
 
 ---
 
-## Comment fonctionne RAG (Pour les non-experts)
+## Comment fonctionne le RAG (pour les non-experts)
 
-Laissez-moi décomposer RAG sans le jargon :
+Voici le RAG expliqué sans jargon :
 
-### Étape 1 : Indexation (Configuration unique)
+### Étape 1 : l'indexation (une seule fois)
 
 ```plaintext
-Votre Code                  Base de données vectorielle
+Votre code                  Base de données vectorielle
 ┌─────────────────┐         ┌─────────────────┐
 │ def login():    │         │ [0.12, 0.45...] │ ← "fonction login"
 │   check_auth()  │   →     │ [0.33, 0.21...] │ ← "authentification"
@@ -146,7 +147,7 @@ Votre Code                  Base de données vectorielle
 
 Chaque fonction, classe et section de documentation est convertie en un **vecteur** : une liste de nombres qui représente sa signification. Les concepts similaires ont des vecteurs similaires.
 
-### Étape 2 : Recherche (Chaque requête)
+### Étape 2 : la recherche (à chaque requête)
 
 Quand vous demandez "comment fonctionne l'authentification ?", RAG :
 
@@ -167,7 +168,7 @@ Correspondance: fonction login() (similarité: 0.92)
 Retourne: Juste les 50 lignes pertinentes, pas le fichier entier
 ```
 
-### Étape 3 : Réponse de l'IA
+### Étape 3 : la réponse de l'IA
 
 L'IA reçoit seulement les chunks pertinents, répond à votre question, et vous économisez des tokens.
 
@@ -175,9 +176,9 @@ L'IA reçoit seulement les chunks pertinents, répond à votre question, et vous
 
 ## Outils pour mesurer votre propre utilisation de tokens
 
-### LiteLLM (Gratuit, Open-Source)
+### LiteLLM (gratuit, open source)
 
-[LiteLLM](https://github.com/BerriAI/litellm) est un proxy open-source qui journalise chaque requête LLM avec les counts de tokens et les coûts.
+[LiteLLM](https://github.com/BerriAI/litellm) est un proxy open-source qui journalise chaque requête LLM avec le nombre de tokens et le coût.
 
 **Configuration rapide :**
 
@@ -189,33 +190,33 @@ pip install litellm
 litellm --model openai/gpt-4o --port 4000
 ```
 
-Puis pointez vos outils IA vers `http://localhost:4000` au lieu de l'API OpenAI directement. LiteLLM journalise :
+Faites ensuite pointer vos outils IA vers `http://localhost:4000` au lieu de l'API OpenAI. LiteLLM journalise :
 
-* Comptes de tokens entrée/sortie
+* Nombre de tokens en entrée et en sortie
     
 * Coût par requête
     
 * Latence
     
 
-**Voir le dashboard :**
+**Voir le tableau de bord :**
 
 ```bash
 litellm --config config.yaml --detailed_debug
-# Dashboard à http://localhost:4000/ui
+# Tableau de bord : http://localhost:4000/ui
 ```
 
-### OpenAI Usage Dashboard
+### Le tableau de bord d'OpenAI
 
-Si vous utilisez OpenAI directement, consultez votre [dashboard d'utilisation](https://platform.openai.com/usage) pour voir la consommation quotidienne de tokens.
+Si vous utilisez OpenAI directement, consultez votre [tableau de bord d'utilisation](https://platform.openai.com/usage) pour voir la consommation quotidienne de tokens.
 
 ---
 
-## Implémenter RAG pour votre base de code
+## Mettre en place le RAG sur votre code
 
 ### Option 1 : Nexus-Dev (Serveur MCP)
 
-[Nexus-Dev](https://github.com/mmornati/nexus-dev) est un projet open-source qui fournit RAG comme serveur MCP (Model Context Protocol). Cela fonctionne avec Cursor, Copilot, Antigravity et d'autres outils compatibles MCP.
+[Nexus-Dev](https://github.com/mmornati/nexus-dev) est un projet open-source qui fournit le RAG sous forme de serveur MCP (Model Context Protocol). Il fonctionne avec Cursor, Copilot, Antigravity et d'autres outils compatibles MCP.
 
 ```bash
 # Installer
@@ -249,35 +250,35 @@ results = vectorstore.similarity_search("fonction d'authentification", k=5)
 
 ---
 
-## Quand NE PAS utiliser RAG
+## Quand NE PAS utiliser le RAG
 
-RAG n'est pas toujours le meilleur choix :
+Le RAG n'est pas toujours le meilleur choix :
 
 | Situation | Meilleure approche |
 | --- | --- |
 | Petits fichiers (<100 lignes) | Lire le fichier directement |
 | Besoin du contexte complet (refactoring) | Lire le fichier entier |
-| Questions uniques | Le collage manuel est acceptable |
+| Question ponctuelle | Un copier-coller suffit |
 | Pas de similarité sémantique (fichiers config) | Grep/find fonctionne mieux |
 
-RAG brille quand :
+Le RAG est excellent quand :
 
 * ✅ Vous avez une grande base de code (>10K lignes)
     
 * ✅ Vous posez des questions répétées sur le même code
     
-* ✅ Vous avez besoin de connaissances cross-project
+* ✅ Vous avez besoin de connaissances communes à plusieurs projets
     
 * ✅ Vous voulez réduire les coûts continus
     
 
 ---
 
-## Passerelle MCP pour la consolidation d'outils
+## Une passerelle MCP pour regrouper les outils
 
-Au-delà de RAG pour la recherche de code, il y a une autre victoire d'efficacité de tokens : **la consolidation d'outils**.
+Au-delà du RAG pour la recherche de code, il y a une autre façon d'économiser des tokens : **regrouper les outils**.
 
-### Le problème : Les définitions d'outils sont coûteuses
+### Le problème : les définitions d'outils sont coûteuses
 
 Chaque outil MCP que vous exposez à une IA consomme des tokens dans le prompt système. Chaque définition d'outil inclut :
 
@@ -297,9 +298,9 @@ Avec plusieurs serveurs MCP, ça s'additionne vite :
 
 Et il y a une limite stricte : **VS Code et OpenAI limitent les outils à 128 par requête**.
 
-### La solution : Consolidation par passerelle
+### La solution : tout regrouper derrière une passerelle
 
-Au lieu d'exposer les 36 outils directement, l'approche gateway de nexus-dev expose juste **3 méta-outils** :
+Au lieu d'exposer les 36 outils directement, la passerelle de nexus-dev n'expose que **3 méta-outils** :
 
 1. `search_tools` - Trouver des outils par description en langage naturel
     
@@ -326,11 +327,11 @@ Passerelle:   [Requête avec 3 outils] → search_tools → invoke_tool → Rép
 
 **Quand la passerelle en vaut-elle la peine ?**
 
-* ✅ Plus de ~10 outils à travers les serveurs (point d'équilibre)
+* ✅ Plus de ~10 outils au total (point d'équilibre)
     
-* ✅ Outils que vous n'utilisez pas à chaque requête
+* ✅ Des outils que vous n'utilisez pas à chaque requête
     
-* ✅ Approchant la limite de 128 outils
+* ✅ Vous approchez de la limite de 128 outils
     
 * ❌ Seulement 2-3 outils fréquemment utilisés (l'exposition directe est plus simple)
     
@@ -341,7 +342,7 @@ Passerelle:   [Requête avec 3 outils] → search_tools → invoke_tool → Rép
 python scripts/benchmark_gateway_tools.py --servers github,homeassistant,filesystem
 ```
 
-## Analyse d'impact
+## Impact chiffré
 
 ### Économies par requête
 
@@ -368,22 +369,22 @@ python scripts/benchmark_gateway_tools.py --servers github,homeassistant,filesys
 
 ## Points clés à retenir
 
-1. **Les coûts de tokens s'accumulent vite** : Lire des fichiers directement peut consommer 20x plus de tokens que nécessaire
+1. **Le coût des tokens s'accumule vite** : lire des fichiers directement peut consommer 20x plus de tokens que nécessaire
     
-2. **RAG réduit les coûts de contexte de 80%+** : En retournant seulement les chunks pertinents
+2. **Le RAG réduit le coût du contexte de plus de 80%** : il ne retourne que les blocs pertinents
     
 3. **Les définitions d'outils sont des coûts cachés** : 36 outils exposés = 3 678 tokens à chaque requête
     
-4. **La consolidation par passerelle économise 86%** : 36 outils → 3 méta-outils = économies massives
+4. **La passerelle économise 86%** : 36 outils → 3 méta-outils = des économies massives
     
-5. **Mesurez avant d'optimiser** : Utilisez les scripts de benchmark sur votre configuration réelle
+5. **Mesurez avant d'optimiser** : utilisez les scripts de benchmark sur votre configuration réelle
     
-6. **Il y a des compromis** : La passerelle ajoute des appels de découverte, mais économise sur la ligne de base
+6. **Il y a des compromis** : la passerelle ajoute des appels de découverte, mais allège chaque requête
     
 
 ---
 
-## Essayez vous-même
+## Essayez par vous-même
 
 1. **Clonez le script de benchmark** :
     
@@ -396,7 +397,7 @@ python scripts/benchmark_gateway_tools.py --servers github,homeassistant,filesys
     
 2. **Configurez LiteLLM** pour suivre votre utilisation actuelle de tokens
     
-3. **Implémentez RAG** en utilisant Nexus-Dev ou votre stack préférée
+3. **Mettez en place le RAG** avec Nexus-Dev ou votre stack préférée
     
 4. **Comparez les coûts avant/après** sur un mois
     
