@@ -12,7 +12,7 @@ tags:
 date: '2026-05-05T21:24:42.989000+00:00'
 slug: la-tassa-nascosta-su-ogni-richiesta-ia-come-i-server-mcp-consumano-i-vostri-token
 translationKey: the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget
-description: "Usare 4 server MCP mi è costato 515 $ al mese in token sprecati. Le misure fatte sulla mia configurazione mostrano che la tassa sugli schemi del 99,7% esiste davvero."
+description: "4 server MCP aggiungono circa 16.300 token a ogni richiesta, prima di qualsiasi lavoro utile. Le misure fatte sulla mia configurazione mostrano quanto costa questa tassa sugli schemi."
 projects:
 - leanproxy-mcp
 ---
@@ -51,7 +51,7 @@ Ho interrogato il mio ambiente di lavoro (personale) attraverso LeanProxy (il mi
 | Intervals.icu | 10 | ~1.000 |
 | **Totale** | **163** | **~16.300 token** |
 
-Sono circa **0,04-0,08 $ per richiesta** solo per avere gli strumenti a disposizione. Anche se in una sessione usate GitHub soltanto due volte.
+Sono circa **0,03-0,05 $ per richiesta** (a 2 o 3 $ per milione di token in input) solo per avere gli strumenti a disposizione. Anche se in una sessione usate GitHub soltanto due volte.
 
 ### Il costo reale: 3 sessioni di lavoro
 
@@ -228,12 +228,16 @@ Token Report:
 
 ## Perché è importante adesso
 
-Nel 2026 le API di IA si pagano a consumo. Uno sviluppatore tipo che fa 20-30 sessioni al giorno con 4 server MCP attivi brucia:
+Nel 2026 le API di IA si pagano a consumo. Riprendiamo le sessioni misurate sopra, al prezzo di Claude Sonnet (3 $ per milione di token in input), con 4 server MCP attivi e senza cache:
 
-* Con 16.300 token/sessione × 30 sessioni × 0,04 $/1K = **~19,56 $/giorno**
-* Con 2.000 token/sessione × 30 sessioni × 0,04 $/1K = **~2,40 $/giorno**
+| Uso | MCP nativo | Con LeanProxy | Differenza al mese (30 giorni) |
+| --- | --- | --- | --- |
+| La mia giornata completa (25 prompt) | 407.500 token, **~1,22 $/giorno** | ~4.000 token, ~0,01 $/giorno | **~36 $** |
+| Giornata intensa (10 sessioni da 15 prompt) | 2.445.000 token, **~7,34 $/giorno** | ~25.000 token, ~0,08 $/giorno | **~218 $** |
 
-Differenza mensile: **~515 $/mese** solo di costi aggiuntivi MCP.
+Con una cache sempre valida, il costo nativo scende a circa un decimo. Non è una fortuna per una sola persona, ma ogni sviluppatore lo paga, ogni giorno, per strumenti che non servono quasi mai. E quei token occupano comunque il loro posto nella finestra di contesto.
+
+*Correzione del 31 dicembre 2026: una prima versione di questo articolo parlava di ~515 $ al mese. Quel calcolo usava un prezzo per mille token circa 13 volte troppo alto.*
 
 ## Installare LeanProxy
 

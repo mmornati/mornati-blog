@@ -12,8 +12,8 @@ tags:
 date: '2026-05-05T21:24:42.989000+00:00'
 slug: the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget
 translationKey: the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget
-description: Running 4 MCP servers cost me $515/month in wasted tokens. Live data
-  from my setup proves the 99.7% schema tax is real.
+description: 4 MCP servers add ~16,300 tokens to every single request, before any
+  real work. Live data from my setup shows what this schema tax costs.
 projects:
 - leanproxy-mcp
 ---
@@ -54,7 +54,7 @@ I queried my own working (personal) environment through LeanProxy (my new tool) 
 | Intervals.icu | 10 | ~1,000 |
 | **Total** | **163** | **~16,300 tokens** |
 
-That's approximately **$0.04-$0.08 per request** just to have the tools available. Even if you only use GitHub twice in a session.
+That's approximately **$0.03-$0.05 per request** (at $2 to $3 per million input tokens) just to have the tools available. Even if you only use GitHub twice in a session.
 
 ### The Real Cost: 3 Working Sessions
 
@@ -247,14 +247,16 @@ Token Report:
 
 ## Why This Matters Now
 
-The AI API market in 2026 is pay-per-use. A typical developer doing 20-30 sessions/day with 4 MCP servers enabled is burning:
+The AI API market in 2026 is pay-per-use. Take the sessions measured above, at the Claude Sonnet price ($3 per million input tokens), with 4 MCP servers enabled and no cache:
 
-*   At 16,300 tokens/session × 30 sessions × $0.04/1K = **~$19.56/day**
-    
-*   At 2,000 tokens/session × 30 sessions × $0.04/1K = **~$2.40/day**
-    
+| Usage | Native MCP | With LeanProxy | Difference per month (30 days) |
+| --- | --- | --- | --- |
+| My full day (25 prompts) | 407,500 tokens, **~$1.22/day** | ~4,000 tokens, ~$0.01/day | **~$36** |
+| Heavy day (10 sessions of 15 prompts) | 2,445,000 tokens, **~$7.34/day** | ~25,000 tokens, ~$0.08/day | **~$218** |
 
-Monthly difference: **~$515/month** just on MCP overhead.
+With a cache that is always hit, the native cost falls to about a tenth of that. It is not a fortune for one person, but it is paid by every developer, every day, for tools that are mostly not used. And the tokens still take their place in the context window.
+
+*Correction, 31 December 2026: a first version of this post announced ~$515/month. That calculation used a price per thousand tokens about 13 times too high.*
 
 ## Get LeanProxy
 
