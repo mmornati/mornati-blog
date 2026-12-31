@@ -16,7 +16,7 @@ description: A short review of the Hurricane v6 custom ROM for the Samsung Galax
 
 ## Overview
 
-After a week [testing](/2013/12/11/hurricane-rom-for-galaxy-note-2-make-it-like-the-note-3/) the Hurricane v6 ROM on my Galaxy Note 2, I decided to give the official Samsung 4.3 ROM for my phablet a try, which had meanwhile been released.
+After a week [testing](/hurricane-rom-for-galaxy-note-2-make-it-like-the-note-3/) the Hurricane v6 ROM on my Galaxy Note 2, I decided to give the official Samsung 4.3 ROM for my phablet a try, which had meanwhile been released.
 With the custom Hurricane ROM, even if it worked well, I found some annoying bugs that led me to change the ROM once again, for the official one.
 
 ## Issues

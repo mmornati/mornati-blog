@@ -13,13 +13,11 @@ tags:
 description: After a comment on my previous post revealed Chrome on iOS isn't real Chrome, I ran tests to compare rendering, JavaScript, and the value of cross-device bookmark sync.
 ---
 
-After the [comment](http://blog.mornati.net/2012/10/20/google-chrome-for-ios/comment-page-1/#comment-3699) I received on my [previous](http://blog.mornati.net/2012/10/20/google-chrome-for-ios/) post — Chrome on iOS is not really Chrome — I tried to investigate and run some tests on the device.
-
-![Screenshot of browser detection](http://blog.mornati.net/wp-content/uploads/2012/10/20121022-214552.jpg)
+After the comment I received on my [previous](http://web.archive.org/web/20140104181933/http://blog.mornati.net/2012/10/20/google-chrome-for-ios/) post — Chrome on iOS is not really Chrome — I tried to investigate and run some tests on the device.
 
 ## Browser Identification
 
-The browser is identified, using different JavaScript libraries you can find on the net, as **Safari unknown version** and on the [site](http://detectmobilebrowsers.com/mobile) reported in the photo as **Mozilla/5.0** with a Safari WebKit. So, as the user comment reported, it's not really *THE* Chrome.
+The browser is identified, using different JavaScript libraries you can find on the net, as **Safari unknown version** and on the [site](http://detectmobilebrowsers.com/mobile) as **Mozilla/5.0** with a Safari WebKit. So, as the user comment reported, it's not really *THE* Chrome.
 
 But (I like to put a "but" somewhere ;))... what of the real Chrome are we losing?
 

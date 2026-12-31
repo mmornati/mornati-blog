@@ -17,7 +17,7 @@ description: 'Load testing your WordPress blog with Apache JMeter and BlazeMeter
 
 ## Overview
 
-In the [previous](http://blog.mornati.net/2013/11/02/wordpress-nginx-php-fpm-on-ovh-vps/) post I described how you can tune nginx to keep memory on your server.
+In the [previous](/wordpress-nginx-php-fpm-on-ovh-vps/) post I described how you can tune nginx to keep memory on your server.
 But, with any tune configuration, you can't choose a value without retest later your server/app performances: having a larger configuration means you are using more resources than the real need; but using a smaller configuration means a poor user experience, like low response, error from the server, ...
 If you have many Facebook friends and you can ask to all of them to get access to your blog at 8:00PM you're executing a really good stress test: many requests from different places, with different ip addresses, ... you have a *real-life* stress test. The problem is that you cannot measure the result. Try asking a Facebook friend how many milliseconds it took the homepage to load :D
 

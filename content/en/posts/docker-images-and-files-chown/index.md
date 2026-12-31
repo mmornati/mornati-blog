@@ -79,5 +79,3 @@ The result refactoring this blog image (~270Mb-108Mb):
 ![Image for post](/images/docker-images-and-files-chown/02-0_pPmGpr6TAHkvELrU.png)
 
 In the end, when you are building images for the production it is important to think of the disk space and to keep in mind that your goal is to reduce the number of layers.
-
-*Originally published at* [*https://blog.mornati.net*](https://blog.mornati.net/docker-images-and-chown/) *on November 6, 2017.*

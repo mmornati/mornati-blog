@@ -90,7 +90,7 @@ Le tout à travers seulement 11 outils gateway, pas 50+.
 
 Au lieu d'exposer 50+ outils directement, votre IA voit :
 
-**Outils RAG (7)** : du [précédent article](/blog/nexus-dev-rag-blog-post) :
+**Outils RAG (7)** : du [précédent article](/fr/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/) :
 
 * `search_code`, `search_docs`, `search_lessons`, `search_knowledge`
     

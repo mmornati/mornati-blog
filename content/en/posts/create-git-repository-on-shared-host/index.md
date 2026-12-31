@@ -17,7 +17,7 @@ description: How to set up and use a private Git repository on a shared Bluehost
 
 ## Introduction
 
-After the [installation](/2011/08/29/host-personale/) of git on my [bluehost](http://www.bluehost.com) account I looked for a good way to create and access my git repository. Although I initially thought the Apache bridge was the best way to access git files, I found that on bluehost, the best and fastest way is directly using the ssh protocol.
+After the installation of git on my [bluehost](http://www.bluehost.com) account I looked for a good way to create and access my git repository. Although I initially thought the Apache bridge was the best way to access git files, I found that on bluehost, the best and fastest way is directly using the ssh protocol.
 Below, I explain the method I chose to create and use a private git repository on my shared account.
 
 ## The Setup Function

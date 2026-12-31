@@ -29,8 +29,6 @@ I like to use my smartphone with all functions always activated, but this is nat
 
 And some other events when I'm at office, when will be night, when I'm in a specific GPS position (i.e. to the gym switch to vibrate mode). The application allows many other actions like send a message, start a phone call, make a check-in on facebook, start an application, set an alarm, ... You can do what you want, you just need imagination!! :) And then, of course, if you have NFC tags (actually are not too expensive) you can extend the usage of the application. For example a task "when it's 10 PM, set lock phone mode and add an alarm for 7AM" is not bad, but, if you are outside for a party the task would still fire. If you put, for example, an nfc sticker near your bed, you can have this task execute when you put the phone on the sticker (**Near** field communication)! :) With all this stuffs executed automatically, I don't need to worry about switch on and off functions but I can say that I don't need to charge my battery every day like before!
 
-[![NFC Task Launcher](http://img.youtube.com/vi/17ASsGo8kIk/0.jpg)](https://www.youtube.com/watch?v=17ASsGo8kIk)
-
 ## Macrodroid Alternative
 
 **UPDATE**: After the post comment (you can read) about a different app to do something similar, I investigated a little bit and I found a better application (with more triggers and events available, easier to use in my opinion, and with a cool web interface): [Macrodroid](https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid)

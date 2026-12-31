@@ -25,7 +25,7 @@ To solve this problem, Symbolic has a Pool Manager that is used and called from 
 
 The following diagram illustrates how Symbolic manages synchronous operations:
 
-![Symbolic Synchronous Operation Pool Diagram](/static/images/symbolic-synch-operation-pool/00-SyncPool.png)
+![Symbolic Synchronous Operation Pool Diagram](/images/symbolic-synch-operation-pool/00-SyncPool.png)
 
 ```mermaid
 graph TD

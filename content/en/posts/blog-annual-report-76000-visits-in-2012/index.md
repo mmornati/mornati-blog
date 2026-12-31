@@ -14,7 +14,7 @@ description: "My blog reached 76,000 visits in 2012. A look back at the statisti
 >
 > In 2012, there were **47** new posts, growing the total archive of this blog to 102 posts.
 >
-> The busiest day of the year was October 21st with **707** views. The most popular post that day was [Google Chrome for iOS](http://blog.mornati.net/2012/10/20/google-chrome-for-ios).
+> The busiest day of the year was October 21st with **707** views. The most popular post that day was [Google Chrome for iOS](http://web.archive.org/web/20140104181933/http://blog.mornati.net/2012/10/20/google-chrome-for-ios/).
 
 ## 2012 by the Numbers
 

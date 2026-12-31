@@ -30,11 +30,11 @@ J'ai décidé de reverse-engineer et de construire une [intégration Home Assist
 
 La première chose que j'ai faite était d'ouvrir le site CSNet Manager et de lancer les DevTools du navigateur. L'**onglet Réseau** est votre meilleur ami quand vous faites du reverse-engineering sur n'importe quelle application web.
 
-![CSNet Manager Login Page](csnet_login_page.png)
+![CSNet Manager Login Page](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_login_page.png)
 
 Après connexion, le dashboard montre une interface propre avec vos zones de chauffage — dans mon cas, deux zones ("Bibliothèque" et "Salon") avec leurs températures cibles et actuelles :
 
-![CSNet Manager Dashboard](csnet_dashboard.png)
+![CSNet Manager Dashboard](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_dashboard.png)
 
 Mais le vrai trésor est dans ce qui se passe en coulisses. En filtrant par requêtes XHR/Fetch dans l'onglet Réseau, j'ai rapidement trouvé que l'app web appelle plusieurs endpoints REST, tous retournant du JSON :
 
@@ -51,7 +51,7 @@ Mais le vrai trésor est dans ce qui se passe en coulisses. En filtrant par requ
 
 En naviguant directement vers `/data/elements`, je pouvais voir la réponse JSON brute :
 
-![Raw JSON API Response](csnet_api_json_response.png)
+![Raw JSON API Response](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_api_json_response.png)
 
 > **💡 Astuce :** Si vous faites du reverse-engineering sur un service web, commencez par l'onglet Réseau. Si l'API retourne du JSON (et pas un format binaire propriétaire), vous avez de la chance — le travail de backporting sera beaucoup plus simple.
 
@@ -96,7 +96,7 @@ Voici un exemple de ce à quoi ressemble la réponse `/data/elements` (expurgée
 
 Les noms de champs sont quelque peu descriptifs, mais que signifient les **valeurs** ? Qu'est-ce que `elementType: 1` vs `elementType: 5` ? C'est quoi `operationStatus: 5` ? À quoi correspond `ecocomfort: 1` ?
 
-Et voici le vrai défi : **Je n'ai qu'un seul appareil avec une configuration spécifique** — deux circuits d'air, pas de chauffe-eau, pas de piscine, pas de ventilo-convecteurs. Pour rendre cette intégration utile pour tout le monde, je devais supporter des configurations que je n'ai pas. Comment comprendre des données que vous n'avez jamais vues ?
+Et voici le vrai défi : **Je n'ai qu'un seul appareil avec une configuration spécifique** — deux circuits d'eau, pas de chauffe-eau, pas de piscine, pas de ventilo-convecteurs. Pour rendre cette intégration utile pour tout le monde, je devais supporter des configurations que je n'ai pas. Comment comprendre des données que vous n'avez jamais vues ?
 
 ---
 
@@ -233,7 +233,7 @@ Vous pouvez voir l'historique complet de ce processus dans les [pull requests](h
 
 Voici où le projet a vraiment pris vie. Construire l'intégration initiale était une chose — la faire fonctionner pour **tout le monde** était une autre.
 
-Vous souvenez-vous de mon défi précédent ? Je n'ai qu'une configuration d'appareil (deux circuits d'air, pas de chauffe-eau, pas de piscine). Comment supporter du matériel que vous ne possédez pas ?
+Vous souvenez-vous de mon défi précédent ? Je n'ai qu'une configuration d'appareil (deux circuits d'eau, pas de chauffe-eau, pas de piscine). Comment supporter du matériel que vous ne possédez pas ?
 
 **La réponse : la communauté.**
 
@@ -317,7 +317,7 @@ Si vous voulez appliquer cette approche à un autre service web non documenté, 
 ### 3. 🤖 Tout donner à une IA
 - Donner à l'IA : code source JavaScript + exemples de réponses JSON + contexte sur ce que fait l'app web
 - Lui demander : mapper chaque champ, identifier le modèle de données, créer une spécification technique
-- Utiliser un modèle capable (Claude Opus, GPT-4) pour cette analyse architecturale
+- Utiliser un modèle capable (Claude Opus, GPT-5.x) pour cette analyse architecturale
 
 ### 4. 📋 Créer des issues structurées
 - Demander à l'IA de produire des issues GitHub détaillées depuis la spec

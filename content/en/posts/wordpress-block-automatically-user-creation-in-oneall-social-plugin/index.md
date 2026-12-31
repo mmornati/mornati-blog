@@ -13,7 +13,7 @@ tags:
 description: 'How to disable automatic user registration in the OneAll social plugin for WordPress by adding a check for the users_can_register option.'
 ---
 
-Today I tested the [OneAll social plugin](http://blog.mornati.net/2012/07/11/oneall-social-plugin-for-wordpress/). The only thing I noticed that I don't like too much (at least on my personal blog) is that there is no way to lock the automatic user registration. That means a user can, with a social account, create a user for my blog, and even if he has no right to accomplish operations on the blog... I don't want it!! :D
+Today I tested the [OneAll social plugin](/oneall-social-plugin-for-wordpress/). The only thing I noticed that I don't like too much (at least on my personal blog) is that there is no way to lock the automatic user registration. That means a user can, with a social account, create a user for my blog, and even if he has no right to accomplish operations on the blog... I don't want it!! :D
 
 So I made a little fix in a plugin file, waiting for the official "fix" to this.
 

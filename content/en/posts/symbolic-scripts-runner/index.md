@@ -26,7 +26,7 @@ In Symbolic application, the administrator can upload to the server a specific w
 
 The following diagram illustrates the main steps to execute a script and present the result to the user.
 
-![Script Runner Workflow](/static/images/symbolic-scripts-runner/00-ScriptRunner.png)
+![Script Runner Workflow](/images/symbolic-scripts-runner/00-ScriptRunner.png)
 
 The workflow can also be represented as:
 

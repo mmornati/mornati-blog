@@ -14,7 +14,7 @@ slug: build-rpms-for-a-git-github-project-with-jenkins
 
 ## Overview
 
-[Earlier](http://blog.mornati.net/2011/09/14/build-rpms-using-jenkinshudson/) we showed a way to build RPMs with Jenkins using a Makefile. Now we will show a Jenkins based build (without creating a Makefile).
+[Earlier](/build-rpms-using-jenkinshudson/) we showed a way to build RPMs with Jenkins using a Makefile. Now we will show a Jenkins based build (without creating a Makefile).
 
 ## Jenkins Job Configuration
 

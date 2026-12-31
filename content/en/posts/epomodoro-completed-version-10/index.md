@@ -17,7 +17,7 @@ description: "Announcing version 1.0 of ePomodoro, an Eclipse plugin for the Pom
 
 ## Overview
 
-Yesterday I [talked](/2012/02/26/epomodoro-eclipse-plugin-for-pomodoro-technology-with-team-communication/) about an Eclipse plugin to use with Pomodoro Technique created by me just to have a broadcast communication for dev team with information about your Pomodoro.
+Yesterday I [talked](/epomodoro-eclipse-plugin-for-pomodoro-technique-with-team-communication/) about an Eclipse plugin to use with Pomodoro Technique created by me just to have a broadcast communication for dev team with information about your Pomodoro.
 
 Today I spent one hour more to "complete" the first version of this plugin, that is now completely usable for your time management.
 It is really simple, composed of just two views. **Team Status** view: a table with your team pomodoro information; **CountDown Timer**: view where you can manage your Pomodoro; start, pause and reset your timer.

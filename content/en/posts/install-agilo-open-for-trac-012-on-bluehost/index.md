@@ -13,7 +13,7 @@ After an hard work of developer, finally <a href="http://www.agilofortrac.com/">
 
 Looking on the web site you can find now also a PRO version, but fortunately you can still have a free (even with less functionalities) version.
 
-Some time ago we see <a href="http://blog.mornati.net/2012/01/13/trac-0-12-on-bluehost-with-python-2-7/">how</a> to install <a href="http://trac.edgewall.org/">trac</a> on <a href="http://www.bluehost.com/">BlueHost</a>; now we add to our installation all the Agilo Capabilities.
+Some time ago we see <a href="/trac-012-on-bluehost-with-python-27/">how</a> to install <a href="http://trac.edgewall.org/">trac</a> on <a href="http://www.bluehost.com/">BlueHost</a>; now we add to our installation all the Agilo Capabilities.
 So, we start this guide, supposing that you trac is working on your blue host account.
 
 You should start downloading the Agilo OpenSource version: the source code of the project.

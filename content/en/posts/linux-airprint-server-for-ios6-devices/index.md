@@ -15,11 +15,11 @@ tags:
   - ios
 ---
 
-After the iOS6 update, my Linux AirPrint server stopped working for my iDevices. I'm referring to my [previous article](/en/posts/linux-as-airprint-server/) explaining how you can configure a Linux machine as an AirPrint server.
+After the iOS6 update, my Linux AirPrint server stopped working for my iDevices. I'm referring to my [previous article](/linux-as-airprint-server/) explaining how you can configure a Linux machine as an AirPrint server.
 
 ## The Fix
 
-Fortunately, there is no change to the AirPrint protocol. [Ranil](http://blog.mornati.net/2011/09/28/linux-as-airprint-server/comment-page-1/#comment-3660) gave us the solution (thanks a lot for your testing!).
+Fortunately, there is no change to the AirPrint protocol. [Ranil](/linux-as-airprint-server/) gave us the solution (thanks a lot for your testing!).
 
 You need to add `image/urf` to the `pdl` section of your `.service` file. For example, in my file I now have:
 

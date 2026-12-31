@@ -1,9 +1,8 @@
 ---
-title: 'Securing Python Code Execution: How We Protected Our Server from Untrusted
+title: 'Securing Python Code Execution: How We Protected Our Server from Untrusted Code'
 categories:
 - programming
 - devops
-  Code'
 tags:
 - docker
 - python

@@ -30,7 +30,7 @@ What I'm going to show you is how I setup my personal webserver (the one hosting
 All my Website is based on 2 docker images (3 in reality... but, you will see):
 
 * [Nginx Proxy](https://github.com/jwilder/nginx-proxy): is a really incredible **automatic Docker proxy**. It is able to discover new services based on virtual host and port and expose them automatically. You start your *web* docker, it exposes it :)
-* [Docker GhostBlog](https://github.com/mmornati/docker-ghostblog): is a Docker container I created to [simplify the installation](/ghost-blog-update-made-easy-using-a-docker-container-2/) for any new Ghost version.
+* [Docker GhostBlog](https://github.com/mmornati/docker-ghostblog): is a Docker container I created to [simplify the installation](/ghost-blog-update-made-easy-using-a-docker-container/) for any new Ghost version.
 * Nginx Server: is the base image for the proxy and, used directly, allow to expose static pages.
 
 ## Setup

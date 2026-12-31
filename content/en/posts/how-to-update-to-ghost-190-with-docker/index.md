@@ -20,7 +20,7 @@ If you are using the docker-ghostblog or docker-ghostblog-cloudinary to run your
 
 Sometimes you may need to upgrade the database schema, like the migration from 1.8.6 version to the 1.9.0.
 After starting the blog, you'll notice the container shuts down immediately and, checking the blog logs, you'll find something like:
-![Capture-d-e-cran-2017-09-23-a--19.35.16.png](/images/how-to-update-to-ghost-190-with-docker/00-Capture-d-e-cran-2017-09-23-a--19.35.16.png)
+![Capture-d-e-cran-2017-09-23-a--19.35.16.png](/images/how-to-update-to-ghost-190-with-docker/00-Capture-d-e-cran-2017-09-23-a--19.35.16.png.png)
 In this case, just run the correct docker-ghostdbmigrate to upgrade your database and then start the blog.
 
 ## Migration Procedure

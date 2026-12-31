@@ -10,7 +10,7 @@ description: How to install the official Android 4.3 ROM on a Samsung Galaxy Not
 
 ## Overview
 
-After some [custom ROM tests](/2013/12/23/hurricane-rom-short-review-before-changing-it/) I came back to the official Samsung ROM; the latest ROM that Samsung recently released for the "old" Note 2 phablet phone.
+After some [custom ROM tests](/hurricane-rom-short-review-before-changing-it-again/) I came back to the official Samsung ROM; the latest ROM that Samsung recently released for the "old" Note 2 phablet phone.
 To reinstall the official ROM I couldn't use either the OTA Upgrade nor the Kies Upgrade. The problem was the phone wasn't recognized by Samsung service as the official one, and in any case the Android version was already the latest one. So I installed the official 4.1.2 to try to use one of the official methods, and for this I installed [mobile ODIN](https://play.google.com/store/apps/details?id=eu.chainfire.mobileodin.pro&hl=fr) on my phone.
 
 ## Using Mobile ODIN
