@@ -37,8 +37,6 @@ Interesting because you have all things "in a click"; but to use all web applica
 
 You can use the web application to send or retrieve files from your device, but you need java if you want to transfer more than one file at the same time. So it is impossible to have all functions on, for example, tabled browser.
 
-![kies-upload](/images/airdroid-vs-kies-air-control-your-android-with-your-browser/04-kies-upload_hhrr2o.png)
-
 On phone side, the interface is really simple because is just a server that allows you to connect to your phone. You start it up and when a client try to connect to your device a popup propose you a pin code you must insert to start the connection between the two devices.
 
 ![2013-01-16 21.33.38](/images/airdroid-vs-kies-air-control-your-android-with-your-browser/05-2013-01-16-21_33_38_qwgari.png)

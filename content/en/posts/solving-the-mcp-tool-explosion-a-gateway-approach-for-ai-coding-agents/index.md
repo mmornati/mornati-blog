@@ -90,7 +90,7 @@ All through just 11 gateway tools, not 50+.
 
 Instead of exposing 50+ tools directly, your AI sees:
 
-**RAG Tools (7)**: from the [previous article](/blog/nexus-dev-rag-blog-post):
+**RAG Tools (7)**: from the [previous article](/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/):
 
 * `search_code`, `search_docs`, `search_lessons`, `search_knowledge`
     

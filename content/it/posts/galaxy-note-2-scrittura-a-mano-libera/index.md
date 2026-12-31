@@ -15,6 +15,6 @@ aliases:
 
 Finalmente il piacere della scrittura a mano libera digitale :)
 
-<a href="http://blog.mornati.net/2013/01/14/galaxy-note-2-scrittura-a-mano-libera/wpid-2013-01-14-23-16-16-png/" rel="attachment wp-att-727">![wpid-2013-01-14-23-16-16.png](/images/galaxy-note-2-scrittura-a-mano-libera/00-wpid-2013-01-14-23-16-16_ylppbn.jpg)</a>
+![wpid-2013-01-14-23-16-16.png](/images/galaxy-note-2-scrittura-a-mano-libera/00-wpid-2013-01-14-23-16-16_ylppbn.jpg)
 
 Stay tuned.

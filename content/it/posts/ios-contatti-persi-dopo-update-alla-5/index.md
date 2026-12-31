@@ -17,13 +17,9 @@ Dopo aver aggiornato l'update (in realtà alla prima necessità dell'agenda, qui
 
 Dopo aver giochicchiato un po' con le impostazioni ho scoperto che il problema era solo legato ad iCloud (<em>baco??</em>): avevo scelto di non effettuare il backup su iCloud.
 
-<a href="http://blog.mornati.net/wp-content/uploads/2011/10/foto-1.png">![](http://blog.mornati.net/wp-content/uploads/2011/10/foto-1-200x300.png)</a>
-
 Nelle impostazioni risultavano però selezionati alcuni dei servizi di cui effettuare il backup (fra cui i contatti). In pratica"l'interruttore" generale per andare su iCloud era spento ma tutto il resto no.
-
-<a href="http://blog.mornati.net/wp-content/uploads/2011/10/foto-2.png">![](http://blog.mornati.net/wp-content/uploads/2011/10/foto-2-200x300.png)</a>
 
 Apparentemente questo ha perturbato un po' la rubrica.
 Per far tornare visibili tutti i contatti ho disattivato temporaneamente, nel menu iCloud, la sincronizzazione contatti, per poi riattivarla subito dopo e... magia, ecco ancora tutti i miei contatti (che ripeto erano solo nascosti).
 
-[gallery link="file" columns="4"]
+

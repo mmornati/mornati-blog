@@ -22,7 +22,7 @@ Today we will see how to install gitweb on our (shared) host (I'm always talking
 
 ## Finding Gitweb
 
-The big problem is *where I can find gitweb?* Directly within the git sources ;) This means if you have [installed git from sources](/2011/08/29/host-personale/) you have already built gitweb too and you just need to install it.
+The big problem is *where I can find gitweb?* Directly within the git sources ;) This means if you have installed git from sources you have already built gitweb too and you just need to install it.
 
 ```bash
 mornatin@mornati.net [~/git-2011-09-07/gitweb]# ll

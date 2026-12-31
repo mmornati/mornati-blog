@@ -19,7 +19,7 @@ I recently got back to working on [MCollective](http://docs.puppetlabs.com/mcoll
 
 Anyway, MCollective is an open-source project. I needed a package for Windows to script installation in an easy way, so I created the installation package. I love opensource :D
 
-In the [past](http://blog.mornati.net/2012/05/19/mcollective-2-0-and-windows-client-installer/) I've already created a package in the past for the 2.0.0 version, so I just retrieved the old script and repackaged the latest sources.
+In the [past](/mcollective-20-and-windows-client-installer/) I've already created a package in the past for the 2.0.0 version, so I just retrieved the old script and repackaged the latest sources.
 
 ## Download
 

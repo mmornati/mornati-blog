@@ -21,7 +21,5 @@ Come da foto, sono a 20 ore di stanby più 1 ora di utilizzo ed ho ancora il 90%
 Quindi, se avete dei problemi di durata della batteria e proprio non riuscite ad uscirne, provate con un bel ripristino (senza riprendere nessun backup che va a rimettere nella vostra home tutti i settings di tutte le applicazioni che avete installato nel tempo, e che magari non avete più sul vostro telefono).
 
 Un'altra cosa che avevo notato é che l'applicazione di <strong>Google+</strong> si prende non poca batteria anche durante lo standby. Puo' essere solo un caso del mio telefono, o una configurazione errata prima del ripristino, ma già togliendo solo l'applicazione avevo notato un leggero miglioramento. A voi i test....
-<p style="text-align: center;"><a href="http://blog.mornati.net/wp-content/uploads/2012/01/20120123-211239.jpg">![20120123-211239.jpg](http://blog.mornati.net/wp-content/uploads/2012/01/20120123-211239.jpg)</a></p>
 <p style="text-align: left;"><strong>Edit bis:</strong> lo attacco a caricare ma ecco i risultati! Ottimo!!!</p>
-<p style="text-align: left;">
-<a href="http://blog.mornati.net/wp-content/uploads/2012/01/20120124-133808.jpg">![20120124-133808.jpg](http://blog.mornati.net/wp-content/uploads/2012/01/20120124-133808.jpg)</a></p>
+

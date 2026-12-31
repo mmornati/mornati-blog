@@ -1,8 +1,7 @@
 ---
-title: 'The AI Orchestrator: Why Intelligent Delegation is the Missing Piece in Your
+title: 'The AI Orchestrator: Why Intelligent Delegation is the Missing Piece in Your AI Toolchain'
 categories:
 - ai-coding-agents
-  AI Toolchain'
 tags:
 - ai
 - model-context-protocol

@@ -13,7 +13,7 @@ tags:
 description: "A step-by-step guide to migrating your blog from WordPress to Ghost, covering comments migration with Disqus and image migration with Cloudinary."
 ---
 
-As I said in my [previous post](/2014/02/08/completed-blog-migration-from-wordpress-to-ghost/), I recently decided to migrate my blog to something new and different.
+As I said in my [previous post](/completed-blog-migration-from-wordpress-to-ghost/), I recently decided to migrate my blog to something new and different.
 Even if [Ghost](https://ghost.org) is still at the beginning of the dev, it already has all necessary basic functionalities for a blog platform.
 
 I want to share with you a Step-By-Step guide for migration (supposing you have already installed the Ghost platform).

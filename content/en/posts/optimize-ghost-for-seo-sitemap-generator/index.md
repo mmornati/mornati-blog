@@ -28,7 +28,7 @@ This is surely a good way to identify all pages and resources of your website au
 With the script I created, which you can find on [github repository](https://github.com/mmornati/ghost-sitemap-generator), all pages for the sitemap file are generated simply reading the database:
 
 * list of published posts (draft are excluded) and static pages
-* list of all pages (i.e. http://blog.mornati.net/page/2/)
+* list of all pages (i.e. `http://blog.mornati.net/page/2/`)
 
 This way, your sitemap is generated in seconds.
 

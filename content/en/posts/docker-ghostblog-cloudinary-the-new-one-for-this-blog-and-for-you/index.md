@@ -25,7 +25,7 @@ This Docker is based on the [docker-ghostblog](https://github.com/mmornati/docke
 **Why you should store images somewhere else than your blog host?**
 For me it depends only on your host and the persons visiting it. Images (and media files in general) are often the heaviest and slowest resources to load, so it is for me better to keep them as near as possible to the final "browser". And then we have to consider that, depending on your blog traffic, this can consume a lot of bandwidth and it can slow down the user experience.
 OK, that's not the case for my blog :) *BUT*...
-![Schermata-2017-09-17-alle-21.13.01.png](/images/docker-ghostblog-cloudinary-the-new-one-for-this-blog-and-for-you/00-Schermata-2017-09-17-alle-21.13.01.png)
+![Schermata-2017-09-17-alle-21.13.01.png](/images/docker-ghostblog-cloudinary-the-new-one-for-this-blog-and-for-you/00-Schermata-2017-09-17-alle-21.13.01.png.png)
 the blog server is in France and there are readers from everywhere. I think this decision will allow a faster loading for anyone.
 
 ## Usage

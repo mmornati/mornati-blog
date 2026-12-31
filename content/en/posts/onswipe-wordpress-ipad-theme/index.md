@@ -24,9 +24,7 @@ I just discovered an amazing (free) WordPress theme for iPad (maybe it works for
 
 ## The Onswipe Plugin
 
-Anyway, if you want to test it out, the plugin I found is called **[Onswipe](https://wordpress.org/plugins/onswipe/)**. You can see it in action by browsing my blog on a tablet (let me know if it works on Android too :P). You can see the result in the photo below.
-
-![Onswipe iPad Theme](/images/onswipe-wordpress-ipad-theme/00-onswipe-screenshot.jpg)
+Anyway, if you want to test it out, the plugin I found is called **[Onswipe](https://wordpress.org/plugins/onswipe/)**. You can see it in action by browsing my blog on a tablet (let me know if it works on Android too :P).
 
 ## Concerns
 

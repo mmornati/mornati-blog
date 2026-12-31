@@ -19,7 +19,6 @@ La prima cosa da fare e far mostrare <strong>sempre</strong> l'icona del GPS anc
 Dovreste subito veder comparire l'icona della localizzazione in alto a destra.
 A questo punto, per disattivare l'inutile servizio, nello stesso menù disattivate la voce <strong>Imposto fuso orario</strong>. 
 
-<a href="http://blog.mornati.net/wp-content/uploads/2011/10/20111014-062116.jpg">![20111014-062116.jpg](http://blog.mornati.net/wp-content/uploads/2011/10/20111014-062116.jpg)</a>
 
 
 Dovreste aver ridato ore di vita alla vostra batteria! :)<br /><br />

@@ -13,7 +13,7 @@ tags:
 description: "How to reinstall the stock ROM on a Nexus 7 stuck on the boot image and relock the boot loader for security."
 ---
 
-After the problem I had on my Nexus 7 and the [wipe data test](/2013/10/26/nexus-7-restore-to-factory-default/), my tablet was always stuck on the boot image.
+After the problem I had on my Nexus 7 and the [wipe data test](/nexus-7-restore-to-factory-default/), my tablet was always stuck on the boot image.
 So, the second thing (and probably the last) I could try, was a complete reinstallation of the ROM.
 
 ## Reinstall Stock ROM
@@ -21,7 +21,7 @@ So, the second thing (and probably the last) I could try, was a complete reinsta
 Before proceeding, you need a computer with the Android SDK installed and the *platform-tools* folder in your PATH (so you can run fastboot from anywhere).
 
 1. Download the factory image for your Nexus device from [the Google Developers site](https://developers.google.com/android/nexus/images). I assume the same process should work for any other device if you can find the factory ROM.
-2. Reboot your device into fastboot mode (as I described [here](/2013/10/26/nexus-7-restore-to-factory-default/)).
+2. Reboot your device into fastboot mode (as I described [here](/nexus-7-restore-to-factory-default/)).
 3. Enter the ROM folder you downloaded, where you should find the script to reinstall it (*flash-all.sh* or *flash-all.bat*).
 4. Execute the script and you should see a question asking you to unlock the boot loader (you need to unlock it to install the stock ROM).
 

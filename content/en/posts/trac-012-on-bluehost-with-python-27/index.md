@@ -17,7 +17,7 @@ description: How to install Trac 0.12 on a BlueHost shared host using a custom P
 
 ## Background
 
-After some requests from **Nikos** on the Trac post I noticed that the article I wrote to use Trac on BlueHost no longer works. As I said in this [post](http://blog.mornati.net/2011/11/30/install-python-2-7-on-bluehost/) BlueHost decided to remove the Python 2.6 installed by default, and the [previous guide](http://blog.mornati.net/2011/09/06/install-trac-0-12-in-shared-host/) was based on that version of Python.
+After some requests from **Nikos** on the Trac post I noticed that the article I wrote to use Trac on BlueHost no longer works. As I said in this [post](/install-python-27-on-bluehost/) BlueHost decided to remove the Python 2.6 installed by default, and the [previous guide](/install-trac-012-in-shared-host/) was based on that version of Python.
 Special thanks to **Nikos** for this new post ;)
 
 After the installation of version 2.7.2 (or the one you prefer) of python as you can see in the previously linked article, installing Trac is straightforward.

@@ -22,7 +22,7 @@ I started the project to simplify managing my blog and, for this reason, it incl
 
 I was pleasantly surprised to see that the Docker was pulled many times: **100K+** (which is the max count for the docker hub... I don't know exactly how many times was downloaded!).
 
-For this reason I removed all the customizations from this base version I'm using in my blog, the [Cloudinary storage plugin](/ghost-storage-cloudinary/) for example, providing an easy-to-use Docker for anyone.
+For this reason I removed all the customizations from this base version I'm using in my blog, the [Cloudinary storage plugin](/ghost-storage-image-module-for-cloudinary/) for example, providing an easy-to-use Docker for anyone.
 
 ## Usage
 

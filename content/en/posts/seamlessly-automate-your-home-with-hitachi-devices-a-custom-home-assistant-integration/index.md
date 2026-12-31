@@ -1,8 +1,7 @@
 ---
-title: 'Seamlessly Automate Your Home with Hitachi Devices: A Custom Home Assistant
+title: 'Seamlessly Automate Your Home with Hitachi Devices: A Custom Home Assistant Integration'
 categories:
 - smart-home
-  Integration'
 tags:
 - integration
 - smart-home
@@ -10,6 +9,7 @@ tags:
 - en
 date: '2025-01-26T10:18:06.650000+00:00'
 slug: seamlessly-automate-your-home-with-hitachi-devices-a-custom-home-assistant-integration
+translationKey: hitachi-csnet-integration
 description: Integrate Hitachi devices with Home Assistant using a custom CS-Net integration for real-time monitoring and control.
 projects:
 - hitachi-csnet

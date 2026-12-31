@@ -1,9 +1,8 @@
 ---
-title: 'Reverse-Engineering Hitachi''s Cloud API with AI: From Browser DevTools to
+title: 'Reverse-Engineering Hitachi''s Cloud API with AI: From Browser DevTools to a Full Home Assistant Integration'
 categories:
 - smart-home
 - ai-coding-agents
-  a Full Home Assistant Integration'
 tags:
 - ai
 - python
@@ -12,6 +11,8 @@ tags:
 - hitachi
 date: '2026-02-25T12:30:56+00:00'
 slug: reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration
+aliases:
+- /reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration-1/
 projects:
 - hitachi-csnet
 ---
@@ -30,11 +31,11 @@ I decided to reverse-engineer it and build a [complete Home Assistant integratio
 
 The first thing I did was open the CSNet Manager website and fire up the browser's DevTools. The **Network tab** is your best friend when reverse-engineering any web application.
 
-![CSNet Manager Login Page](csnet_login_page.png)
+![CSNet Manager Login Page](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_login_page.png)
 
 After logging in, the dashboard shows a clean interface with your heating zones — in my case, two zones ("Bibliothèque" and "Salon") with their target and current temperatures:
 
-![CSNet Manager Dashboard](csnet_dashboard.png)
+![CSNet Manager Dashboard](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_dashboard.png)
 
 But the real gold is in what happens behind the scenes. Filtering by XHR/Fetch requests in the Network tab, I quickly found that the web app calls several REST endpoints, all returning JSON:
 
@@ -51,7 +52,7 @@ But the real gold is in what happens behind the scenes. Filtering by XHR/Fetch r
 
 Navigating directly to `/data/elements`, I could see the raw JSON response:
 
-![Raw JSON API Response](csnet_api_json_response.png)
+![Raw JSON API Response](/images/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/csnet_api_json_response.png)
 
 > **💡 Tip:** If you're reverse-engineering a web service, start with the Network tab. If the API returns JSON (and not some proprietary binary format), you're in luck — the backporting work will be much simpler.
 
@@ -96,7 +97,7 @@ Here's a sample of what the `/data/elements` response looks like (redacted):
 
 The field names are somewhat descriptive, but what do the **values** mean? What is `elementType: 1` vs `elementType: 5`? What's `operationStatus: 5`? What does `ecocomfort: 1` map to?
 
-And here's the real challenge: **I only have one device with one specific configuration** — two air circuits, no water heater, no swimming pool, no fan coils. To make this integration useful for everyone, I needed to support configurations I don't have. How do you understand data you've never seen?
+And here's the real challenge: **I only have one device with one specific configuration** — two water circuits, no water heater, no swimming pool, no fan coils. To make this integration useful for everyone, I needed to support configurations I don't have. How do you understand data you've never seen?
 
 ---
 
@@ -233,7 +234,7 @@ You can see the entire history of this process in the [pull requests](https://gi
 
 Here's where the project truly came alive. Building the initial integration was one thing — making it work for **everyone** was another.
 
-Remember my earlier challenge? I only have one device configuration (two air circuits, no water heater, no pool). How do you support hardware you don't own?
+Remember my earlier challenge? I only have one device configuration (two water circuits, no water heater, no pool). How do you support hardware you don't own?
 
 **The answer: the community.**
 
@@ -317,7 +318,7 @@ If you want to apply this approach to another undocumented web service, here's t
 ### 3. 🤖 Feed Everything to an AI
 - Give the AI: JavaScript source + sample JSON responses + context about what the web app does
 - Ask it to: map every field, identify the data model, create a technical specification
-- Use a capable model (Claude Opus, GPT-4) for this architectural analysis
+- Use a capable model (Claude Opus, GPT-5.x) for this architectural analysis
 
 ### 4. 📋 Create Structured Issues
 - Ask the AI to produce detailed GitHub issues from the spec

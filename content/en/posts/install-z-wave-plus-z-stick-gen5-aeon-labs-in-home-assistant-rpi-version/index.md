@@ -94,5 +94,3 @@ Then click on **Add Secure Node** button into Hassio. You should see the new nod
 ![Image for post](/images/install-z-wave-plus-z-stick-gen5-aeon-labs-in-home-assistant-rpi-version/04-0_mWdZDEtYXGdpcQTm.png)
 
 All is done. Enjoy your new Z-Wave network.
-
-*Originally published at* [*https://blog.mornati.net*](https://blog.mornati.net/install-zwave-home-assistant/) *on September 11, 2018.*

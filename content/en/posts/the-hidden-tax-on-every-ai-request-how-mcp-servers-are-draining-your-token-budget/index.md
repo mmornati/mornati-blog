@@ -1,8 +1,7 @@
 ---
-title: 'The Hidden Tax on Every AI Request: How MCP Servers Are Draining Your Token
+title: 'The Hidden Tax on Every AI Request: How MCP Servers Are Draining Your Token Budget'
 categories:
 - ai-coding-agents
-  Budget'
 tags:
 - ai
 - openai

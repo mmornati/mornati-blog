@@ -17,7 +17,7 @@ description: Step-by-step guide to building and installing Python 2.7 on a BlueH
 
 ## Introduction
 
-After I [discovered Python 2.6 was available on BlueHost](/2011/08/31/bluehost-com-and-python-2-6/), they removed it from the default installation. Fortunately it's really simple to build Python from sources and install it (and naturally, the good thing is that all required packages to build Python are installed on BlueHost servers).
+After I [discovered Python 2.6 was available on BlueHost](/bluehostcom-and-python-26/), they removed it from the default installation. Fortunately it's really simple to build Python from sources and install it (and naturally, the good thing is that all required packages to build Python are installed on BlueHost servers).
 
 Here are the steps to follow to build and install the python version you prefer (tested with Python 2.6 and 2.7.x).
 

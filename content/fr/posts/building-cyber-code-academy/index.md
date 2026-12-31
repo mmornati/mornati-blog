@@ -9,6 +9,7 @@ tags:
 - vibe-coding
 date: '2025-12-28T15:14:36.216000+00:00'
 slug: building-cyber-code-academy-a-pure-vibe-coding-experiment
+translationKey: cyber-code-academy-vibe-coding
 description: "Découvrez Cyber Code Academy : une plateforme gamifiée pour apprendre Python, pilotée par l'IA et développée avec du \"vibe coding pur\" pour s'amuser de manière interactive"
 projects:
 - cyber-code-academy

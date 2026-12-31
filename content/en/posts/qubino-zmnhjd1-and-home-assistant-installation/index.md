@@ -176,5 +176,3 @@ And then for sure, you can add the temperature sensor somewhere in your interfac
 If you want you can find the whole configuration I'm using at home on my GitHub repository: [https://github.com/mmornati/home-assistant-config](https://github.com/mmornati/home-assistant-config)
 
 Are you ready for winter? :)
-
-_Originally published at_ [_https://blog.mornati.net_](https://blog.mornati.net/qubino-device-for-electric-radiator/) _on November 4, 2018._

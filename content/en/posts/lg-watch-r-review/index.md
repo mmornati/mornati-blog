@@ -62,8 +62,6 @@ The heartbeat sensor works, but it is pretty useless. If you need a sport watch,
 The microphone is for "Ok Google" commands. Since almost all Google requests need an internet connection, you need your phone nearby.
 But anytime I use it I feel like [Michael Knight](http://en.wikipedia.org/wiki/Michael_Knight_(Knight_Rider)).
 
-![ScreenshotWatch](https://res.cloudinary.com/blog-mornati-net/image/upload/v1422397361/hq6bkwptdgvpurzdxov9.png)
-
 ## Conclusion
 Do I really need a smartwatch? I do not think so (and it is too expensive for what you get).
 An Android Wear smartwatch is really just a device that needs to be used with a phone: without it your smartwatch cannot do anything.

@@ -17,7 +17,7 @@ description: How to configure Content Security Policy to allow Disqus to work pr
 
 Here's how to configure the Content Security Policy and allowing Disqus to work properly.
 
-To have a secured website, as it is [proposed by DareBoost](https://blog.mornati.net/dareboost/) if you make an analysis, you have to add some HTTP Headers with security policies.
+To have a secured website, as it is [proposed by DareBoost](/dareboost-analyse-your-web-pages-performances-and-improve-them/) if you make an analysis, you have to add some HTTP Headers with security policies.
 One of these headers is the [Content Security Policy](https://content-security-policy.com/) (CSP) which allows you to block scripts, styles, medias, ... coming from an unknown website.
 It tells the browser if it should execute a script (or anything else) or not both for an external or internal/inline.
 

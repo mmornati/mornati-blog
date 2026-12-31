@@ -17,7 +17,7 @@ description: How Symbolic's OperationRunner executes operations asynchronously u
 
 The Symbolic engine, or OperationRunner, follows a similar pattern to the script execution system. It uses polling jobs that continuously monitor the database for operations that are ready to run or have completed (either successfully or with failures). All these operations execute completely asynchronously, both from the user's perspective and within the Symbolic application itself. A ControllerJob periodically checks the status of running operations.
 
-![OperationRunner workflow](/static/images/symbolic-operations-runner/00-OperationRunner.png)
+![OperationRunner workflow](/images/symbolic-operations-runner/00-OperationRunner.png)
 
 ```mermaid
 flowchart TD

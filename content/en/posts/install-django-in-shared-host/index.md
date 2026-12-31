@@ -15,7 +15,7 @@ tags:
 description: A step-by-step guide to installing Django on shared hosting without root access, covering Django installation, FastCGI configuration, and Apache setup.
 ---
 
-After [discovering Python 2.6](http://blog.mornati.net/2011/08/31/bluehost-com-and-python-2-6/) on my shared hosting, the next step is to install [Django](https://www.djangoproject.com/). Since my user account is not a *sudoer* and I don't have the root password, I cannot use the server's package system for installation.
+After [discovering Python 2.6](/bluehostcom-and-python-26/) on my shared hosting, the next step is to install [Django](https://www.djangoproject.com/). Since my user account is not a *sudoer* and I don't have the root password, I cannot use the server's package system for installation.
 
 Fortunately, Python projects like Django are quite simple to install manually.
 
