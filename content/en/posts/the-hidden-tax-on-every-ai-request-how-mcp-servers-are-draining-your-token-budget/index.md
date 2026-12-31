@@ -11,6 +11,7 @@ tags:
 - token-optimization
 date: '2026-05-05T21:24:42.989000+00:00'
 slug: the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget
+translationKey: the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget
 description: Running 4 MCP servers cost me $515/month in wasted tokens. Live data
   from my setup proves the 99.7% schema tax is real.
 projects:
@@ -19,9 +20,9 @@ projects:
 
 
 
-Last month, I published a comparison: [MCP Servers vs. CLI](https://blog.mornati.net/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison). Single server (GitHub), controlled test, clear conclusion: Native MCP wastes 99.7% on schema tax in typical sessions.
+Last month, I published a comparison: [MCP Servers vs. CLI](/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison/). Single server (GitHub), controlled test, clear conclusion: Native MCP wastes 99.7% on schema tax in typical sessions.
 
-But that's a lab test. In reality, I don't run one MCP server. I run four: GitHub, Garmin, Stitch, Intervals.icu. 2 for my develoment sections and 2 I'm using to plan and follow my health and sport coaching. And sometimes I don't take care about the MCP servers and I'm making my requests with all of them enabled. What about you? I guess you too have configured several MCP servers and then forgot about them.
+But that's a lab test. In reality, I don't run one MCP server. I run four: GitHub, Garmin, Stitch, Intervals.icu. 2 for my development work and 2 I use to plan and follow my health and sport coaching. And sometimes I don't pay attention to the MCP servers and I make my requests with all of them enabled. What about you? I guess you too have configured several MCP servers and then forgot about them.
 
 **This post takes the same question into the real world:** Measure actual token burn across a multi-server setup where you actually work—not a proof of concept, but production data.
 
@@ -85,7 +86,7 @@ stitch_list_projects → stitch_generate_screen_from_text →
 github_create_pull_request
 ```
 
-But wait—there's no 5 prompts in a real development session. You open your IDE, ask for an issue, get the code. Then 10 more prompts: "fix this bug", "add tests", "refactor this", "why is it failing?" Each one includes the full MCP schema. The GitHub/Stitch tools are only used twice, but you're paying for all 163 tools on every single prompt.
+But wait—a real development session is never just 5 prompts. You open your IDE, ask for an issue, get the code. Then 10 more prompts: "fix this bug", "add tests", "refactor this", "why is it failing?" Each one includes the full MCP schema. The GitHub/Stitch tools are only used twice, but you're paying for all 163 tools on every single prompt.
 
 A more realistic breakdown for a 15-prompt session:
 
@@ -178,11 +179,11 @@ Having MCP ready isn't about loading everything upfront. It's about making the c
 
 There are other MCP proxy solutions, but each has trade-offs:
 
-*   [**dynamic-mcp**](https://github.com/asyrjasalo/dynamic-mcp): Similar token optimization approach—it exposes only 2 tools initially (`get_dynamic_tools`, `call_dynamic_tool`) and loads the rest on-demand. It's a Rust implementation, supports OAuth, and focuses on the same goal. Not that much different from LeanProxy, but when I tested I wasn't able to get it working properly with the MCP I had. (I might have to try again)
+*   [**dynamic-mcp**](https://github.com/asyrjasalo/dynamic-mcp): Similar token optimization approach—it exposes only 2 tools initially (`get_dynamic_tools`, `call_dynamic_tool`) and loads the rest on-demand. It's a Rust implementation, supports OAuth, and focuses on the same goal. Not that much different from LeanProxy, but when I tested it I wasn't able to get it working properly with the MCP servers I had. (I might have to try again)
     
 *   [**mcp-proxy**](https://github.com/punkpeye/mcp-proxy): TypeScript proxy for converting stdio to HTTP/SSE. Useful for transport bridging but has no token optimization—it passes all tool schemas through.
     
-*   [**LiteLLM's dynamic-mcp\_route**](https://github.com/BerriAI/litellm): Part of the LiteLLM proxy. Known to have [SSE buffering issues](https://github.com/BerriAI/litellm/issues/22073), not ideal for streaming tool responses. And is quite big for only a simple MCP proxy to use locally (not intended for this local use case)
+*   [**LiteLLM's dynamic-mcp\_route**](https://github.com/BerriAI/litellm): Part of the LiteLLM proxy. Known to have [SSE buffering issues](https://github.com/BerriAI/litellm/issues/22073), not ideal for streaming tool responses. And it is quite big for a simple MCP proxy to use locally (not intended for this local use case)
     
 
 LeanProxy is purpose-built for the specific problem: minimize token overhead while supporting stdio, HTTP, and SSE transports—with a focus on CLI-first workflows.
@@ -259,7 +260,7 @@ Monthly difference: **~$515/month** just on MCP overhead.
 
 Available on GitHub: [https://github.com/mmornati/leanproxy-mcp](https://github.com/mmornati/leanproxy-mcp)
 
-> **Related research**: Read the earlier [MCP vs CLI comparison](https://blog.mornati.net/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison) for single-server lab data. This post extends it with real production measurements.
+> **Related research**: Read the earlier [MCP vs CLI comparison](/the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison/) for single-server lab data. This post extends it with real production measurements.
 
 Install:
 
