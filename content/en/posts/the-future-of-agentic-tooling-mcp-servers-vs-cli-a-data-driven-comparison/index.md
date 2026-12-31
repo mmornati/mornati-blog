@@ -143,11 +143,11 @@ ID  TITLE                      LABELS  UPDATED
 
 ### Break-Even Analysis
 
-The skill file costs **480 tokens upfront**. In exchange, per-operation output quality improves dramatically.
+The skill file costs **480 tokens upfront**, and about 20 tokens more per operation. In exchange, the output quality improves dramatically.
 
-*   **CLI vs. CLI+Skill cross-over:** The skill overhead is recovered after **~24 operations** within a session, after which output token reduction compounds.
+*   **CLI vs. CLI+Skill cross-over:** On the operations alone there is none: with these numbers, the skill always costs more tokens than the raw CLI (`480 + 244N` against `224N`).
     
-*   **The real gain from the skill isn't just tokens**, it's eliminating the discovery loop where the LLM has to run `gh --help` or `gh issue --help` to find flags. Each help invocation typically costs an additional **400–800 tokens** of output to parse.
+*   **The real gain from the skill isn't just tokens**, it's eliminating the discovery loop where the LLM has to run `gh --help` or `gh issue --help` to find flags. Each help invocation typically costs an additional **400–800 tokens** of output to parse, so avoiding one or two of them already pays for the skill.
     
 
 * * *

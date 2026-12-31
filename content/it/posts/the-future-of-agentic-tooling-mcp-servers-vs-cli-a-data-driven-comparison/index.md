@@ -138,7 +138,7 @@ ID  TITLE                      LABELS  UPDATED
 
 Il file skill costa **480 token all'inizio**. In cambio, la qualità dell'output di ogni operazione migliora parecchio.
 
-* **Punto di incontro tra CLI e CLI+Skill:** il costo della skill si recupera dopo **~24 operazioni** nella stessa sessione; da lì in poi il risparmio sui token di output si accumula.
+* **Punto di incontro tra CLI e CLI+Skill:** sulle sole operazioni non c'è: con questi numeri la skill costa sempre più token della CLI semplice (`480 + 244N` contro `224N`).
 * **Il vero vantaggio della skill non sono solo i token**: elimina il ciclo di scoperta in cui l'LLM deve lanciare `gh --help` o `gh issue --help` per trovare i flag. Ogni chiamata all'aiuto costa di solito altri **400-800 token** di output da analizzare.
 
 * * *
