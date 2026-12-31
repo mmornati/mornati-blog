@@ -11,6 +11,8 @@ tags:
 - open-telemetry
 date: '2026-06-15T20:18:59.728000+00:00'
 slug: lifting-the-lid-on-copilot-s-black-box-observability-for-llm-code-generation
+translationKey: lifting-the-lid-on-copilot-s-black-box-observability-for-llm-code-generation
+description: "Which tools did Copilot call, in what order and with what context? Two ways to find out: the debug views of VS Code and an OpenTelemetry pipeline with the Aspire dashboard."
 ---
 ## Introduction: The Black Box of AI Code Generation
 
@@ -36,7 +38,7 @@ For example, when a user asks “Deploy to production,” the LLM might decide t
     
 *   How the prompt was constructed from the user’s input, the current editor context, and any retrieved files or snippets.
     
-*   Agent invocations: which agent was used (e.g., `workspace`, `chat`, `custom_agent`) and the operation type.
+*   Agent invocations: which agent was used and the operation type (`invoke_agent`, `chat`, `execute_tool`).
     
 *   Timing information: how long each tool call or agent step took.
     
@@ -54,29 +56,23 @@ Understanding these boundaries is critical: observability gives you a detailed l
 
 ## Method 1: VS Code's Built-in LLM Debug Tools
 
-VS Code provides a developer debug window that lets you inspect the chat history and see how the LLM processed your prompts and context. To access it:
+VS Code has [two debug views](https://code.visualstudio.com/docs/copilot/chat/chat-debug-view) that let you inspect a chat session and see how your prompts and context were processed. Open the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`), then run one of these commands:
 
-1.  Open the Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`).
+*   **“Developer: Open Agent Debug Logs”** shows the events of a session in chronological order: model requests, tool calls, their inputs and outputs. It also has a flow chart of the agents, and can export the session to an OpenTelemetry JSON file.
     
-2.  Run “Developer: Toggle Developer Tools.”
-    
-3.  In the Developer Tools panel, switch to the “Console” tab and filter for messages from the Copilot extension.
-    
-4.  Look for log entries that show the full chat history, including the system prompt, user messages, and assistant responses.
+*   **“Developer: Show Chat Debug View”** shows the details of each request to the model: system prompt, user prompt, context, tool definitions, response and tool responses.
     
 
-This view shows the final interactions—what was sent to the model and what came back. It is useful for quick debugging when you want to see exactly what context was included or verify that a particular instruction was followed. However, it has significant limitations:
+These views are very useful when you want to see exactly what context was included, or verify that a particular instruction was followed. They also have limits:
 
-*   It only shows the final state, not the real‑time sequence of tool calls or agent steps.
+*   They work on one session at a time, on your machine.
     
-*   There is no structured trace; you have to parse raw log output.
+*   They do not aggregate metrics across sessions or users, and there is no history to query.
     
-*   It does not capture metrics or span relationships.
-    
-*   It works only within VS Code, not for the Copilot desktop app or other editors.
+*   They exist only in VS Code, not in the Copilot desktop app or other editors.
     
 
-When to use this approach: when you need a fast, no‑dependency check—for example, to confirm that the LLM is seeing the correct file contents or to diagnose why a prompt was misinterpreted. For deeper analysis, you need the full observability pipeline.
+When to use this approach: when you need a fast check without any dependency, for example to confirm that the LLM sees the correct file contents, or to find out why a prompt was misinterpreted. To compare sessions and keep the data, you need the full observability pipeline.
 
 ## Method 2: Full Observability with OpenTelemetry (Deep Dive)
 
@@ -97,12 +93,12 @@ Key environment variables control this pipeline:
 
 *   `COPILOT_OTEL_ENABLED`: set to `true` to enable OpenTelemetry export.
     
-*   `OTEL_EXPORTER_OTLP_ENDPOINT`: the URL of the OTLP receiver (e.g., `http://localhost:4317` for gRPC, `http://localhost:4318` for HTTP).
+*   `OTEL_EXPORTER_OTLP_ENDPOINT`: the URL of the OTLP receiver (e.g., `http://localhost:4318`). The default protocol is HTTP; for gRPC, set `COPILOT_OTEL_PROTOCOL` to `grpc` and use port `4317`.
     
 *   `COPILOT_OTEL_CAPTURE_CONTENT`: set to `true` to include the full prompt and response text in span attributes. **Use with caution**—this can generate very large traces and may expose sensitive code.
     
 
-> **Note:** Copilot’s OpenTelemetry integration is currently in preview. Ensure you are using a compatible version of VS Code and the Copilot extension. Preview features may change, have limited support, or require specific versions. For the latest details, see the official [GitHub Copilot Telemetry (Preview)](https://docs.github.com/en/copilot/using-github-copilot/opentelemetry-telemetry) documentation.
+> **Note:** These options move fast: check them against the official VS Code page, [Monitor agent usage with OpenTelemetry](https://code.visualstudio.com/docs/copilot/guides/monitoring-agents). In December 2026 it documents two families of settings. `github.copilot.chat.otel.*`, used here, covers the local and extension‑hosted sessions; the local ones are deprecated, with removal announced for February 2027. `chat.agentHost.otel.*`, still experimental, covers the new Agent Host sessions, with the same `enabled`, `exporterType`, `otlpEndpoint` and `captureContent` keys.
 
 ### Configuration: VS Code
 
@@ -111,18 +107,19 @@ In VS Code, you configure OpenTelemetry through the `settings.json` file. Add th
 ```json
 {
   "github.copilot.chat.otel.enabled": true,
-  "github.copilot.chat.otel.endpoint": "http://localhost:4317",
+  "github.copilot.chat.otel.exporterType": "otlp-http",
+  "github.copilot.chat.otel.otlpEndpoint": "http://localhost:4318",
   "github.copilot.chat.otel.captureContent": true
 }
 ```
 
-Replace the endpoint with your collector’s address. If you use HTTP instead of gRPC, change the port to `4318` and ensure the collector is configured accordingly.
+Replace the endpoint with your collector’s address. To use gRPC, set `exporterType` to `otlp-grpc` and change the port to `4317`. Leave `captureContent` to `false` if you do not want prompts and code in your traces.
 
-These settings take effect immediately; no restart is required. You can verify that traces are being sent by checking the VS Code “Output” panel for the Copilot channel—it will log a message like “OpenTelemetry exporter started.”
+If no trace arrives after a chat request, run “Developer: Reload Window” and try again.
 
 ### Configuration: Copilot Desktop App (macOS)
 
-The Copilot desktop app (for macOS) does not have a settings UI for OpenTelemetry. Instead, you must set environment variables via a LaunchAgent plist file. This is a macOS‑specific approach; Windows and Linux users should refer to the platform alternatives (see the Practical Considerations section).
+For the Copilot desktop app, I found no official page about OpenTelemetry. What follows gives it the same environment variables as VS Code, with a LaunchAgent plist file. This is a macOS‑specific approach; Windows and Linux users should refer to the platform alternatives (see the Practical Considerations section).
 
 **Step‑by‑step plist creation:**
 
@@ -146,7 +143,7 @@ The Copilot desktop app (for macOS) does not have a settings UI for OpenTelemetr
         <key>COPILOT_OTEL_ENABLED</key>
         <string>true</string>
         <key>OTEL_EXPORTER_OTLP_ENDPOINT</key>
-        <string>http://localhost:4317</string>
+        <string>http://localhost:4318</string>
         <key>COPILOT_OTEL_CAPTURE_CONTENT</key>
         <string>false</string>
     </dict>
@@ -156,18 +153,16 @@ The Copilot desktop app (for macOS) does not have a settings UI for OpenTelemetr
 </plist>
 ```
 
-2.  Load the LaunchAgent:
+2.  Quit the Copilot desktop app, then load the LaunchAgent:
     
     ```bash
     launchctl load ~/Library/LaunchAgents/com.github.copilot.otel.plist
     ```
     
-    The environment variables will take effect the next time the app is launched.
-    
-3.  Restart the Copilot desktop app (quit and reopen).
+    `RunAtLoad` opens the app with the variables.
     
 
-To verify that the environment variables are set, you can run `launchctl setenv COPILOT_OTEL_ENABLED true` (temporary) or check the process environment via `ps eww $(pgrep -f "GitHub Copilot")`.
+The variables only reach the app when the LaunchAgent starts it, so quit the app before loading the file. To check that they are set, look at the environment of the process with `ps eww $(pgrep -f "GitHub Copilot")`.
 
 **Note:** This method only works on macOS. For Windows, set system‑wide environment variables via “System Properties → Environment Variables” or use a startup script. For Linux, use a systemd service override or a shell wrapper that exports the variables before launching the app.
 
@@ -178,27 +173,25 @@ To collect and visualize traces locally, you need an OpenTelemetry Collector and
 Create a `docker-compose.yml` file:
 
 ```yaml
-version: '3.8'
-
 services:
   otel-collector:
     image: otel/opentelemetry-collector-contrib:latest
     command: ["--config=/etc/otel-collector-config.yaml"]
     volumes:
-      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml
+      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
     ports:
-      - "4317:4317"   # gRPC
-      - "4318:4318"   # HTTP
+      - "127.0.0.1:4317:4317"   # gRPC
+      - "127.0.0.1:4318:4318"   # HTTP
     depends_on:
       - aspire-dashboard
 
   aspire-dashboard:
-    image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
+    image: mcr.microsoft.com/aspire/dashboard:latest
     ports:
-      - "18888:18888"   # Dashboard UI
-      - "4319:4319"     # OTLP ingestion (if needed)
+      - "127.0.0.1:18888:18888"   # Dashboard UI
     environment:
-      - DOTNET_ENVIRONMENT=Development
+      # No login: fine on localhost only
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
 ```
 
 Now create the collector configuration file `otel-collector-config.yaml`:
@@ -218,7 +211,7 @@ processors:
     send_batch_size: 1024
 
 connectors:
-  spanmetrics:
+  span_metrics:
     dimensions:
       - name: gen_ai.operation.name
         default: unknown
@@ -229,34 +222,35 @@ connectors:
 
 exporters:
   otlp/aspire:
-    endpoint: "aspire-dashboard:4319"
+    endpoint: "aspire-dashboard:18889"   # OTLP gRPC port of the dashboard container
     tls:
       insecure: true
 
-  logging:
-    loglevel: debug
+  debug:
+    verbosity: basic
 
 service:
   pipelines:
     traces:
       receivers: [otlp]
       processors: [batch]
-      exporters: [otlp/aspire, logging]
+      exporters: [otlp/aspire, span_metrics, debug]
     metrics:
-      receivers: [spanmetrics]
-      exporters: [logging]
+      receivers: [otlp, span_metrics]
+      processors: [batch]
+      exporters: [otlp/aspire]
 ```
 
 Key dimensions for LLM observability:
 
-*   `gen_ai.operation.name`: identifies the type of LLM operation (e.g., `chat`, `completion`, `agent`).
+*   `gen_ai.operation.name`: identifies the type of LLM operation (`invoke_agent`, `chat`, `execute_tool`).
     
-*   `gen_ai.tool.name`: the name of the tool called (e.g., `bash`, `read_bash`, `mcp_tool`).
+*   `gen_ai.tool.name`: the name of the tool called (e.g., `read_file`, `file_search`, `bash`).
     
 *   `github.copilot.tool.parameters.skill_name`: for enterprise skills, the name of the skill invoked.
     
 
-The `spanmetrics` connector generates metrics from trace data, allowing you to track tool usage frequency and operation types over time.
+The [`span_metrics` connector](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/connector/spanmetricsconnector/README.md) (called `spanmetrics` in older versions) generates metrics from trace data: it is an exporter of the traces pipeline and a receiver of the metrics pipeline. It lets you track tool usage frequency and operation types over time.
 
 ### Starting and Verifying the Setup
 
@@ -269,9 +263,9 @@ The `spanmetrics` connector generates metrics from trace data, allowing you to t
 4.  In VS Code or the Copilot desktop app (with OTEL enabled), start a chat or use Copilot features. You should see traces appearing in the dashboard within a few seconds.
     
 
-The dashboard will show a list of traces. Clicking on a trace reveals a waterfall view of spans, each with its attributes. For example, a chat session might have a root span “chat session” with child spans for each tool call. The span attributes will include the parameters passed to the tool, the duration, and (if content capture is enabled) the full prompt and response text.
+The dashboard will show a list of traces. Clicking on a trace reveals a waterfall view of spans, each with its attributes. In the example below, the root span `invoke_agent` has a child span for each model call (`chat`) and each tool call (`execute_tool`). The span attributes will include the parameters passed to the tool, the duration, and (if content capture is enabled) the full prompt and response text.
 
-![](/images/lifting-the-lid-on-copilot-s-black-box-observability-for-llm-code-generation/00-36dfb6ae-e059-4779-bfb3-bee7cd22f303.png)
+![Trace of one Copilot request in the Aspire dashboard: an invoke_agent span of 17 seconds with its embeddings, chat and execute_tool child spans](/images/lifting-the-lid-on-copilot-s-black-box-observability-for-llm-code-generation/00-36dfb6ae-e059-4779-bfb3-bee7cd22f303.png)
 
 ## Understanding the Trace Data
 
@@ -279,20 +273,22 @@ The dashboard will show a list of traces. Clicking on a trace reveals a waterfal
 
 A typical Copilot trace contains the following span hierarchy:
 
-*   **Root span**: represents a chat session or a single user interaction. Attributes include `gen_ai.operation.name` (e.g., `chat`), `user.id` (if available), and `session.id`.
+*   **Root span**, `invoke_agent <agent>`: one agent run. Its attributes include `gen_ai.operation.name` (`invoke_agent`), `gen_ai.agent.name` and `gen_ai.conversation.id`, the identifier of the session.
     
-*   **Child spans**: each tool call or agent invocation gets its own span. For example:
+*   **Child spans**:
     
-    *   `tool.call` span with `gen_ai.tool.name` = `bash` and attributes like `gen_ai.tool.parameters.command`.
+    *   `chat <model>`: one call to the model, with `gen_ai.request.model`, `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`.
         
-    *   `tool.call` span for `read_bash` with the output file path.
+    *   `execute_tool <tool>`: one tool call, with `gen_ai.tool.name`. With content capture on, `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result` hold the parameters and the result.
         
-    *   `agent.invoke` span with `gen_ai.operation.name` = `agent` and `github.copilot.tool.parameters.skill_name` = `deploy_approval`.
+    *   For a skill, `github.copilot.tool.parameters.skill_name` holds its name.
         
-*   **MCP tool calls**: if Copilot uses the Model Context Protocol (MCP), a span with `gen_ai.tool.name` = `mcp_tool` and additional attributes like `mcp.tool.server` and `mcp.tool.name`.
+*   **Subagents**: a new `invoke_agent` span, under the `execute_tool` span that started it.
+    
+*   **MCP tool calls**: `execute_tool` spans too, with `github.copilot.tool.parameters.mcp_tool_name`.
     
 
-> **Note:** The exact attribute names (e.g., `gen_ai.tool.parameters.command`) may vary slightly depending on the Copilot version and instrumentation. For the most up‑to‑date schema, consult the official [GitHub Copilot Telemetry (Preview) documentation](https://docs.github.com/en/copilot/using-github-copilot/opentelemetry-telemetry).
+> **Note:** The attribute names may change with the Copilot version. For the up‑to‑date list, see the [official page](https://code.visualstudio.com/docs/copilot/guides/monitoring-agents).
 
 ### Interpreting the "Thinking" Flow
 
@@ -300,28 +296,28 @@ By reading the sequence of spans in a trace, you can reconstruct the LLM’s dec
 
 1.  User asks: “Deploy to production.”
     
-2.  Root span: chat session.
+2.  Root span: `invoke_agent`.
     
-3.  Child span: `tool.call` → `bash` with command `git status`.
+3.  Child span: `execute_tool bash` with command `git status`.
     
-4.  Child span: `tool.call` → `read_bash` with output “On branch main, clean working tree.”
+4.  Child span: `execute_tool read_bash` with output “On branch main, clean working tree.”
     
-5.  Child span: `tool.call` → `bash` with command `./deploy.sh`.
+5.  Child span: `execute_tool bash` with command `./deploy.sh`.
     
-6.  Child span: `agent.invoke` → enterprise skill `deploy_approval` with parameters `{environment: "production"}`.
+6.  Child span: `execute_tool` with the enterprise skill `deploy_approval`.
     
 
-From this trace, you can see that the LLM first checked the current branch, then decided to run a deploy script, and finally invoked an approval skill. The span attributes tell you the exact commands and parameters used. If content capture is enabled, you can also see the prompt that led to each tool call and the response that generated the next step.
+From this trace, you can see that the LLM first checked the current branch, then decided to run a deploy script, and finally invoked an approval skill. If content capture is enabled, the attributes also give you the exact commands and parameters, the prompt that led to each tool call and the response that generated the next step.
 
 This flow is not a record of the model’s internal “thoughts” but a precise log of the actions it took. It is invaluable for debugging unexpected behaviour, such as when the LLM calls a tool you did not intend or skips a critical validation step.
 
 ### Metrics from Traces
 
-The `spanmetrics` connector in the collector produces metrics from the trace data. These metrics can be exported to Prometheus, Grafana, or simply logged. Common metrics include:
+The `span_metrics` connector in the collector produces two metrics from the traces, `traces.span.metrics.calls` and `traces.span.metrics.duration`, split by the dimensions above. Copilot also sends its own metrics, such as `gen_ai.client.token.usage` and `copilot_chat.tool.call.count`. You can see them in the Aspire dashboard, or export them to Prometheus and Grafana. For example:
 
 *   **Tool call count** by `gen_ai.tool.name`: how often each tool was used.
     
-*   **Operation type distribution** by `gen_ai.operation.name`: proportion of chat vs. agent vs. completion spans.
+*   **Operation type distribution** by `gen_ai.operation.name`: proportion of `chat`, `invoke_agent` and `execute_tool` spans.
     
 *   **Skill invocation frequency** by `github.copilot.tool.parameters.skill_name`: which enterprise skills are most used.
     
@@ -340,9 +336,9 @@ Enabling OpenTelemetry export adds minimal overhead when content capture is off�
 
 ### Security and Privacy
 
-The default collector configuration exposes ports `4317` and `4318` to the host. In a local development environment this is usually acceptable, but if you run the collector on a shared or production machine, you should:
+The Docker Compose file above publishes the ports on `127.0.0.1` only, and the dashboard has no login. This is acceptable for local development, but if you run the collector on a shared or production machine, you should:
 
-*   Restrict network access (e.g., bind to `127.0.0.1` instead of `0.0.0.0`).
+*   Restrict network access, and remove `ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS` to get the login token back.
     
 *   Add TLS encryption and an API key for the OTLP receiver.
     
@@ -357,7 +353,7 @@ Content capture includes potentially sensitive code, secrets, or proprietary inf
     
 *   **Copilot desktop app**: the LaunchAgent approach is macOS‑only. On Windows, set environment variables via System Properties → Environment Variables (system‑wide) or use a batch script that launches the app with `set COPILOT_OTEL_ENABLED=true`. On Linux, use a systemd service override with `Environment=` directives, or a shell wrapper that exports the variables before running the app.
     
-*   **Collector and dashboard**: Docker Compose works on all platforms, but you may need to adjust network settings (e.g., on Windows, use `host.docker.internal` instead of `localhost` for the OTLP endpoint).
+*   **Collector and dashboard**: Docker Compose works on all platforms. If VS Code runs inside a dev container, `localhost` is the container itself: use `host.docker.internal` for the OTLP endpoint.
     
 
 ## Advanced Topics and Alternatives
@@ -366,7 +362,7 @@ Content capture includes potentially sensitive code, secrets, or proprietary inf
 
 The Aspire Dashboard is convenient for local development, but you can replace it with any OpenTelemetry‑compatible backend:
 
-*   **Jaeger**: a classic distributed tracing tool with powerful query capabilities and service dependency graphs. Use the Jaeger exporter in the collector.
+*   **Jaeger**: a classic distributed tracing tool with powerful query capabilities and service dependency graphs. It receives OTLP directly, so keep the `otlp` exporter and change the endpoint.
     
 *   **Zipkin**: similar to Jaeger, with a simpler UI.
     
@@ -377,9 +373,9 @@ Trade‑offs: Aspire offers the simplest setup (single Docker image), while Jaeg
 
 ### Correlating Traces to Chat Sessions
 
-To debug a specific user interaction, you need to map the trace to the chat session. The Copilot instrumentation typically includes a `session_id` or `trace_id` in the root span’s attributes. You can search for this ID in the dashboard or export traces to a log aggregation system. If your collector is configured to log span data, you can grep for the session ID in the collector’s output.
+To debug a specific user interaction, you need to map the trace to the chat session. The Copilot instrumentation puts a `gen_ai.conversation.id` on the spans, next to the trace ID. You can search for this ID in the dashboard or export traces to a log aggregation system. If your collector is configured to log span data, you can grep for the session ID in the collector’s output.
 
-For deeper correlation, consider adding a custom attribute (e.g., `user.id` or `chat.id`) via the Copilot API if you are building a custom extension.
+For deeper correlation, add your own attributes with the `OTEL_RESOURCE_ATTRIBUTES` variable (a team or a machine name, for example).
 
 ### Extending to Custom Agents and MCP Servers
 
@@ -387,9 +383,9 @@ If you have built custom agents or MCP servers that interact with Copilot, you c
 
 *   Add span attributes to your MCP server’s tool handlers using the OpenTelemetry SDK for your language (Python, Node.js, Go, etc.).
     
-*   Propagate the trace context from Copilot’s OTLP export to your server via the `traceparent` header (if using HTTP) or the gRPC metadata.
+*   If the request reaches your server with a `traceparent` header (HTTP), use it as the parent of your spans.
     
-*   Ensure that spans from your custom agent appear as child spans under the Copilot chat session root span.
+*   Send your spans to the same collector, and check that they appear under the Copilot trace.
     
 
 This allows you to see the full journey: from the user’s question, through Copilot’s tool selection, to your custom logic and back.
@@ -402,12 +398,12 @@ This allows you to see the full journey: from the user’s question, through Cop
     
 *   No external dependencies—works out of the box.
     
-*   Limited to seeing final prompt/response, not tool call sequences.
+*   Limited to one session at a time, without metrics or history.
     
 
 **When to use the full OTEL setup:**
 
-*   You need to understand the sequence of tool calls and agent invocations.
+*   You want to keep the traces and compare the sequence of tool calls between sessions.
     
 *   You want to aggregate metrics across multiple sessions or users.
     
@@ -418,7 +414,7 @@ This allows you to see the full journey: from the user’s question, through Cop
 
 **Quick start guide for VS Code users:**
 
-1.  Add the three `github.copilot.chat.otel.*` settings to your `settings.json`.
+1.  Add the four `github.copilot.chat.otel.*` settings to your `settings.json`.
     
 2.  Run the Docker Compose setup from the Local Collector Setup section.
     
@@ -440,7 +436,7 @@ This allows you to see the full journey: from the user’s question, through Cop
 
 *   Experiment with content capture to see the full prompt/response in traces.
     
-*   Build metric dashboards in Grafana using the spanmetrics dimensions.
+*   Build metric dashboards in Grafana using the `span_metrics` dimensions.
     
 *   Extend the setup to cover your own tools and agents.
     
@@ -451,10 +447,12 @@ By lifting the lid on Copilot’s black box, you gain the confidence to trust it
 
 *   [OpenTelemetry Documentation](https://opentelemetry.io/docs/) — used for collector configuration and OTLP protocol details.
     
-*   [GitHub Copilot Telemetry (Preview)](https://docs.github.com/en/copilot/using-github-copilot/opentelemetry-telemetry) — official documentation for Copilot’s OpenTelemetry export (environment variables and settings).
+*   [Monitor agent usage with OpenTelemetry, VS Code](https://code.visualstudio.com/docs/copilot/guides/monitoring-agents): settings, environment variables, spans and metrics.
     
-*   [.NET Aspire Dashboard](https://learn.microsoft.com/en-us/dotnet/aspire/fundamentals/dashboard) — used for local trace visualization.
+*   [Aspire dashboard, standalone mode](https://aspire.dev/dashboard/standalone/): image, ports and login.
     
-*   [OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-contrib) — reference for the spanmetrics connector and batch processor.
+*   [OpenTelemetry Collector Contrib](https://github.com/open-telemetry/opentelemetry-collector-contrib) — reference for the `span_metrics` connector and batch processor.
     
-*   [VS Code Developer Tools](https://code.visualstudio.com/docs/editor/developer-tools) — used for accessing the debug console.
+*   [Debug chat interactions, VS Code](https://code.visualstudio.com/docs/copilot/chat/chat-debug-view): the two debug views.
+
+*Correction, 31 December 2026: the settings, the collector configuration, the span names and the debug commands of the first version did not match the official documentation. They have been corrected from it.*
