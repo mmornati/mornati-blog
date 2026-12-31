@@ -111,5 +111,5 @@ Cette solution DIY simple mais efficace transforme ton adoucisseur en appareil i
 
 **Articles connexes :**
 - [Intégrer le Compteur d'Eau Intelligent Everblue avec Home Assistant](/fr/integrating-the-everblue-smart-water-meter-with-home-assistant/)
-- [Home Assistant : Utiliser des Boutons ZigBee pour Contrôler des Appareils sur Différents Protocoles](/home-assistant-use-zigbee-buttons-to-control-other-protocol-devices/)
+- [Home Assistant : Utiliser des Boutons ZigBee pour Contrôler des Appareils sur Différents Protocoles](/fr/boutons-zigbee-pour-piloter-dautres-appareils-avec-home-assistant/)
 - [Home Assistant : Contrôle des Volets selon la Température](/homeassistant-close-cover-to-control-the-home-temperature-v2/)
