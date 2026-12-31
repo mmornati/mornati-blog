@@ -1,5 +1,5 @@
 ---
-title: 'Arrêtez de vous répéter avec l''IA : Comment j''ai construit un système RAG local pour les assistants de codage'
+title: 'Arrêtez de vous répéter avec l''IA : comment j''ai construit un RAG local pour les assistants de code'
 categories:
 - ai-coding-agents
 tags:
@@ -8,7 +8,8 @@ tags:
 - rag
 date: '2026-01-11T21:40:36.640000+00:00'
 slug: stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants
-description: Construisez un système RAG local pour donner aux assistants de codage IA une mémoire persistante et améliorer l'efficacité. Présentation de Nexus-Dev, une solution open source
+translationKey: stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants
+description: "Un système RAG local pour donner une mémoire persistante aux assistants de code IA et les rendre plus efficaces : présentation de Nexus-Dev, une solution open source."
 projects:
 - nexus-dev
 ---
@@ -16,23 +17,23 @@ projects:
 
 
 
-Si vous me suivez, vous savez que je suis un grand fan des assistants de codage IA. Je les utilise quotidiennement, GitHub Copilot, Cursor, Claude, et ils ont vraiment transformé ma façon d'écrire du code. Mais il y a une chose qui me frustre depuis des mois : **ces assistants n'ont pas de mémoire**.
+Si vous me suivez, vous savez que je suis un grand fan des assistants de code IA. Je les utilise tous les jours (GitHub Copilot, Cursor, Claude) et ils ont vraiment transformé ma façon d'écrire du code. Mais il y a une chose qui me frustre depuis des mois : **ces assistants n'ont pas de mémoire**.
 
-Chaque fois que je démarre une nouvelle session, mon assistant IA doit ré-apprendre ma base de code. Il scanne les fichiers, me pose les mêmes questions, et brûle des tokens juste pour comprendre un contexte qu'il connaissait déjà hier. C'est comme travailler avec un collègue brillant qui souffre d'amnésie chaque nuit.
+Chaque fois que je démarre une nouvelle session, mon assistant IA doit réapprendre ma base de code. Il parcourt les fichiers, me pose les mêmes questions, et brûle des tokens juste pour comprendre un contexte qu'il connaissait déjà hier. C'est comme travailler avec un collègue brillant qui perd la mémoire chaque nuit.
 
-Alors j'ai construit [Nexus-Dev](https://github.com/mmornati/nexus-dev), un système RAG local open source qui donne aux agents de codage IA une mémoire persistante.
+Alors j'ai construit [Nexus-Dev](https://github.com/mmornati/nexus-dev), un système RAG local open source qui donne aux agents IA une mémoire persistante.
 
-## Qu'est-ce que RAG ? (Pour ceux qui découvrent l'IA)
+## Qu'est-ce que le RAG ? (pour ceux qui découvrent l'IA)
 
-Avant de nous plonger, clarifions quelques termes :
+Avant de commencer, clarifions quelques termes :
 
-**RAG (Retrieval-Augmented Generation)** est une technique où, au lieu de nourrir l'IA avec un document entier, vous stockez l'information dans une base de données consultable et récupérez uniquement les morceaux pertinents quand nécessaire. Pensez-y comme donner à l'IA un index intelligent de votre base de code plutôt que de la forcer à tout lire.
+**RAG (Retrieval-Augmented Generation)** est une technique où, au lieu de donner à l'IA un document entier, vous stockez l'information dans une base de données consultable et récupérez uniquement les morceaux pertinents au moment voulu. C'est comme donner à l'IA un index intelligent de votre base de code plutôt que de l'obliger à tout lire.
 
 **MCP (Model Context Protocol)** est un standard ouvert introduit par Anthropic qui permet aux agents IA de se connecter à des outils et sources de données externes. Si vous avez utilisé GitHub Copilot, Cursor ou Claude avec des plugins, vous utilisez déjà MCP.
 
-**Les embeddings** sont des représentations numériques du texte qui capturent le sens. Les textes similaires ont des embeddings similaires, ce qui permet la recherche sémantique, trouver du contenu par le sens, pas juste par mots-clés.
+**Les embeddings** sont des représentations numériques du texte qui capturent le sens. Les textes similaires ont des embeddings similaires, ce qui permet la recherche sémantique : trouver du contenu par le sens, pas seulement par mots-clés.
 
-## Le problème : Les agents IA souffrent d'amnésie
+## Le problème : les agents IA souffrent d'amnésie
 
 ### Pas de mémoire entre les sessions
 
@@ -40,7 +41,7 @@ Quand vous fermez votre IDE et le rouvrez le lendemain, votre assistant IA oubli
 
 ### La consommation de tokens s'accumule
 
-Chaque session, l'IA a besoin de "chauffer" en relisant votre base de code. Cela consomme des tokens, et les tokens coûtent de l'argent. Des recherches montrent que donner aux agents IA *plus* de contexte peut en fait les rendre *pires*. La précision peut chuter significativement (de 87% à 54%) à cause de la surcharge de contexte.
+À chaque session, l'IA doit "s'échauffer" en relisant votre base de code. Cela consomme des tokens, et les tokens coûtent de l'argent. Des recherches montrent que donner aux agents IA *plus* de contexte peut en fait les rendre *moins bons*. La précision peut chuter nettement (de 87% à 54%) à cause de la surcharge de contexte.
 
 ### Les solutions existantes sont basées sur le cloud
 
@@ -51,27 +52,28 @@ Plusieurs solutions abordent ce problème :
 * [**Zep**](https://getzep.com) et [**Pieces**](https://pieces.app) : Plateformes de mémoire d'agent (basées sur le cloud)
     
 
-Mais je voulais quelque chose **local-first** (mon code ne quitte jamais ma machine), **open-source** (je contrôle la stack), et **cross-project** (les connaissances acquises dans un projet aident les autres).
+Mais je voulais quelque chose de **local** (mon code ne quitte jamais ma machine), d'**open source** (je contrôle la stack) et de **commun à tous mes projets** (les connaissances acquises dans un projet aident les autres).
 
-## La solution : Comment fonctionne Nexus-Dev
+## La solution : comment fonctionne Nexus-Dev
 
-![](/images/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/00-f7da345c-9802-4c97-b9ce-ff21a30218e3.png)
+![Indexation : le code passe par le découpage et les embeddings jusqu'à LanceDB. Recherche : la requête devient un embedding et LanceDB renvoie les résultats pertinents](/images/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/00-f7da345c-9802-4c97-b9ce-ff21a30218e3.png)
 
 Le diagramme montre les deux flux principaux :
 
-**Indexation (flux supérieur)** : Code source → Chunker → Embeddings → LanceDB **Recherche (flux inférieur)** : Requête → Embeddings → LanceDB → Résultats pertinents
+* **Indexation (flux du haut)** : Code source → Chunker → Embeddings → LanceDB
+* **Recherche (flux du bas)** : Requête → Embeddings → LanceDB → Résultats pertinents
 
-### Étape 1 : Chunking conscient du langage
+### Étape 1 : un découpage qui comprend le langage
 
-La première révélation est que **le fractionnement de texte naïf ne fonctionne pas pour le code**. Couper une fonction en deux détruit son sens.
+Premier constat : **découper le texte naïvement ne marche pas pour du code**. Couper une fonction en deux détruit son sens.
 
-Au lieu de cela, Nexus-Dev utilise [tree-sitter](https://tree-sitter.github.io/tree-sitter/) pour parser le code en Abstract Syntax Tree (AST) et extraire les unités sémantiques : fonctions, classes et méthodes.
+Au lieu de cela, Nexus-Dev utilise [tree-sitter](https://tree-sitter.github.io/tree-sitter/) pour transformer le code en arbre syntaxique abstrait (AST) et en extraire les unités sémantiques : fonctions, classes et méthodes.
 
 ```python
 # Chaque chunk contient des métadonnées riches pour une meilleure recherche
 @dataclass
 class CodeChunk:
-    content: str           # Le code actuel
+    content: str           # Le code lui-même
     chunk_type: ChunkType  # function, class, method
     name: str              # ex., "authenticate_user"
     docstring: str | None  # La documentation aide la recherche !
@@ -80,22 +82,22 @@ class CodeChunk:
     end_line: int
 ```
 
-Langages supportés : Python, JavaScript/TypeScript, Java et Markdown/RST pour la documentation.
+Langages pris en charge : Python, JavaScript/TypeScript, Java et Markdown/RST pour la documentation.
 
-### Étape 2 : Embeddings multi-providers
+### Étape 2 : des embeddings de plusieurs fournisseurs
 
-Les embeddings convertissent les chunks de code en vecteurs qui capturent le sens. Nexus-Dev supporte plusieurs providers :
+Les embeddings convertissent les chunks de code en vecteurs qui capturent le sens. Nexus-Dev prend en charge plusieurs fournisseurs :
 
-| Provider | Idéal pour |
+| Fournisseur | Idéal pour |
 | --- | --- |
 | **OpenAI** | Configuration facile, usage général |
 | **Ollama** | Confidentialité, hors ligne, gratuit |
 | **Google/AWS** | Environnements d'entreprise |
 | **Voyage AI** | Meilleure qualité RAG |
 
-> ⚠️ **Important** : Les embeddings ne sont pas portables entre providers. Changer nécessite de ré-indexer.
+> ⚠️ **Important** : Les embeddings ne sont pas portables d'un fournisseur à l'autre. Si vous en changez, il faut tout réindexer.
 
-Pour les équipes axées sur la confidentialité, Ollama s'exécute entièrement en local :
+Pour les équipes attentives à la confidentialité, Ollama s'exécute entièrement en local :
 
 ```json
 {
@@ -104,9 +106,9 @@ Pour les équipes axées sur la confidentialité, Ollama s'exécute entièrement
 }
 ```
 
-### Étape 3 : Stockage vectoriel LanceDB
+### Étape 3 : le stockage vectoriel avec LanceDB
 
-[LanceDB](https://lancedb.github.io/lancedb/) est une base de données vectorielle locale, pas de serveur à exécuter, juste un fichier sur le disque.
+[LanceDB](https://lancedb.github.io/lancedb/) est une base de données vectorielle locale : pas de serveur à lancer, juste un fichier sur le disque.
 
 ```python
 # La recherche sémantique trouve le code par le sens, pas par mots-clés
@@ -118,9 +120,9 @@ results = database.search(
 # Retourne les fonctions/classes les plus pertinentes
 ```
 
-### Étape 4 : L'arme secrète : Leçons apprises
+### Étape 4 : l'arme secrète, les leçons apprises
 
-Après avoir corrigé un bug tricky, enregistrez-le :
+Après avoir corrigé un bug difficile, enregistrez-le :
 
 ```python
 record_lesson(
@@ -130,9 +132,9 @@ record_lesson(
 )
 ```
 
-La prochaine fois que vous rencontrerez un problème similaire, l'IA le trouvera automatiquement. Cela crée une **mémoire institutionnelle** qui survit aux changements d'équipe.
+La prochaine fois que vous rencontrerez un problème similaire, l'IA retrouvera la solution automatiquement. Cela crée une **mémoire collective** qui survit aux changements d'équipe.
 
-## Commencer
+## Pour commencer
 
 ```bash
 # Installer
@@ -152,7 +154,7 @@ nexus-index src/ docs/ -r
 nexus-status
 ```
 
-Ajoutez à la configuration MCP de votre IDE :
+Ajoutez ceci à la configuration MCP de votre IDE :
 
 **Pour Cursor** (`.cursor/mcp.json`) :
 
@@ -174,7 +176,7 @@ Ajoutez à la configuration MCP de votre IDE :
 }
 ```
 
-## Les 7 outils que votre IA obtient
+## Les 7 outils donnés à votre IA
 
 | Outil | Ce qu'il fait |
 | --- | --- |
@@ -183,7 +185,7 @@ Ajoutez à la configuration MCP de votre IDE :
 | `search_lessons` | Trouver des solutions passées |
 | `search_knowledge` | Tout rechercher |
 | `index_file` | Ajouter des fichiers à la base de connaissances |
-| `record_lesson` | Sauvegarder les insights de debugging |
+| `record_lesson` | Garder ce qu'on a appris en déboguant |
 | `get_project_context` | Voir les stats du projet |
 
 ## Exemple concret
@@ -194,7 +196,7 @@ Vous: "J'ai besoin d'ajouter l'authentification à l'API"
 IA: Laissez-moi chercher dans la base de code...
     [Appelle search_code("authentication middleware")]
     
-    Trouvé 3 résultats pertinents :
+    3 résultats pertinents trouvés :
     1. auth_middleware.py:15-45 - Classe JWTAuthMiddleware
     2. user_service.py:23-67 - Fonction authenticate_user
 ```
@@ -205,13 +207,13 @@ Plus besoin de lire des fichiers entiers. L'IA trouve exactement ce qui est pert
 
 Depuis le déploiement de Nexus-Dev :
 
-* **Démarrages de session plus rapides** : L'IA a immédiatement le contexte
+* **Des sessions qui démarrent plus vite** : l'IA a immédiatement le contexte
     
-* **Utilisation réduite des tokens** : On récupère seulement ce qui est nécessaire
+* **Moins de tokens** : on récupère seulement ce qui est nécessaire
     
-* **Apprentissage cross-project** : Les leçons d'un projet aident les autres
+* **Un apprentissage partagé** : les leçons d'un projet aident les autres
     
-* **Tout en local** : Pas de cloud, pas de coûts API pour le stockage
+* **Tout en local** : pas de cloud, pas de coût d'API pour le stockage
     
 
 ---
