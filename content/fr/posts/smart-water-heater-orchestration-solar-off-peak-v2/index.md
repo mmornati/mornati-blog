@@ -21,7 +21,7 @@ projects:
 - home-energy
 ---
 
-Il y a quatre ans, je [remplaçais les minuteries d'heures creuses de mes deux chauffe-eau par un Shelly Plus 1 et Home Assistant](/fr/chauffe-eau-connecte-avec-home-assistant-et-shelly/). Une première étape solide : allumer les cumulus quand la fenêtre heures creuses (HC) s'ouvre, et les sauter quand la maison est vide. Quand les panneaux solaires sont arrivés, j'ai décrit toute la danse de la fenêtre de midi dans [l'article sur les deux ans de solaire](/two-years-of-solar-the-real-numbers-and-roi/).
+Il y a quatre ans, je [remplaçais les minuteries d'heures creuses de mes deux chauffe-eau par un Shelly Plus 1 et Home Assistant](/fr/chauffe-eau-connecte-avec-home-assistant-et-shelly/). Une première étape solide : allumer les cumulus quand la fenêtre heures creuses (HC) s'ouvre, et les sauter quand la maison est vide. Quand les panneaux solaires sont arrivés, j'ai décrit toute la danse de la fenêtre de midi dans [l'article sur les deux ans de solaire](/fr/two-years-of-solar-the-real-numbers-and-roi/).
 
 Depuis, le système a évolué silencieusement. Pas une réécriture - une orchestration. Cet article est la **v2, quatre ans après** : ce que j'ai changé, le YAML réel, et les vrais chiffres.
 

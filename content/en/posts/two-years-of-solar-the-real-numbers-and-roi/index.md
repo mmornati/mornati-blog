@@ -39,7 +39,7 @@ I have 24 months of measured data: monthly production reports from the inverters
 | Estimated total gain (avoided purchases + OA resale) | **€2,234** |
 | Estimated payback on a €13,000 (incl. tax) install | **≈ 11.1 years** |
 
-The interactive dashboard behind those numbers — production, import, monthly balance, gain and cumulative total — is at **`/solar-analysis/`**. It is the same data the rest of this post is built from; everything below is summarised, the dashboard is explorable.
+The interactive dashboard behind those numbers — production, import, monthly balance, gain and cumulative total — is at [**/solar-analysis/**](/solar-analysis/). It is the same data the rest of this post is built from; everything below is summarised, the dashboard is explorable.
 
 ## The setup, briefly
 
@@ -51,7 +51,7 @@ The interactive dashboard behind those numbers — production, import, monthly b
   - the official micro-inverter monthly report (the numbers behind every chart here),
   - the Linky "active energy injected" and "active energy withdrawn" registers.
 
-A more detailed discussion of *whether to add a battery now*, given these numbers, lives in my earlier French post [Une batterie solaire est-elle rentable en 2026 ?](/fr/une-batterie-solaire-est-elle-rentable-en-2026/) — short answer for the English audience: not yet, the savings are too small relative to battery cost unless your tariff structure changes.
+A more detailed discussion of *whether to add a battery now*, given these numbers, lives in my earlier post [Is a solar battery worth it in 2026?](/is-a-solar-battery-worth-it-in-2026/) — short answer: not yet, the savings are too small relative to battery cost unless your tariff structure changes.
 
 ## Year 1 vs. Year 2 vs. last 12 months
 
@@ -84,7 +84,7 @@ It is not a perfect decomposition. The split between self-consumed peak and off-
 
 ## The interactive dashboard
 
-Everything above is summarized. The dashboard at `/solar-analysis/` is the same data, interactive.
+Everything above is summarized. The [dashboard](/solar-analysis/) is the same data, interactive.
 
 It shows four charts across 24 months:
 
@@ -178,13 +178,13 @@ A few sensitivity numbers from my notebook:
 | Two-thirds east/west split instead of pure south | –8 to –12 % production | **≈ 12.4 yr** |
 | Add a 5 kWh battery today (≈€6,000) | trims surplus, adds self-consumption but pays back at ~17 yr on its own | **composite ~13.5 yr** |
 
-The short version of this is that **solar in northern/south-central France pays back, but not spectacularly**. It is an inflation-hedged savings account that also hedges against grid instability. If you are looking for a *return*, you won't beat the equity markets historically. If you are looking for *predictable, low-volatility savings that don't involve looking at a screen*, it does the job.
+The short version of this is that **solar in northern France pays back, but not spectacularly**. It is an inflation-hedged savings account that also hedges against grid instability. If you are looking for a *return*, you won't beat the equity markets historically. If you are looking for *predictable, low-volatility savings that don't involve looking at a screen*, it does the job.
 
 ## What I would change if I started over
 
 - I would split the array roughly two-thirds east / one-third west instead of pure south. Production is 8–12 % lower in absolute terms, but the curve is flatter across the day and the export ratio is meaningfully smaller. With a future battery in mind, that is a more valuable profile.
 - I would keep the DS3 micro-inverters — they are *very* forgiving about partial shade from neighbours' trees and the per-panel MPPT genuinely pays off here.
-- I would budget for a battery at year 4 or 5, **not year 1**. The numbers in my earlier French post still hold: at current hardware prices the standalone battery ROI is unattractive, but the *optionality* of having a place to put energy arbitrage or backup later has real value once tariffs evolve.
+- I would budget for a battery at year 4 or 5, **not year 1**. The numbers in my earlier post still hold: at current hardware prices the standalone battery ROI is unattractive, but the *optionality* of having a place to put energy arbitrage or backup later has real value once tariffs evolve.
 
 ## Methodology and disclaimer
 

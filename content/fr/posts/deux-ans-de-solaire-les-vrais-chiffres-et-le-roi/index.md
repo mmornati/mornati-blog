@@ -17,7 +17,7 @@ projects:
 - home-energy
 ---
 
-Il y a deux ans, par une matinée ensoleillée de septembre, douze rectangles sombres sont apparus sur mon toit. Pas encore de tableau de bord domotique, pas d'énergie monitor, pas de télémétrie d'onduleur — juste un installateur, quelques perceuses et trois micro-onduleurs APS DS3 branchés sur le tableau électrique.
+Il y a deux ans, par une matinée ensoleillée de septembre, douze rectangles sombres sont apparus sur mon toit. Pas encore de tableau de bord domotique, pas de moniteur d'énergie, pas de télémétrie d'onduleur — juste un installateur, quelques perceuses et trois micro-onduleurs APS DS3 branchés sur le tableau électrique.
 
 Cet article est la réponse à la question que tout le monde pose après le départ des installateurs : **qu'est-ce que cette installation m'a réellement apporté depuis ?**
 
@@ -39,19 +39,19 @@ J'ai 24 mois de données mesurées : rapports de production mensuels des micro-o
 | Gain total estimé (achat évité + revente OA) | **2 234 €** |
 | Retour sur investissement sur 13 000 € TTC | **≈ 11,1 ans** |
 
-Le tableau de bord interactif derrière ces chiffres — production, import, bilan mensuel, gain et cumul — est accessible à **`/fr/solar-analysis/`**. Il contient les mêmes données que la suite de cet article ; tout ce qui suit est résumé, le tableau de bord est explorable.
+Le tableau de bord interactif derrière ces chiffres — production, import, bilan mensuel, gain et cumul — est accessible à [**/fr/solar-analysis/**](/fr/solar-analysis/). Il contient les mêmes données que la suite de cet article ; tout ce qui suit est résumé, le tableau de bord est explorable.
 
 ## L'installation, en bref
 
 - **12 panneaux**, répartis équitablement en 3 strings de 4 (un string par micro-onduleur). Pas d'optimiseur par panneau — les DS3 font leur propre MPPT par panneau.
-- **Pas de batterie.** Tout le surplus est réinjecté sur le réseau et payé au tarif de l'Obligation d'Apart (OA) résidentiel à 13,01 c€/kWh (Tier 1, plafond 9 600 kWh/an), puis 5,00 c€/kWh au-delà.
+- **Pas de batterie.** Tout le surplus est réinjecté sur le réseau et payé au tarif de l'Obligation d'Achat (OA) résidentiel à 13,01 c€/kWh (Tier 1, plafond 9 600 kWh/an), puis 5,00 c€/kWh au-delà.
 - **Tarifs utilisés pour le calcul du coût évité** (TTC, option base EDF) : HP 0,2110 €/kWh, HC 0,1624 €/kWh, abonnement fixe 30,59 €/mois. Je suppose que le solaire autoconsommé remplace principalement des achats en heures pleines, ce qui est l'hypothèse conservatrice pour un foyer sans pilotage actif des charges *mais avec une borne V2C Trydan en mode « mixed » qui absorbe le surplus à la demande — voir la section dédiée plus bas*.
 - **Monitoring** : Home Assistant avec :
   - le compteur énergie de l'ECU APS (`sensor.ecu_lifetime_energy`, actuellement 12 476,8 kWh),
   - le rapport mensuel officiel des micro-onduleurs (les chiffres derrière chaque graphique ici),
   - les registres Linky « énergie active injectée » et « énergie active soutirée ».
 
-Une discussion plus détaillée sur *faut-il ajouter une batterie maintenant*, à la lumière de ces chiffres, se trouve dans mon précédent article [Une batterie solaire est-elle rentable en 2026 ?](/fr/une-batterie-solaire-est-elle-rentable-en-2026/) — réponse courte pour les francophones : pas encore, les gains sont trop faibles au regard du coût de la batterie sauf évolution tarifaire majeure.
+Une discussion plus détaillée sur *faut-il ajouter une batterie maintenant*, à la lumière de ces chiffres, se trouve dans mon précédent article [Une batterie solaire est-elle rentable en 2026 ?](/fr/une-batterie-solaire-est-elle-rentable-en-2026/) — réponse courte : pas encore, les gains sont trop faibles au regard du coût de la batterie sauf évolution tarifaire majeure.
 
 ## Année 1 vs Année 2 vs 12 derniers mois
 
@@ -84,7 +84,7 @@ Ce n'est pas une décomposition parfaite. La répartition entre autoconsommation
 
 ## Le tableau de bord interactif
 
-Tout ce qui précède est un résumé. Le tableau de bord à `/fr/solar-analysis/` est le même jeu de données, en interactif.
+Tout ce qui précède est un résumé. Le [tableau de bord](/fr/solar-analysis/) est le même jeu de données, en interactif.
 
 Il affiche quatre graphiques sur 24 mois :
 
@@ -160,7 +160,7 @@ Mécaniquement, les deux cumulus tirent une charge assez lourde (~2 kW chacun), 
 
 Au-delà des capteurs EVSE, les chiffres de production ci-dessus sont validés contre un capteur de télémétrie en temps réel que je consulte sur mon téléphone quasi quotidiennement. Sur les 90 derniers jours, le capteur de production journalière affiche une moyenne de **13,59 kWh/jour** — quasiment ce que donnerait un calcul rapide à partir du total annuel + une saisonnalité été/hiver typique. Le compteur cumul ECU est en avance de 0,13 % sur le rapport mensuel cumulé, ce qui reste dans le bruit des resets ponctuels / décalages d'horodatage. La facture OA reste payée sur le rapport, donc c'est lui qui fait foi en cas de divergence.
 
-Les capteurs de prévision (production jour/nuitaille prédite à partir des prévisions de couverture nuageuse) sont utiles pour une décision précise de décalage de charge : *quelle voiture brancher cette nuit, étant donné le soleil prévu demain ?* C'est plus subtil que l'ancien arbitrage « j'attends le soleil ou je charge cette nuit » — cela permet à la V2C Trydan de démarrer automatiquement une session quand la prévision du lendemain est suffisante pour que le mode « mixed » fasse l'essentiel du travail.
+Les capteurs de prévision (production du jour et du lendemain, prédite à partir des prévisions de couverture nuageuse) sont utiles pour une décision précise de décalage de charge : *quelle voiture brancher cette nuit, étant donné le soleil prévu demain ?* C'est plus subtil que l'ancien arbitrage « j'attends le soleil ou je charge cette nuit » — cela permet à la V2C Trydan de démarrer automatiquement une session quand la prévision du lendemain est suffisante pour que le mode « mixed » fasse l'essentiel du travail.
 
 S'il y a de l'intérêt je peux détailler la configuration HA plus tard — la version courte : quelques capteurs REST, un capteur `template`, six `utility_meter` (trois pour la VE totale `sensor.evse_10_0_0_120_charge_energy`, trois pour le solaire `sensor.car_daily_solar_charging`), et une petite automation qui surveille la prévision de surplus pour choisir la nuit la moins chère pour charger.
 
@@ -178,7 +178,7 @@ Quelques sensibilités de mon carnet :
 | Répartition 2/3 est · 1/3 ouest au lieu de plein sud | –8 à –12 % de production | **≈ 12,4 ans** |
 | Ajout batterie 5 kWh aujourd'hui (~6 000 €) | rogne le surplus, accroît l'auto mais payback propre ~17 ans | **composite ~13,5 ans** |
 
-La version courte : **le solaire dans le centre-sud/nord de la France est rentable, mais pas spectaculairement.** C'est un compte d'épargne indexé sur l'inflation qui couvre aussi partiellement le risque réseau. Si vous cherchez du *rendement*, vous ne battrez pas historiquement les marchés actions. Si vous cherchez des *économies stables, peu volatiles, sans avoir à regarder un écran*, il fait le job.
+La version courte : **le solaire dans le nord de la France est rentable, mais pas spectaculairement.** C'est un compte d'épargne indexé sur l'inflation qui couvre aussi partiellement le risque réseau. Si vous cherchez du *rendement*, vous ne battrez pas historiquement les marchés actions. Si vous cherchez des *économies stables, peu volatiles, sans avoir à regarder un écran*, il fait le job.
 
 ## Ce que je changerais si je recommençais
 
