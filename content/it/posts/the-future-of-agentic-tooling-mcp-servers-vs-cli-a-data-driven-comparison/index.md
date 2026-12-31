@@ -202,11 +202,11 @@ La tabella mostra il costo totale reale in token di una sessione in cui GitHub v
 
 | Lunghezza della sessione | CLI (grezza) | CLI+Skill (su richiesta) | CLI+Skill (sempre attiva) | MCP GitHub nativo | Gateway Nexus |
 | --- | --- | --- | --- | --- | --- |
-| N=5 prompts | 448 | 968 | 2.888 | 15.724 | 592 |
-| N=10 prompts | 448 | 968 | 5.288 | 31.034 | 692 |
-| N=20 prompts | 448 | 968 | 10.088 | **61.654** | 892 |
-| N=50 prompts | 448 | 968 | 24.488 | **153.514** | 1.492 |
-| N=100 prompts | 448 | 968 | 48.488 | **306.614** | 2.492 |
+| N=5 prompt | 448 | 968 | 2.888 | 15.724 | 592 |
+| N=10 prompt | 448 | 968 | 5.288 | 31.034 | 692 |
+| N=20 prompt | 448 | 968 | 10.088 | **61.654** | 892 |
+| N=50 prompt | 448 | 968 | 24.488 | **153.514** | 1.492 |
+| N=100 prompt | 448 | 968 | 48.488 | **306.614** | 2.492 |
 
 > **Dati generati da** `session_token_model.py`. Approssimazione: 1 token ≈ 4 caratteri.
 
@@ -223,7 +223,7 @@ Per una sessione da 20 prompt con 2 operazioni GitHub, ecco la ripartizione per 
 |  | Token | % del totale |
 | --- | --- | --- |
 | Peso degli schemi (3.062 × 20 prompt) | 61.240 | **99,3%** |
-| Lavoro GitHub effettivo (2 ops × 207 token) | 414 | 0,7% |
+| Lavoro GitHub effettivo (2 op. × 207 token) | 414 | 0,7% |
 | **Totale** | **61.654** |  |
 
 > **Per ogni token di vero lavoro su GitHub, l'MCP nativo vi fa pagare 148 token di tassa sugli schemi.**
