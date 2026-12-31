@@ -141,7 +141,7 @@ ID  TITLE                      LABELS  UPDATED
 
 Le fichier skill coûte **480 tokens au départ**. En échange, la qualité de sortie par opération s'améliore considérablement.
 
-* **Point de croisement CLI vs CLI+Skill :** La surcharge du skill est récupérée après **~24 opérations** dans une session, après quoi le gain sur les tokens de sortie s'accumule.
+* **Point de croisement CLI vs CLI+Skill :** Sur les opérations seules, il n'y en a pas : avec ces chiffres, le skill coûte toujours plus de tokens que la CLI brute (`480 + 244N` contre `224N`).
 
 * **Le vrai gain du skill ne se limite pas aux tokens** : il supprime la boucle de découverte où le LLM doit exécuter `gh --help` ou `gh issue --help` pour trouver les flags. Chaque invocation d'aide coûte généralement **400–800 tokens** de sortie supplémentaires à analyser.
 
