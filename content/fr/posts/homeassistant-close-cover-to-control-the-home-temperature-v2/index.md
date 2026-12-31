@@ -10,11 +10,12 @@ tags:
 - maison-intelligente
 date: '2026-08-16T09:00:00.000000+00:00'
 slug: homeassistant-close-cover-to-control-the-home-temperature-v2
+translationKey: homeassistant-close-cover-to-control-the-home-temperature-v2
 description: Comment j'ai fait évoluer mon automatisation de volets basée sur la température en un système multi-zones avec capteurs moyennés et réouverture automatique.
 cover: cover.jpg
 ---
 
-Il y a trois ans, j'avais publié une [automatisation simple](/homeassistant-close-cover-to-control-the-home-temperature/) pour fermer mes volets en fonction des relevés de température. Ça fonctionnait bien, mais après plus de 3 ans d'utilisation, j'ai considérablement amélioré le système. Laissez-moi vous montrer ce qui a changé et pourquoi.
+Il y a trois ans, j'avais publié une [automatisation simple](/fr/homeassistant-close-cover-to-control-the-home-temperature/) pour fermer mes volets en fonction des relevés de température. Ça fonctionnait bien, mais après plus de 3 ans d'utilisation, j'ai considérablement amélioré le système. Laissez-moi vous montrer ce qui a changé et pourquoi.
 
 ## Quoi de Neuf ?
 
@@ -61,8 +62,8 @@ L'amélioration clé est l'utilisation de capteurs moyennés au lieu de s'appuye
   type: mean
   round_digits: 1
   entity_ids:
-    - sensor.temperature_sensor_chambre_gaia_temperature_2
-    - sensor.temperature_sensor_chambre_bastien_temperature_2
+    - sensor.temperature_sensor_chambre_1_temperature_2
+    - sensor.temperature_sensor_chambre_2_temperature_2
     - sensor.temperature_sensor_bibliotheque_temperature_2
     - sensor.temperature_sensor_salle_bain_etage_temperature_2
 ```
@@ -164,7 +165,7 @@ Cette automatisation rouvre les volets le soir (19h00-20h00) s'ils ont été fer
   conditions:
   - condition: time
     alias: Time 8~13
-    after: 08:00:00
+    after: '08:00:00'
     before: '13:00:00'
   - condition: or
     conditions:
@@ -197,7 +198,7 @@ Cette automatisation rouvre les volets le soir (19h00-20h00) s'ils ont été fer
   alias: Open Bureau cover when automatically closed
   triggers:
   - trigger: time_pattern
-    minutes: /5
+    minutes: /10
   conditions:
   - condition: time
     alias: Time 14h00~14h30
@@ -218,7 +219,7 @@ Cette automatisation rouvre les volets le soir (19h00-20h00) s'ils ont été fer
       - cover.bureau_jardin
 ```
 
-Le volet du bureau s'ouvre brièvement à 14h00-14h30 car le soleil s'est éloigné de cette fenêtre.
+Le volet du bureau se rouvre entre 14h00 et 14h30 car le soleil s'est éloigné de cette fenêtre.
 
 ## Zone 3 : Volets Velux du Premier Étage
 
@@ -232,7 +233,7 @@ Le volet du bureau s'ouvre brièvement à 14h00-14h30 car le soleil s'est éloig
     minutes: /10
   conditions:
   - condition: time
-    alias: Time 12~18
+    alias: Time 11~18
     after: '11:00:00'
     before: '18:00:00'
   - condition: or
@@ -247,13 +248,13 @@ Le volet du bureau s'ouvre brièvement à 14h00-14h30 car le soleil s'est éloig
   - action: cover.close_cover
     data:
       entity_id:
-      - cover.velux_gaia_jardin_roller_shutter
-      - cover.velux_bastien_jardin_roller_shutter
-      - cover.velux_biblioteque_roller_shutter
+      - cover.velux_chambre_1_roller_shutter
+      - cover.velux_chambre_2_roller_shutter
+      - cover.velux_bibliotheque_roller_shutter
 ```
 
 **Différences clés :**
-- Fenêtre horaire : 11h00-18h00 (commence plus tôt à cause de l'expositiontoiture)
+- Fenêtre horaire : 11h00-18h00 (commence plus tôt à cause de l'exposition du toit)
 - Pas de différentiel de 2°C (les fenêtres de toit chauffent plus vite)
 - Volets complètement fermés (pas 40%)
 - Contrôle des fenêtres de toit Velux
@@ -278,15 +279,17 @@ Le volet du bureau s'ouvre brièvement à 14h00-14h30 car le soleil s'est éloig
     - condition: template
       value_template: '{{ ( as_timestamp(now()) - as_timestamp(state_attr(''automation.open_first_floor_covers_when_automatically_closed'', ''last_triggered'')) |int(0)) > 28800 }}'
   - condition: template
-    value_template: '{{ ( as_timestamp(now()) - as_timestamp(state_attr(''automation.close_first_floor_covers_based_on_afternoon_temperature'', ''last_triggered'')) |int(0)) < 28800 }}'
+    value_template: '{{ ( as_timestamp(now()) - as_timestamp(state_attr(''automation.close_first_floor_covers_based_on_afternoon_temperature'', ''last_triggered'')) |int(0)) < 36000 }}'
   actions:
   - action: cover.open_cover
     data:
       entity_id:
-      - cover.velux_gaia_jardin_roller_shutter
-      - cover.velux_bastien_jardin_roller_shutter
-      - cover.velux_biblioteque_roller_shutter
+      - cover.velux_chambre_1_roller_shutter
+      - cover.velux_chambre_2_roller_shutter
+      - cover.velux_bibliotheque_roller_shutter
 ```
+
+Ici, la condition regarde les 10 dernières heures (36000 secondes) au lieu de 8 : des volets fermés à 11h00 le sont déjà depuis 8 heures à 19h00, et ils ne se rouvriraient jamais.
 
 ## La Condition "Déjà Exécuté"
 
@@ -331,6 +334,6 @@ Restez à l'écoute pour la prochaine mise à jour !
 ---
 
 **Articles connexes :**
-- [Article original (2023)](/homeassistant-close-cover-to-control-the-home-temperature/)
-- [Home Assistant : Capteur de Mouvement Couplé à un Interrupteur](/home-assistant-motion-sensor-coupled-with-a-switch/)
-- [Automatisez Votre Maison en Continu avec les Appareils Hitachi](/seamlessly-automate-your-home-with-hitachi-devices-a-custom-home-assistant-integration/)
+- [Article original (2023)](/fr/homeassistant-close-cover-to-control-the-home-temperature/)
+- [Home Assistant : Capteur de Mouvement Couplé à un Interrupteur](/fr/home-assistant-motion-sensor-coupled-with-a-switch/)
+- [Automatisez facilement votre maison avec les appareils Hitachi](/fr/seamlessly-automate-your-home-with-hitachi-devices-a-custom-home-assistant-integration/)

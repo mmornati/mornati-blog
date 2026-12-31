@@ -122,7 +122,7 @@ Questo registro serve anche a [Jev, il modello decisionale](/it/jev-home-assista
 
 ## Perché non pubblico più il mio YAML
 
-Per anni ho incollato il codice delle mie automazioni negli articoli, [come per le tapparelle e il caldo](/homeassistant-close-cover-to-control-the-home-temperature-v2/) (in inglese). Non lo faccio più, e questa automazione mostra bene perché: 470 righe, piene di nomi di entità che esistono solo a casa mia, di soglie regolate per il mio tetto, di un sensore di luce che guarda la mia terrazza. Copiarvele non vi farebbe fare un passo avanti. Bisognerebbe riscrivere tutto.
+Per anni ho incollato il codice delle mie automazioni negli articoli, [come per le tapparelle e il caldo](/it/tapparelle-e-temperatura-con-home-assistant-3-anni-dopo/). Non lo faccio più, e questa automazione mostra bene perché: 470 righe, piene di nomi di entità che esistono solo a casa mia, di soglie regolate per il mio tetto, di un sensore di luce che guarda la mia terrazza. Copiarvele non vi farebbe fare un passo avanti. Bisognerebbe riscrivere tutto.
 
 Quello che si porta da una casa all'altra non è il codice. Sono **l'intenzione, le regole, i paletti e i casi andati male**. E oggi un assistente IA sa scrivere molto bene un'automazione Home Assistant partendo da lì, soprattutto se può guardare i vostri dispositivi.
 

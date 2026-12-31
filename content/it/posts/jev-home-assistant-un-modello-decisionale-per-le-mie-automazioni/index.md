@@ -221,7 +221,7 @@ Collegare questa mi ha regalato una sorpresa. Per passare i sensori di tendenza 
 
 ### 4. Tapparelle contro il caldo
 
-L'[automazione delle tapparelle](/homeassistant-close-cover-to-control-the-home-temperature-v2/) (in inglese) le abbassa al 40% quando il sole scalda le stanze. La regola confronta la temperatura della facciata con quella interna, ma i sensori della facciata stanno al sole, quindi in una mattina fredda e soleggiata segnano diversi gradi in più del dovuto.
+L'[automazione delle tapparelle](/it/tapparelle-e-temperatura-con-home-assistant-3-anni-dopo/) le abbassa al 40% quando il sole scalda le stanze. La regola confronta la temperatura della facciata con quella interna, ma i sensori della facciata stanno al sole, quindi in una mattina fredda e soleggiata segnano diversi gradi in più del dovuto.
 
 Ora Jev riceve la temperatura interna, quella *all'ombra* della stazione meteo, i sensori delle facciate al sole (avvisandolo che sovrastimano), la massima prevista per oggi, la copertura nuvolosa, l'indice UV, l'elevazione e l'azimut del sole e le posizioni attuali. La domanda: *"Queste tapparelle vanno abbassate adesso per tenere fuori il calore del sole?"*, con il background: *"Nella stagione calda tenere fuori il caldo conta più della luce; nella stagione fredda il calore del sole è benvenuto."*
 

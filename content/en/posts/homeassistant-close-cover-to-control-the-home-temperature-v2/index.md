@@ -10,6 +10,7 @@ tags:
 - smart-home
 date: '2026-08-16T09:00:00.000000+00:00'
 slug: homeassistant-close-cover-to-control-the-home-temperature-v2
+translationKey: homeassistant-close-cover-to-control-the-home-temperature-v2
 description: How I evolved my original temperature-based cover automation into a multi-zone system with averaged sensors and automatic reopening logic.
 cover: cover.jpg
 ---
@@ -61,8 +62,8 @@ The key improvement is using averaged sensors instead of relying on single tempe
   type: mean
   round_digits: 1
   entity_ids:
-    - sensor.temperature_sensor_chambre_gaia_temperature_2
-    - sensor.temperature_sensor_chambre_bastien_temperature_2
+    - sensor.temperature_sensor_chambre_1_temperature_2
+    - sensor.temperature_sensor_chambre_2_temperature_2
     - sensor.temperature_sensor_bibliotheque_temperature_2
     - sensor.temperature_sensor_salle_bain_etage_temperature_2
 ```
@@ -167,7 +168,7 @@ This automation reopens the covers in the evening (19:00-20:00) if they were clo
   conditions:
   - condition: time
     alias: Time 8~13
-    after: 08:00:00
+    after: '08:00:00'
     before: '13:00:00'
   - condition: or
     conditions:
@@ -200,7 +201,7 @@ This automation reopens the covers in the evening (19:00-20:00) if they were clo
   alias: Open Bureau cover when automatically closed
   triggers:
   - trigger: time_pattern
-    minutes: /5
+    minutes: /10
   conditions:
   - condition: time
     alias: Time 14h00~14h30
@@ -222,7 +223,7 @@ This automation reopens the covers in the evening (19:00-20:00) if they were clo
   description: ''
 ```
 
-The office cover opens briefly at 14:00-14:30 since the sun has moved away from that window.
+The office cover reopens between 14:00 and 14:30 since the sun has moved away from that window.
 
 ## Zone 3: First Floor Velux Covers
 
@@ -236,7 +237,7 @@ The office cover opens briefly at 14:00-14:30 since the sun has moved away from 
     minutes: /10
   conditions:
   - condition: time
-    alias: Time 12~18
+    alias: Time 11~18
     after: '11:00:00'
     before: '18:00:00'
   - condition: or
@@ -251,9 +252,9 @@ The office cover opens briefly at 14:00-14:30 since the sun has moved away from 
   - action: cover.close_cover
     data:
       entity_id:
-      - cover.velux_gaia_jardin_roller_shutter
-      - cover.velux_bastien_jardin_roller_shutter
-      - cover.velux_biblioteque_roller_shutter
+      - cover.velux_chambre_1_roller_shutter
+      - cover.velux_chambre_2_roller_shutter
+      - cover.velux_bibliotheque_roller_shutter
   description: ''
 ```
 
@@ -283,16 +284,18 @@ The office cover opens briefly at 14:00-14:30 since the sun has moved away from 
     - condition: template
       value_template: '{{ ( as_timestamp(now()) - as_timestamp(state_attr(''automation.open_first_floor_covers_when_automatically_closed'', ''last_triggered'')) |int(0)) > 28800 }}'
   - condition: template
-    value_template: '{{ ( as_timestamp(now()) - as_timestamp(state_attr(''automation.close_first_floor_covers_based_on_afternoon_temperature'', ''last_triggered'')) |int(0)) < 28800 }}'
+    value_template: '{{ ( as_timestamp(now()) - as_timestamp(state_attr(''automation.close_first_floor_covers_based_on_afternoon_temperature'', ''last_triggered'')) |int(0)) < 36000 }}'
   actions:
   - action: cover.open_cover
     data:
       entity_id:
-      - cover.velux_gaia_jardin_roller_shutter
-      - cover.velux_bastien_jardin_roller_shutter
-      - cover.velux_biblioteque_roller_shutter
+      - cover.velux_chambre_1_roller_shutter
+      - cover.velux_chambre_2_roller_shutter
+      - cover.velux_bibliotheque_roller_shutter
   description: ''
 ```
+
+Here the condition looks back 10 hours (36000 seconds) instead of 8: covers closed at 11:00 are already 8 hours old at 19:00, and they would never reopen.
 
 ## The "Already Executed" Condition
 
