@@ -122,7 +122,7 @@ In un anno:
 - **98% dei token su modelli open-weight**, secondo il riepilogo annuale di OpenRouter;
 - due famiglie fanno più del 90% del volume: **MiniMax** (2,1 miliardi, di cui 1,4 per M3) e **DeepSeek** (1,7 miliardi, quasi tutto V4 Flash).
 
-Leggendo quei log ho capito che pagavo soprattutto contesto ripetuto, e spesso descrizioni di strumenti che nessuno usava. Da lì vengono [LeanProxy](https://github.com/mmornati/leanproxy-mcp) e i miei articoli sulla [tassa nascosta dei server MCP](/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/).
+Leggendo quei log ho capito che pagavo soprattutto contesto ripetuto, e spesso descrizioni di strumenti che nessuno usava. Da lì vengono [LeanProxy](https://github.com/mmornati/leanproxy-mcp) e i miei articoli sulla [tassa nascosta dei server MCP](/it/la-tassa-nascosta-su-ogni-richiesta-ia-come-i-server-mcp-consumano-i-vostri-token/).
 
 Il crollo di ottobre non è una disintossicazione. Sono passato a Claude Code, con un abbonamento. Pagare ogni token ha poco senso finché i fornitori ce ne regalano la maggior parte. E ho smesso di limitarmi: sul mio Mac i suoi log sommano almeno 7,2 miliardi di token da ottobre, di cui solo 23 milioni scritti dai modelli. Quasi tutto il resto è contesto, riletto a ogni passo.
 

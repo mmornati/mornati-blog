@@ -38,7 +38,7 @@ Un tool schema est un petit document JSON : le nom de l'outil, une description l
 
 Quand un IDE fonctionne en mode *eager* — le mode par défaut pour la plupart des outils — la liste complète des outils de chaque serveur activé est injectée dans le system prompt ou dans la requête. Le modèle ne peut pas les remplacer à la volée, puisque cela fait partie de l'entrée à chaque tour.
 
-La taille grimpe vite. J'ai déjà décrit cette même « taxe sur les schémas » dans un précédent [post](/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/) : rien que pour avoir Garmin, GitHub et Intervals.icu à disposition, il faut compter environ 16,000 à 17,000 tokens par requête dans mon environnement.
+La taille grimpe vite. J'ai déjà décrit cette même « taxe sur les schémas » dans un précédent [post](/fr/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/) : rien que pour avoir Garmin, GitHub et Intervals.icu à disposition, il faut compter environ 16,000 à 17,000 tokens par requête dans mon environnement.
 
 Mais attendez — je dois nuancer : tous les IDE ne chargent pas les définitions d'outils en eager. Et c'est là que l'histoire devient intéressante.
 

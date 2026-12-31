@@ -41,7 +41,7 @@ Uno schema di tool è un piccolo documento JSON: nome del tool, descrizione legg
 
 Quando un IDE lavora in modalità *eager* — la modalità predefinita per la maggior parte degli strumenti — l'intero elenco dei tool di ogni server abilitato viene iniettato nel system prompt o nella richiesta. Il modello non può scambiarli, perché fanno parte dell'input, turno dopo turno.
 
-Il totale sale in fretta. Della stessa "tassa sugli schemi" ho già parlato in un [post](/the-hidden-tax-on-every-ai-request-how-mcp-servers-are-draining-your-token-budget/) precedente: solo per avere disponibili Garmin, GitHub e Intervals.icu, nel mio ambiente il costo è di circa 16.000-17.000 token per richiesta.
+Il totale sale in fretta. Della stessa "tassa sugli schemi" ho già parlato in un [post](/it/la-tassa-nascosta-su-ogni-richiesta-ia-come-i-server-mcp-consumano-i-vostri-token/) precedente: solo per avere disponibili Garmin, GitHub e Intervals.icu, nel mio ambiente il costo è di circa 16.000-17.000 token per richiesta.
 
 Ma aspetta, devo fare una distinzione: non tutti gli IDE caricano le definizioni dei tool in modalità eager. Ed è qui che la storia si fa interessante.
 
