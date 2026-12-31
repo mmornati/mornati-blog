@@ -121,12 +121,14 @@ Using GPT-4o pricing ($2.50/1M input tokens):
 
 | Metric | Without RAG | With RAG | Monthly Savings\* |
 | --- | --- | --- | --- |
-| Per task | 38,779 tokens | 7,427 tokens | — |
-| Per session (10 tasks) | ~388K tokens | ~74K tokens | — |
-| 200 sessions/month | 77.6M tokens | 14.8M tokens | — |
-| **Monthly cost** | **$194** | **$37** | **$157/month** |
+| Per task (average of the 5 test cases) | 7,756 tokens | 1,485 tokens | — |
+| Per session (10 tasks) | ~78K tokens | ~15K tokens | — |
+| 200 sessions/month | 15.5M tokens | 3.0M tokens | — |
+| **Monthly cost** | **$39** | **$7** | **$31/month** |
 
 \*Assuming 200 coding sessions per month with 10 context retrievals each
+
+*Correction, 31 December 2026: a first version of this table counted the total of the five test cases as one task, and announced $157/month.*
 
 ---
 
@@ -346,30 +348,30 @@ python scripts/benchmark_gateway_tools.py --servers github,homeassistant,filesys
 
 ### Per-Request Savings
 
-* **2,406 tokens saved** per request
+* **3,192 tokens saved** per request
     
-* At $2.50/1M tokens (GPT-4o input): **$0.006015** per request
+* At $2.50/1M tokens (GPT-4o input): **$0.00798** per request
     
 
 ### Session Savings (100 requests/session)
 
-* Tokens saved: 240,600
+* Tokens saved: 319,200
     
-* Cost saved: $0.6015
+* Cost saved: $0.798
     
 
 ### Monthly Savings (1000 sessions × 100 requests)
 
-* Tokens saved: 240,600,000
+* Tokens saved: 319,200,000
     
-* Cost saved: $601.50
+* Cost saved: $798
     
 
 ---
 
 ## Key Takeaways
 
-1. **Token costs add up fast**: Reading files directly can consume 20x more tokens than needed
+1. **Token costs add up fast**: Reading files directly can consume up to 8x more tokens than needed
     
 2. **RAG reduces context costs by 80%+**: By returning only relevant chunks
     

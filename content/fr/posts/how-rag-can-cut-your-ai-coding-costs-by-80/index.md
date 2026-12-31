@@ -121,12 +121,14 @@ En utilisant les tarifs GPT-4o (2,50 $/1M tokens d'entrée) :
 
 | Métrique | Sans RAG | Avec RAG | Économies mensuelles\* |
 | --- | --- | --- | --- |
-| Par tâche | 38 779 tokens | 7 427 tokens | — |
-| Par session (10 tâches) | ~388K tokens | ~74K tokens | — |
-| 200 sessions/mois | 77,6M tokens | 14,8M tokens | — |
-| **Coût mensuel** | **194 $** | **37 $** | **157 $/mois** |
+| Par tâche (moyenne des 5 cas de test) | 7 756 tokens | 1 485 tokens | — |
+| Par session (10 tâches) | ~78K tokens | ~15K tokens | — |
+| 200 sessions/mois | 15,5M tokens | 3,0M tokens | — |
+| **Coût mensuel** | **39 $** | **7 $** | **31 $/mois** |
 
 \*Pour 200 sessions de développement par mois, avec 10 récupérations de contexte chacune
+
+*Correction du 31 décembre 2026 : une première version de ce tableau comptait le total des cinq cas de test comme une seule tâche, et annonçait 157 $/mois.*
 
 ---
 
@@ -346,30 +348,30 @@ python scripts/benchmark_gateway_tools.py --servers github,homeassistant,filesys
 
 ### Économies par requête
 
-* **2 406 tokens économisés** par requête
+* **3 192 tokens économisés** par requête
     
-* À 2,50 $/1M tokens (entrée GPT-4o) : **0,006015 $** par requête
+* À 2,50 $/1M tokens (entrée GPT-4o) : **0,00798 $** par requête
     
 
 ### Économies de session (100 requêtes/session)
 
-* Tokens économisés : 240 600
+* Tokens économisés : 319 200
     
-* Coût économisé : 0,6015 $
+* Coût économisé : 0,798 $
     
 
 ### Économies mensuelles (1000 sessions × 100 requêtes)
 
-* Tokens économisés : 240 600 000
+* Tokens économisés : 319 200 000
     
-* Coût économisé : 601,50 $
+* Coût économisé : 798 $
     
 
 ---
 
 ## Points clés à retenir
 
-1. **Le coût des tokens s'accumule vite** : lire des fichiers directement peut consommer 20x plus de tokens que nécessaire
+1. **Le coût des tokens s'accumule vite** : lire des fichiers directement peut consommer jusqu'à 8 fois plus de tokens que nécessaire
     
 2. **Le RAG réduit le coût du contexte de plus de 80%** : il ne retourne que les blocs pertinents
     
