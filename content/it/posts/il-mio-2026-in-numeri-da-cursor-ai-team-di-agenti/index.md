@@ -88,7 +88,7 @@ A novembre 2026 ho chiesto a Opus 5.5 di rileggere tutto il codice con un solo p
 |---|---|---|
 | Autunno 2025 | Copilot e Cursor | Passo dal completamento a compiti interi |
 | Dicembre 2025 | Cursor e Copilot | Un'applicazione completa in cinque giorni |
-| Gennaio | Antigravity | [Test di intrusione](/vibe-coding-custom-penetration-tests-when-ai-becomes-your-security-partner/), e [Nexus-Dev](/it/dagli-strumenti-agli-agenti-levoluzione-di-nexus-dev/) per dare una memoria agli agenti |
+| Gennaio | Antigravity | [Test di intrusione](/it/penetration-test-su-misura-in-vibe-coding-quando-lia-diventa-il-vostro-partner-di-sicurezza/), e [Nexus-Dev](/it/dagli-strumenti-agli-agenti-levoluzione-di-nexus-dev/) per dare una memoria agli agenti |
 | Marzo | BMAD, poi OpenCode e OpenRouter | [Specificare prima di scrivere codice](/it/cose-uno-sviluppatore-quando-si-usano-gli-agenti-di-coding-un-giorno-con-bmad/), e scegliere io il modello |
 | Da maggio a settembre | OpenCode e modelli open-weight | Guardare i token, gli strumenti, la cache e il prezzo |
 | Da fine settembre | Claude Code | Team di agenti, [una board condivisa](/it/un-umano-una-board-e-un-team-di-agenti/), revisioni incrociate |

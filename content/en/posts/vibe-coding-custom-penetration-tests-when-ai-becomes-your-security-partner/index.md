@@ -10,6 +10,7 @@ tags:
 - vibecoding
 date: '2026-01-10T09:30:33.669000+00:00'
 slug: vibe-coding-custom-penetration-tests-when-ai-becomes-your-security-partner
+translationKey: vibe-coding-custom-penetration-tests-when-ai-becomes-your-security-partner
 description: Discover how AI can assist you in creating custom penetration tests tailored
   to your application's unique needs and enhance your security testing
 projects:
@@ -40,7 +41,7 @@ That's the gap I needed to fill.
 
 ## Enter "Vibe Coding" for Security
 
-If you've read my [previous post about building Cyber Code Academy](https://blog.mornati.net/building-cyber-code-academy-a-pure-vibe-coding-experiment), you know I'm a big fan of what I call "vibe coding" — the practice of describing what you want to AI assistants (Cursor, GitHub Copilot, or in this case, Antigravity) and letting them generate the code.
+If you've read my [previous post about building Cyber Code Academy](/building-cyber-code-academy-a-pure-vibe-coding-experiment/), you know I'm a big fan of what I call "vibe coding" — the practice of describing what you want to AI assistants (Cursor, GitHub Copilot, or in this case, Antigravity) and letting them generate the code.
 
 It turns out this approach works *beautifully* for security testing.
 
@@ -333,18 +334,18 @@ Here's what I've learned: You don't need to be a security expert to write securi
 
 The barrier to entry for security testing just got a lot lower. And that's a good thing — because security shouldn't be a luxury reserved for companies with dedicated pentest teams. If you're building software, you should be testing its security. And now, with AI as your pair programmer, you can.
 
-The complete security test suite I've described is open source (link at the end of this post). Feel free to explore, adapt it to your needs, and contribute improvements. Cyber Code Academy itself went offline in December 2026, so you can no longer try to break it.
+If you want the complete security test suite I've described, just ask me (see the end of this post). Cyber Code Academy itself went offline in December 2026, so you can no longer try to break it.
 
 ---
 
-*The security test suite referenced in this article is open source. If you'd like access to the complete codebase with all 24+ test scripts, feel free to reach out — I'm happy to share more with interested developers.*
+*The security test suite of this article is not published. If you'd like to see the 24+ test scripts, feel free to reach out: I'm happy to share more with interested developers.*
 
 ---
 
 **Related Posts:**
-- [Building Cyber Code Academy: A "Pure Vibe Coding" Experiment](https://blog.mornati.net/building-cyber-code-academy-a-pure-vibe-coding-experiment)
-- [Securing Python Code Execution: How We Protected Our Server from Untrusted Code](https://blog.mornati.net/securing-python-code-execution-how-we-protected-our-server-from-untrusted-code)
+- [Building Cyber Code Academy: A "Pure Vibe Coding" Experiment](/building-cyber-code-academy-a-pure-vibe-coding-experiment/)
+- [Securing Python Code Execution: How We Protected Our Server from Untrusted Code](/securing-python-code-execution-how-we-protected-our-server-from-untrusted-code/)
 
 ---
 
-*Have questions about AI-assisted security testing? Found a vulnerability I missed? Let me know in the comments or reach out on Twitter!*
+*Have questions about AI-assisted security testing? Found a vulnerability I missed? Let me know in the comments or reach out on* [*Mastodon*](https://mastodon.social/@mmornati)*!*

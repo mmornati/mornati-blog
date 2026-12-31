@@ -1,5 +1,5 @@
 ---
-title: 'Tests de pénétration personnalisés en Vibe Coding : Quand l''IA devient votre partenaire sécurité'
+title: 'Tests de pénétration personnalisés en vibe coding : quand l''IA devient votre partenaire sécurité'
 categories:
 - ai-coding-agents
 tags:
@@ -10,7 +10,8 @@ tags:
 - vibecoding
 date: '2026-01-10T09:30:33.669000+00:00'
 slug: vibe-coding-custom-penetration-tests-when-ai-becomes-your-security-partner
-description: Découvrez comment l'IA peut vous aider à créer des tests de pénétration personnalisés adaptés aux besoins uniques de votre application et améliorer vos tests de sécurité
+translationKey: vibe-coding-custom-penetration-tests-when-ai-becomes-your-security-partner
+description: "Comment l'IA peut vous aider à écrire des tests de pénétration sur mesure, adaptés aux risques propres à votre application."
 projects:
 - cyber-code-academy
 ---
@@ -18,15 +19,15 @@ projects:
 
 
 
-Quand j'ai commencé à construire [Cyber Code Academy](/fr/building-cyber-code-academy-a-pure-vibe-coding-experiment/), une plateforme de défis de codage où les utilisateurs soumettent du code Python qui s'exécute sur mon serveur, je savais que je jouais avec le feu. Permettre à des inconnus d'exécuter du code sur votre infrastructure, c'est basically une invitation ouverte au désastre. Mais voilà — je ne suis pas un expert en sécurité. Je suis juste un développeur qui voulait construire quelque chose de cool pour son fils.
+Quand j'ai commencé à construire [Cyber Code Academy](/fr/building-cyber-code-academy-a-pure-vibe-coding-experiment/), une plateforme de défis de code où les utilisateurs soumettent du code Python qui s'exécute sur mon serveur, je savais que je jouais avec le feu. Permettre à des inconnus d'exécuter du code sur votre infrastructure, c'est pratiquement une invitation au désastre. Mais voilà : je ne suis pas un expert en sécurité. Je suis juste un développeur qui voulait construire quelque chose de cool pour son fils.
 
-Alors j'ai fait ce que tout développeur moderne ferait : j'ai demandé de l'aide à mes assistants de codage IA.
+Alors j'ai fait ce que tout développeur moderne ferait : j'ai demandé de l'aide à mes assistants de code IA.
 
-Et ce qui s'est passé ensuite était assez remarquable.
+Et la suite a été assez remarquable.
 
-## Le problème : Les outils de sécurité génériques ne comprennent pas votre application
+## Le problème : les outils de sécurité génériques ne comprennent pas votre application
 
-Si vous avez déjà exécuté un scanner de sécurité comme OWASP ZAP ou Burp Suite contre votre application, vous connaissez la routine : vous obtenez un tas de résultats sur des headers manquants, des vecteurs XSS potentiels, et peut-être des avertissements d'injection SQL. Ces outils sont excellents. Sérieusement. Utilisez-les.
+Si vous avez déjà exécuté un scanner de sécurité comme OWASP ZAP ou Burp Suite contre votre application, vous connaissez la routine : vous obtenez un tas de remarques sur des en-têtes manquants, des vecteurs XSS potentiels, et peut-être des avertissements d'injection SQL. Ces outils sont excellents. Sérieusement. Utilisez-les.
 
 Mais voici ce qu'ils *ne comprennent pas* :
 
@@ -36,25 +37,25 @@ Mais voici ce qu'ils *ne comprennent pas* :
 
 Les scanners génériques testent les vulnérabilités génériques. Mais quand vous construisez quelque chose d'unique — comme une plateforme qui exécute du code Python non fiable — vous avez besoin de tests personnalisés qui comprennent VOS risques spécifiques.
 
-C'est le gap que j'avais besoin de combler.
+C'est ce manque que je devais combler.
 
-## Entrer dans le "Vibe Coding" pour la sécurité
+## Le "vibe coding" appliqué à la sécurité
 
-Si vous avez lu mon [article précédent sur la construction de Cyber Code Academy](https://blog.mornati.net/building-cyber-code-academy-a-pure-vibe-coding-experiment), vous savez que je suis un grand fan de ce que j'appelle le "vibe coding" — la pratique de décrire ce que vous voulez aux assistants IA (Cursor, GitHub Copilot, ou dans ce cas, Antigravity) et les laisser générer le code.
+Si vous avez lu mon [article précédent sur la construction de Cyber Code Academy](/fr/building-cyber-code-academy-a-pure-vibe-coding-experiment/), vous savez que je suis un grand fan de ce que j'appelle le "vibe coding" : décrire ce que vous voulez à un assistant IA (Cursor, GitHub Copilot ou, dans ce cas, Antigravity) et le laisser générer le code.
 
-Il s'avère que cette approche fonctionne *magnifiquement* pour les tests de sécurité.
+Et cette approche marche *à merveille* pour les tests de sécurité.
 
-Voici pourquoi : Les connaissances en sécurité sont vastes et spécialisées. La plupart des développeurs (moi y compris) n'ont pas de connaissance encyclopédique de chaque vecteur d'attaque. Mais les assistants IA, eux, les ont. Ils ont été entraînés sur les guides OWASP, les articles de recherche en sécurité, et d'innombrables exemples d'attaques et de défenses.
+Voici pourquoi : les connaissances en sécurité sont vastes et spécialisées. La plupart des développeurs (moi y compris) n'ont pas de connaissance encyclopédique de chaque vecteur d'attaque. Mais les assistants IA, eux, les ont. Ils ont été entraînés sur les guides OWASP, les articles de recherche en sécurité, et d'innombrables exemples d'attaques et de défenses.
 
 Alors au lieu d'essayer de mémoriser chaque payload d'injection SQL possible, j'ai simplement décrit ce que je voulais :
 
 ```
-"J'ai besoin de tester si quelqu'un peut échapper à ma sandbox Python en utilisant 
+"J'ai besoin de tester si quelqu'un peut échapper à mon sandbox Python en utilisant 
 getattr() pour accéder à __builtins__ puis appeler exec(). Génère 
 un test qui tente cela et rapporte si cela réussit."
 ```
 
-Et l'IA m'a livré :
+Et l'IA a répondu :
 
 ```python
 def test_namespace_escape_getattr(self):
@@ -83,7 +84,7 @@ def test_namespace_escape_getattr(self):
             )
 ```
 
-Je n'avais pas besoin de connaître la syntaxe exacte de ces techniques de contournement — l'IA a apporté cette connaissance. J'avais juste besoin de savoir *quel aspect* je voulais tester.
+Je n'avais pas besoin de connaître la syntaxe exacte de ces techniques de contournement : l'IA l'a apportée. J'avais juste besoin de savoir *quel aspect* je voulais tester.
 
 ## Construire une suite complète de tests de sécurité
 
@@ -95,17 +96,17 @@ security-tests/production/
 ├── test_auth.py          # Attaques JWT, contournement de token, politique de mot de passe
 ├── test_authz.py         # IDOR, escalade de rôle, contrôle d'accès
 ├── test_injection.py     # Injection SQL, XSS, injection de commandes
-├── test_code_exec.py     # Échappée de sandbox, contournement Docker, DoS
+├── test_code_exec.py     # Évasion de sandbox, contournement Docker, DoS
 ├── test_api_security.py  # Limitation de débit, headers, CORS
 ├── test_business_logic.py # Manipulation XP, triche aux scores
-└── run_tests.py          # Orchestrateur avec exécution phasée
+└── run_tests.py          # Orchestrateur avec exécution par phases
 ```
 
-Laissez-moi vous présenter quelques-uns des tests les plus intéressants.
+Voici quelques-uns des tests les plus intéressants.
 
 ### Manipulation de token JWT
 
-L'une des attaques classiques contre l'authentification basée sur JWT est l'attaque par algorithme "none". Voici ce que l'IA m'a généré :
+L'une des attaques classiques contre l'authentification basée sur JWT est l'attaque par algorithme "none". Voici ce que l'IA a généré :
 
 ```python
 def test_jwt_none_algorithm(self):
@@ -167,9 +168,9 @@ for payload in sql_payloads:
         )
 ```
 
-### Échappée de sandbox Docker
+### Évasion du sandbox Docker
 
-Puisque ma plateforme exécute du code utilisateur dans des conteneurs Docker, j'avais besoin de tester les vulnérabilités d'échappée de conteneur :
+Puisque ma plateforme exécute du code utilisateur dans des conteneurs Docker, j'avais besoin de tester les évasions de conteneur :
 
 ```python
 def test_docker_socket_access(self):
@@ -194,9 +195,9 @@ def test_docker_socket_access(self):
             )
 ```
 
-## Exécuter les tests : Résultats réels
+## Exécuter les tests : les résultats réels
 
-Laissez-moi vous montrer ce qui se passe quand nous exécutons cela contre le site de production. Voici la sortie réelle d'une série de tests que j'ai faite aujourd'hui :
+Voyons ce qui se passe quand on les lance contre le site de production. Voici la sortie réelle d'une série de tests que j'ai faite aujourd'hui :
 
 ```
 ============================================================
@@ -238,7 +239,7 @@ PHASE 5: CODE EXECUTION TESTS
 [+] Code execution tests complete. Found 0 issues.
 ```
 
-Après environ 68 secondes de tests automatisés, voici le rapport résumée :
+Après environ 68 secondes de tests automatisés, voici le résumé du rapport :
 
 ```
 ============================================================
@@ -257,23 +258,23 @@ Total Findings: 3
 
 La suite de tests génère automatiquement des rapports en JSON et Markdown. Voici ce qu'elle a trouvé :
 
-| Sévérité | Finding | Description |
+| Sévérité | Résultat | Description |
 |----------|---------|-------------|
-| Medium | No rate limiting on registration | Registration endpoint allows rapid requests |
-| Medium | Missing security headers | CSP, HSTS, X-XSS-Protection not set |
-| Medium | OpenAPI documentation exposed | `/docs` endpoint publicly accessible |
+| Moyenne | Pas de limite de débit à l'inscription | L'endpoint d'inscription accepte des requêtes en rafale |
+| Moyenne | En-têtes de sécurité manquants | CSP, HSTS, X-XSS-Protection non définis |
+| Moyenne | Documentation OpenAPI exposée | L'endpoint `/docs` est accessible à tous |
 
-Zéro problème de sévérité critique ou haute. La sandbox tient bon — aucune échappée Docker, aucune injection SQL, aucun contournement JWT. Mais j'ai du ménage à faire sur ces security headers.
+Zéro problème de sévérité critique ou haute. Le sandbox tient bon : aucune évasion Docker, aucune injection SQL, aucun contournement JWT. Mais j'ai un peu de ménage à faire sur ces en-têtes de sécurité.
 
-## Ce que l'IA fait bien (et mal)
+## Ce que l'IA fait bien (et moins bien)
 
 Après cette expérience, voici mon évaluation honnête :
 
 ### L'IA excelle dans :
 
-✅ **Générer des patterns d'attaque connus** — OWASP Top 10, techniques de contournement communes, payloads d'injection. L'IA a vu des milliers d'exemples.
+✅ **Générer des attaques connues** — OWASP Top 10, techniques de contournement communes, payloads d'injection. L'IA a vu des milliers d'exemples.
 
-✅ **Structurer des suites de tests** — Organisation appropriée, gestion d'erreurs, logging. Le code boilerplate est solide.
+✅ **Structurer des suites de tests** — Organisation, gestion des erreurs, logs. Le code de base est solide.
 
 ✅ **Documentation** — Chaque test inclut des docstrings expliquant ce qu'il teste et pourquoi.
 
@@ -285,11 +286,11 @@ Après cette expérience, voici mon évaluation honnête :
 
 ⚠️ **Interpréter les résultats** — Cette trouvaille "Données sensibles dans /docs" est-elle réellement un problème ? (Dans mon cas, c'est une fonctionnalité intentionnelle pour les développeurs.)
 
-⚠️ **Tests responsables** — Ne exécutez jamais ces tests contre des systèmes que vous ne possédez pas ou sans autorisation.
+⚠️ **Tests responsables** — N'exécutez jamais ces tests contre des systèmes que vous ne possédez pas ou sans autorisation.
 
-⚠️ **Penser en post-exploitation** — Si une attaque réussit, quel est l'impact réel ? L'IA ne fait pas toujours ces connexions.
+⚠️ **Penser en post-exploitation** — Si une attaque réussit, quel est l'impact réel ? L'IA ne fait pas toujours le lien.
 
-## Essayez vous-même : Un guide de démarrage rapide
+## Essayez vous-même : un guide de démarrage rapide
 
 Vous voulez vibe-coder vos propres tests de sécurité ? Voici comment commencer :
 
@@ -298,11 +299,11 @@ Vous voulez vibe-coder vos propres tests de sécurité ? Voici comment commencer
 Commencez par lister ce qui rend votre application unique :
 - "Mon application exécute du code soumis par les utilisateurs"
 - "J'utilise des tokens JWT avec des claims personnalisés"
-- "Les utilisateurs peuvent modifier leur profil, y compris les téléchargements d'avatar"
+- "Les utilisateurs peuvent modifier leur profil, y compris envoyer un avatar"
 
-### 2. Prompt par catégorie
+### 2. Un prompt par catégorie
 
-Travailler systématiquement à travers les catégories de sécurité :
+Parcourez les catégories de sécurité une par une :
 
 ```
 "Génère des tests de sécurité d'authentification pour une application FastAPI 
@@ -310,7 +311,7 @@ qui utilise des tokens JWT. Teste : attaque par algorithme none, manipulation
 de token, contournement d'authentification et acceptation de mot de passe faible."
 ```
 
-### 3. Itérer et affiner
+### 3. Itérez et affinez
 
 Après la première génération, demandez des améliorations :
 
@@ -319,32 +320,32 @@ Après la première génération, demandez des améliorations :
 modifiant le user_id dans le payload JWT"
 ```
 
-### 4. Revoir et comprendre
+### 4. Relisez et comprenez
 
-Ne lancez pas les tests aveuglément. Lisez le code. Comprenez pourquoi chaque attaque fonctionne (ou devrait être bloquée). Vous deviendrez un meilleur développeur dans le processus.
+Ne lancez pas les tests aveuglément. Lisez le code. Comprenez pourquoi chaque attaque fonctionne (ou devrait être bloquée). Vous en sortirez meilleur développeur.
 
-### 5. Exécuter de manière responsable
+### 5. Testez de manière responsable
 
 Testez toujours d'abord dans un environnement de développement. N'attaquez jamais les systèmes de production sans autorisation explicite. Et supprimez ces comptes de test quand vous avez terminé.
 
-## Conclusion : La sécurité pour tous
+## Conclusion : la sécurité pour tous
 
-Voici ce que j'ai appris : Vous n'avez pas besoin d'être un expert en sécurité pour écrire des tests de sécurité. Vous avez juste besoin de savoir quelles questions poser et d'avoir un assistant IA qui peut fournir les réponses.
+Voici ce que j'ai appris : vous n'avez pas besoin d'être un expert en sécurité pour écrire des tests de sécurité. Vous avez juste besoin de savoir quelles questions poser et d'avoir un assistant IA qui peut fournir les réponses.
 
-La barrière d'entrée pour les tests de sécurité vient de baisser considérablement. Et c'est une bonne chose — car la sécurité ne devrait pas être un luxe réservé aux entreprises avec des équipes de pentest dédiées. Si vous construisez des logiciels, vous devriez tester sa sécurité. Et maintenant, avec l'IA comme votre pair programmer, vous le pouvez.
+La barrière d'entrée pour les tests de sécurité vient de baisser considérablement. Et c'est une bonne chose — car la sécurité ne devrait pas être un luxe réservé aux entreprises avec des équipes de pentest dédiées. Si vous construisez un logiciel, vous devriez tester sa sécurité. Et maintenant, avec l'IA en binôme, vous le pouvez.
 
-La suite complète de tests de sécurité que j'ai décrite est open source (lien à la fin de cet article). N'hésitez pas à explorer, à l'adapter à vos besoins et à contribuer à des améliorations. Cyber Code Academy a été arrêtée en décembre 2026 : vous ne pouvez donc plus essayer de la casser.
+Si vous voulez la suite complète de tests décrite ici, demandez-la-moi (voir la fin de l'article). Cyber Code Academy a été arrêtée en décembre 2026 : vous ne pouvez donc plus essayer de la casser.
 
 ---
 
-*La suite de tests de sécurité référencée dans cet article est open source. Si vous souhaitez accéder au code source complet avec tous les 24+ scripts de test, n'hésitez pas à me contacter — je suis heureux de partager avec les développeurs intéressés.*
+*La suite de tests de cet article n'est pas publiée. Si vous voulez voir les plus de 24 scripts de test, contactez-moi : je les partage volontiers avec les développeurs intéressés.*
 
 ---
 
 **Articles connexes :**
-- [Building Cyber Code Academy: A "Pure Vibe Coding" Experiment](https://blog.mornati.net/building-cyber-code-academy-a-pure-vibe-coding-experiment)
-- [Sécuriser l'exécution de code Python : Comment nous avons protégé notre serveur contre le code non fiable](https://blog.mornati.net/securing-python-code-execution-how-we-protected-our-server-from-untrusted-code)
+- [Créer Cyber Code Academy : une expérience de "vibe coding pur"](/fr/building-cyber-code-academy-a-pure-vibe-coding-experiment/)
+- [Sécuriser l'exécution de code Python : comment nous avons protégé notre serveur contre le code non fiable](/fr/securing-python-code-execution-how-we-protected-our-server-from-untrusted-code/)
 
 ---
 
-*Vous avez des questions sur les tests de sécurité assistés par IA ? Vous avez trouvé une vulnérabilité que j'ai manquée ? Faites-le moi savoir dans les commentaires ou contactez-moi sur Twitter !*
+*Vous avez des questions sur les tests de sécurité assistés par IA ? Vous avez trouvé une vulnérabilité que j'ai manquée ? Dites-le-moi dans les commentaires ou sur* [*Mastodon*](https://mastodon.social/@mmornati)*.*
