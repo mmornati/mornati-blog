@@ -11,6 +11,7 @@ tags:
 - ai-coding-agent
 date: '2026-01-11T21:42:27.378000+00:00'
 slug: solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents
+translationKey: solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents
 description: Reduce AI tool overload and boost coding agent efficiency with Nexus-Dev's
   gateway architecture, limiting tool count and maintaining performance
 projects:
@@ -67,7 +68,7 @@ This is better than global configuration: you only load relevant servers per pro
 
 Instead of exposing all tools directly, Nexus-Dev acts as a **gateway**: a single MCP server that proxies requests to any number of backend servers.
 
-![](/images/solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents/00-8d26be15-c3f7-4ab5-961d-aac343c8df3d.png)
+![The gateway sits between the AI agent and the MCP servers: one connection on one side, GitHub, database, filesystem and Slack on the other](/images/solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents/00-8d26be15-c3f7-4ab5-961d-aac343c8df3d.png)
 
 The key insight: **Your AI agent only sees 11 tools, but can access all 50+ through dynamic discovery.**
 
@@ -108,7 +109,7 @@ Instead of exposing 50+ tools directly, your AI sees:
 
 ## Implementation: How It Works
 
-### 1\. Index Tool Documentation
+### 1. Index Tool Documentation
 
 First, index all your MCP servers' tools into the RAG database:
 
@@ -122,7 +123,7 @@ nexus-index-mcp --server github
 
 This stores each tool's description and schema for semantic search.
 
-### 2\. Semantic Tool Discovery
+### 2. Semantic Tool Discovery
 
 When the AI asks "how do I create a GitHub issue?", it calls `search_tools`:
 
@@ -134,7 +135,7 @@ When the AI asks "how do I create a GitHub issue?", it calls `search_tools`:
 
 The AI finds the right tool by meaning, not by knowing every tool name upfront.
 
-### 3\. Tool Invocation with Error Handling
+### 3. Tool Invocation with Error Handling
 
 ```python
 # AI invokes through the gateway
@@ -156,7 +157,7 @@ Nexus-Dev handles:
 * Clean error messages
     
 
-### 4\. Server Configuration
+### 4. Server Configuration
 
 Servers are configured in `.nexus/mcp_config.json`:
 
@@ -285,7 +286,7 @@ The MCP ecosystem is growing fast, and tool explosion is a real problem. By usin
 * Configuration stays simple
     
 
-Combined with the RAG capabilities from the [previous article](https://blog.mornati.net/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants), Nexus-Dev becomes a complete solution for making your AI coding agent smarter and more efficient.
+Combined with the RAG capabilities from the [previous article](/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/), Nexus-Dev becomes a complete solution for making your AI coding agent smarter and more efficient.
 
 ---
 

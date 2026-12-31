@@ -1,5 +1,5 @@
 ---
-title: 'Résoudre l''explosion d''outils MCP : Une approche par passerelle pour les agents de codage IA'
+title: 'Résoudre l''explosion d''outils MCP : une passerelle pour les agents IA'
 categories:
 - ai-coding-agents
 tags:
@@ -11,7 +11,8 @@ tags:
 - ai-coding-agent
 date: '2026-01-11T21:42:27.378000+00:00'
 slug: solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents
-description: Réduisez la surcharge d'outils IA et augmentez l'efficacité des agents de codage avec l'architecture gateway de Nexus-Dev, limitant le nombre d'outils et maintenant la performance
+translationKey: solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents
+description: "Moins d'outils dans le contexte, des agents plus efficaces : l'architecture de passerelle de Nexus-Dev limite le nombre d'outils sans perdre en performance."
 projects:
 - nexus-dev
 ---
@@ -19,21 +20,21 @@ projects:
 
 
 
-Si vous utilisez des serveurs MCP avec Cursor, VS Code ou d'autres IDE alimentés par IA, vous avez probablement rencontré cet avertissement redouté :
+Si vous utilisez des serveurs MCP avec Cursor, VS Code ou d'autres IDE assistés par l'IA, vous avez probablement rencontré cet avertissement redouté :
 
 > ⚠️ "Vous avez configuré plus de 50 outils. Cela peut dégrader les performances."
 
-Les agents de codage IA modernes se connectent à plusieurs serveurs MCP (Model Context Protocol) : GitHub, PostgreSQL, Filesystem, Slack, Jira... Chaque serveur expose plusieurs outils. Avant que vous ne vous en rendiez compte, vous êtes à 50+ outils, et votre agent IA commence à peiner.
+Les agents IA modernes se connectent à plusieurs serveurs MCP (Model Context Protocol) : GitHub, PostgreSQL, Filesystem, Slack, Jira... Chaque serveur expose plusieurs outils. Sans vous en rendre compte, vous voilà avec plus de 50 outils, et votre agent IA commence à peiner.
 
-Dans cet article, je vais expliquer pourquoi cela se produit et comment [Nexus-Dev](https://github.com/mmornati/nexus-dev) le résout avec une architecture **Gateway** qui réduit le nombre d'outils de 50+ à seulement 11.
+Dans cet article, je vais expliquer pourquoi cela se produit et comment [Nexus-Dev](https://github.com/mmornati/nexus-dev) le résout avec une architecture de **passerelle** (*gateway*) qui réduit le nombre d'outils de plus de 50 à 11.
 
-## Contexte rapide : Qu'est-ce que MCP ?
+## En bref : qu'est-ce que MCP ?
 
 **MCP (Model Context Protocol)** est un standard introduit par Anthropic en novembre 2024 qui permet aux assistants IA de se connecter à des outils et sources de données externes. Quand vous installez un serveur MCP GitHub, votre IA peut créer des issues, ouvrir des PRs et gérer des dépôts.
 
 Le problème ? Chaque serveur MCP ajoute plus d'outils au contexte de votre IA, et il y a une limite au nombre d'outils qui fonctionnent bien ensemble.
 
-## Le problème : Explosion d'outils
+## Le problème : l'explosion d'outils
 
 ### Comment les outils consomment le contexte
 
@@ -46,30 +47,30 @@ Quand vous configurez des serveurs MCP, la définition de chaque outil (nom, des
 | Filesystem | 8-12 (read, write, list...) |
 | Slack | 10-15 (messages, channels...) |
 
-**5 serveurs × 10 outils = 50 outils** consommant un contexte précieux.
+**5 serveurs × 10 outils = 50 outils** qui consomment un contexte précieux.
 
 ### Pourquoi les performances se dégradent
 
-Des recherches montrent que la précision de l'IA peut chuter de 87% à 54% avec une surcharge de contexte. Chaque définition d'outil prend des tokens away de votre code actuel et de votre conversation. Des plateformes comme Cursor imposent une limite stricte autour de 40-50 outils pour éviter cela.
+Des recherches montrent que la précision de l'IA peut chuter de 87% à 54% avec une surcharge de contexte. Chaque définition d'outil prend des tokens à votre code et à votre conversation. Des plateformes comme Cursor imposent une limite stricte autour de 40-50 outils pour éviter cela.
 
 ### Mais qu'en est-il de la configuration par projet ?
 
-Les IDEs modernes supportent maintenant la configuration MCP au niveau du projet :
+Les IDE modernes permettent maintenant la configuration MCP au niveau du projet :
 
 * **VS Code** : `.vscode/mcp.json`
     
 * **Cursor** : `.cursor/mcp.json`
     
 
-C'est mieux que la configuration globale : vous chargez uniquement les serveurs pertinents par projet. Mais même un projet full-stack typique pourrait avoir besoin de GitHub + Base de données + Cloud + Monitoring + Outils de communication. C'est encore 40+ outils pour un seul projet.
+C'est mieux que la configuration globale : vous chargez uniquement les serveurs pertinents par projet. Mais même un projet full-stack typique pourrait avoir besoin de GitHub + Base de données + Cloud + Monitoring + Outils de communication. Cela fait encore plus de 40 outils pour un seul projet.
 
 ## La solution : Nexus-Dev comme passerelle
 
 Au lieu d'exposer tous les outils directement, Nexus-Dev agit comme une **passerelle** : un seul serveur MCP qui relaie les requêtes vers n'importe quel nombre de serveurs backend.
 
-![](/images/solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents/00-8d26be15-c3f7-4ab5-961d-aac343c8df3d.png)
+![La passerelle se place entre l'agent IA et les serveurs MCP : une seule connexion d'un côté, GitHub, base de données, fichiers et Slack de l'autre](/images/solving-the-mcp-tool-explosion-a-gateway-approach-for-ai-coding-agents/00-8d26be15-c3f7-4ab5-961d-aac343c8df3d.png)
 
-L'idée clé : **Votre agent IA ne voit que 11 outils, mais peut accéder à tous les 50+ via découverte dynamique.**
+L'idée clé : **Votre agent IA ne voit que 11 outils, mais il peut accéder aux 50 et plus grâce à la découverte dynamique.**
 
 ### Comment ça fonctionne
 
@@ -84,20 +85,20 @@ L'idée clé : **Votre agent IA ne voit que 11 outils, mais peut accéder à tou
 5. **Le résultat** est retourné à l'IA
     
 
-Le tout à travers seulement 11 outils gateway, pas 50+.
+Le tout avec seulement 11 outils, pas 50.
 
-## Les 11 outils gateway
+## Les 11 outils de la passerelle
 
-Au lieu d'exposer 50+ outils directement, votre IA voit :
+Au lieu d'avoir plus de 50 outils sous les yeux, votre IA voit :
 
-**Outils RAG (7)** : du [précédent article](/fr/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/) :
+**Outils RAG (7)** : ceux du [précédent article](/fr/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/) :
 
 * `search_code`, `search_docs`, `search_lessons`, `search_knowledge`
     
 * `index_file`, `record_lesson`, `get_project_context`
     
 
-**Outils Gateway (4)** : pour accéder à n'importe quel backend :
+**Outils de passerelle (4)** : pour accéder à n'importe quel backend :
 
 | Outil | Ce qu'il fait |
 | --- | --- |
@@ -106,9 +107,9 @@ Au lieu d'exposer 50+ outils directement, votre IA voit :
 | `get_tool_schema` | Obtenir le schéma complet des paramètres |
 | `invoke_tool` | Exécuter un outil sur n'importe quel backend |
 
-## Implémentation : Comment ça fonctionne
+## L'implémentation
 
-### 1\. Indexer la documentation des outils
+### 1. Indexer la documentation des outils
 
 D'abord, indexer tous les outils de vos serveurs MCP dans la base de données RAG :
 
@@ -122,7 +123,7 @@ nexus-index-mcp --server github
 
 Cela stocke la description et le schéma de chaque outil pour la recherche sémantique.
 
-### 2\. Découverte d'outils sémantique
+### 2. Découverte sémantique des outils
 
 Quand l'IA demande "comment créer une issue GitHub ?", elle appelle `search_tools` :
 
@@ -134,7 +135,7 @@ Quand l'IA demande "comment créer une issue GitHub ?", elle appelle `search_too
 
 L'IA trouve le bon outil par le sens, pas en connaissant chaque nom d'outil à l'avance.
 
-### 3\. Invocation d'outils avec gestion d'erreurs
+### 3. Appel des outils avec gestion des erreurs
 
 ```python
 # L'IA invoque à travers la passerelle
@@ -149,14 +150,14 @@ Nexus-Dev gère :
 
 * Le pool de connexions et leur réutilisation
     
-* Les nouvelles tentatives automatiques avec backoff exponentiel
+* Les nouvelles tentatives automatiques avec une attente exponentielle
     
 * Les délais d'expiration configurables
     
 * Les messages d'erreur propres
     
 
-### 4\. Configuration des serveurs
+### 4. Configuration des serveurs
 
 Les serveurs sont configurés dans `.nexus/mcp_config.json` :
 
@@ -181,11 +182,11 @@ Les serveurs sont configurés dans `.nexus/mcp_config.json` :
 }
 ```
 
-Deux types de transport supportés :
+Deux types de transport sont pris en charge :
 
 * **stdio** : Processus locaux (paquets npm, scripts python)
     
-* **sse** : Serveurs HTTP distants (endpoints MCP hébergés sur cloud)
+* **sse** : Serveurs HTTP distants (endpoints MCP hébergés dans le cloud)
     
 
 ## Configuration rapide
@@ -214,7 +215,7 @@ Mettez à jour votre IDE pour utiliser seulement Nexus-Dev :
 
 C'est tout. Un serveur. 11 outils. Accès à tout.
 
-## Avant vs Après
+## Avant et après
 
 ### Avant : Configuration traditionnelle
 
@@ -261,31 +262,31 @@ IA: Laissez-moi trouver le bon outil...
     ✅ Issue #42 créée
 ```
 
-Le tout à travers les 11 outils de Nexus-Dev.
+Le tout avec les 11 outils de Nexus-Dev.
 
-## Résumé des bénéfices
+## Les avantages en résumé
 
 | Traditionnel | Passerelle |
 | --- | --- |
-| 50+ outils dans le contexte | 11 outils dans le contexte |
+| Plus de 50 outils dans le contexte | 11 outils dans le contexte |
 | Configurer chaque serveur dans l'IDE | Configurer seulement Nexus-Dev |
 | Redémarrage de l'IDE pour ajouter des serveurs | `nexus-mcp add` dynamiquement |
 | L'IA doit connaître les noms exacts des outils | La recherche sémantique trouve les outils |
 
 ## Conclusion
 
-L'écosystème MCP croît rapidement, et l'explosion d'outils est un vrai problème. En utilisant Nexus-Dev comme passerelle :
+L'écosystème MCP grandit vite, et l'explosion d'outils est un vrai problème. En utilisant Nexus-Dev comme passerelle :
 
 * Votre agent IA ne voit que 11 outils
     
-* Il peut accéder à 50+ outils via recherche sémantique
+* Il peut accéder à plus de 50 outils grâce à la recherche sémantique
     
 * L'utilisation du contexte reste minimale
     
 * La configuration reste simple
     
 
-Combiné avec les capacités RAG du [précédent article](https://blog.mornati.net/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants), Nexus-Dev devient une solution complète pour rendre votre agent de codage IA plus intelligent et plus efficace.
+Combiné avec les capacités RAG du [précédent article](/fr/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/), Nexus-Dev devient une solution complète pour rendre votre agent IA plus intelligent et plus efficace.
 
 ---
 
