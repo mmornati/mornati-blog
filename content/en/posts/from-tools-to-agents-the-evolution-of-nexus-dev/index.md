@@ -10,6 +10,7 @@ tags:
 - mcp-server
 date: '2026-01-17T13:01:03.593000+00:00'
 slug: from-tools-to-agents-the-evolution-of-nexus-dev
+translationKey: from-tools-to-agents-the-evolution-of-nexus-dev
 description: Discover how Nexus-Dev transforms from tools to AI agents, enhancing
   your IDE with customizable, collaborative coding assistants powered by MCP
 projects:
@@ -131,7 +132,7 @@ This means we can't efficiently pre-load your project-specific agents at startup
 
 ### The MCP Specification Today
 
-If you've been following MCP, you know the protocol has matured significantly. The [June 2025 update](https://modelcontextprotocol.io/blog) introduced **structured tool outputs** (making tool responses more reliable) and **OAuth-based authorization**. The [November 2025 revision](https://modelcontextprotocol.io/blog) added the **Tasks primitive** for asynchronous, long-running operations and improved **server discovery** via `.well-known` URLs.
+If you've been following MCP, you know the protocol has matured significantly. The [June 2025 update](https://modelcontextprotocol.io/specification/2025-06-18/changelog) introduced **structured tool outputs** (making tool responses more reliable) and **OAuth-based authorization**. The [November 2025 revision](https://modelcontextprotocol.io/specification/2025-11-25/changelog) added the **Tasks primitive** for asynchronous, long-running operations and improved **server discovery** via `.well-known` URLs.
 
 Crucially, the spec has long supported `notifications/tools/list_changed`: a mechanism for servers to tell clients "my tool list has changed, please re-fetch it."
 
@@ -182,9 +183,9 @@ This forces the Nexus-Dev server to:
 
 It's a small extra step, but it unlocks the ability to have per-project, fully customized AI teams without needing complex global configuration management.
 
-> **Tip:** The ideal setup is to configure your IDE's MCP settings with `NEXUS_PROJECT_ROOT` pointing to your project. This eliminates the need for manual refresh in most cases. See the [Quick Start Guide](https://github.com/mmornati/nexus-dev/blob/main/docs/quick-start.md) for configuration examples.
+> **Tip:** The ideal setup is to configure your IDE's MCP settings with `NEXUS_PROJECT_ROOT` pointing to your project. This eliminates the need for manual refresh in most cases. See the [configuration guide](https://github.com/mmornati/nexus-dev/blob/main/docs/getting-started/configuration.md) for configuration examples.
 
-![](/images/from-tools-to-agents-the-evolution-of-nexus-dev/00-17beca6e-5afd-4ee9-a285-a6ff95f9f57f.png)
+![The refresh_agents tool called from the IDE: two agents registered, nexus_doc_writer and nexus_architect](/images/from-tools-to-agents-the-evolution-of-nexus-dev/00-17beca6e-5afd-4ee9-a285-a6ff95f9f57f.png)
 
 ## Why This Matters
 
@@ -205,7 +206,7 @@ The MCP ecosystem is evolving fast. I'm keeping an eye on:
 
 * **Better client-side tooling**: As IDEs like Cursor and VS Code mature their MCP implementations, the need for `refresh_agents` will diminish.
     
-* **Multi-Agent Collaboration**: The ability to have agents talk *to each other*, a security\_auditor that flags issues, which a code\_reviewer then addresses, is an active area of research.
+* **Multi-Agent Collaboration**: The ability to have agents talk *to each other*, a `security_auditor` that flags issues, which a `code_reviewer` then addresses, is an active area of research.
     
 * **Server Discovery**: The MCP Registry (now in general availability preview) will make sharing and discovering useful agents much easier.
     
