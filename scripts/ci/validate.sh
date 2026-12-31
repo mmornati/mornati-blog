@@ -14,6 +14,7 @@ test -d public/fr/posts
 echo "post pages built: $(find public -path '*/posts/*' -name index.html | wc -l)"
 test -f public/blog-da-iphone/index.html
 test -f public/tag/docker/index.html
+test -f public/2012/09/22/linux-airprint-server-for-ios6-devices/index.html
 echo "root redirect stubs present (+ tag redirects)"
 node scripts/ci/quadretto_test.js public
 node scripts/ci/eggs_test.js public

@@ -140,6 +140,19 @@ def main() -> int:
                     TEMPLATE.format(target=target), encoding="utf-8")
                 written.append(str(stub.relative_to(PUBLIC)))
 
+    # WordPress addresses with the date. A target that is not in public/ is a mistake in the list: stop the build.
+    for line in (ROOT / "scripts" / "old_post_urls.txt").read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        old, target = line.split()
+        if not (PUBLIC / target.strip("/") / "index.html").is_file():
+            print(f"[redirects] {old}: no page at {target}", file=sys.stderr)
+            return 1
+        stub = PUBLIC / old.strip("/") / "index.html"
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text(TEMPLATE.format(target=target), encoding="utf-8")
+        written.append(str(stub.relative_to(PUBLIC)))
+
     # Old Hashnode used /tag/<name>; Blowfish uses /tags/<name>.
     all_tags = _collect_tags()
     tag_stubs = 0
