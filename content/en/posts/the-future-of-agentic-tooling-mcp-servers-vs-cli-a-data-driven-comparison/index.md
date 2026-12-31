@@ -1,5 +1,5 @@
 ---
-title: 'The Future of Agentic Tooling: MCP Servers vs. CLI  A Data-Driven Comparison'
+title: 'The Future of Agentic Tooling: MCP Servers vs. CLI, a Data-Driven Comparison'
 categories:
 - ai-coding-agents
 tags:
@@ -13,8 +13,9 @@ tags:
 - token-optimization
 date: '2026-04-27T20:05:48.208000+00:00'
 slug: the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison
+translationKey: the-future-of-agentic-tooling-mcp-servers-vs-cli-a-data-driven-comparison
 description: 'Native MCP costs 137× more tokens than CLI in a typical dev session.
-  Real measurements + a decision framework for token-efficient AI agent tooling. '
+  Real measurements + a decision framework for token-efficient AI agent tooling.'
 projects:
 - nexus-dev
 ---
@@ -347,7 +348,7 @@ For these, the schema overhead amortizes quickly and Native MCP's structured out
 
 #### 🟡 Medium Frequency (G/N 5–40%) → Gateway MCP
 
-| Service | Typical ops/session | Best approach |
+| Service | Typical use | Ops per session |
 | --- | --- | --- |
 | **Linear / Jira** | Fetch board + update tickets | ~5–10 ops |
 | **Slack / Teams** | Check thread, post update | ~2–5 ops |
