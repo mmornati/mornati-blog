@@ -9,8 +9,9 @@ tags:
 - ai-coding-agent
 date: '2026-03-14T17:41:36.693000+00:00'
 slug: what-is-a-developer-when-we-use-coding-agents-my-1-day-bmad-experiment
+translationKey: what-is-a-developer-when-we-use-coding-agents-my-1-day-bmad-experiment
 description: Is coding dead? A 1-day experiment with the BMAD method. Discover why
-  Agent Supervisor is the future and why architecture is the only stack that matte
+  Agent Supervisor is the future and why architecture is the only stack that matters
 ---
 
 
@@ -23,19 +24,19 @@ I’d used it a few times before and found it a bit long, but this time, I gave 
 
 ## The Journey from Idea to MVP
 
-![](/images/what-is-a-developer-when-we-use-coding-agents-my-1-day-bmad-experiment/00-98800595-ad89-403a-9e15-ec74bdbc0497.png)
+![The BMAD workflow: from the idea to the analyst, product manager and architect agents, then to the coding agents](/images/what-is-a-developer-when-we-use-coding-agents-my-1-day-bmad-experiment/00-98800595-ad89-403a-9e15-ec74bdbc0497.webp)
 
 Using the BMAD method, I took my test idea through five distinct phases:
 
-*   **1\. Market Search:** Let’s be honest, most of our "genius" ideas have already been built by someone else! The Analyst agent guides you through a complete market analysis, pulling in data and results. It acts as an early reality check to see if the project is actually worth pursuing.
+*   **1. Market Search:** Let’s be honest, most of our "genius" ideas have already been built by someone else! The Analyst agent guides you through a complete market analysis, pulling in data and results. It acts as an early reality check to see if the project is actually worth pursuing.
     
-*   **2\. The Analyst (Building the PRD):** This is where you build the Product Requirements Document, and it’s where I spent a *lot* of time. The method drives you down different paths, asking relentless questions and adapting to your answers. It was fascinating because my idea actually grew stronger throughout the process. Step by step, the AI helped me bolt on new features to improve the core product.
+*   **2. The Analyst (Building the PRD):** This is where you build the Product Requirements Document, and it’s where I spent a *lot* of time. The method drives you down different paths, asking relentless questions and adapting to your answers. It was fascinating because my idea actually grew stronger throughout the process. Step by step, the AI helped me bolt on new features to improve the core product.
     
-*   **3\. Epics and Stories:** Once the PRD is locked, the Product Manager agent steps in to define the epics and user stories for the MVP. The agent continues to guide and ask questions, but you have full control to adapt its proposals.
+*   **3. Epics and Stories:** Once the PRD is locked, the Product Manager agent steps in to define the epics and user stories for the MVP. The agent continues to guide and ask questions, but you have full control to adapt its proposals.
     
-*   **4\. The Tech Architect:** Here is where rubber meets the road. You move from functional/non-functional requirements to technical ones. The Architect agent proposes stacks and architecture directions based on SLA requirements. You then drive it toward your preferred solution: identifying components, frameworks, specific versions, and deployment strategies.
+*   **4. The Tech Architect:** Here is where rubber meets the road. You move from functional/non-functional requirements to technical ones. The Architect agent proposes stacks and architecture directions based on SLA requirements. You then drive it toward your preferred solution: identifying components, frameworks, specific versions, and deployment strategies.
     
-*   **5\. The UX:** Since my application had a frontend, I entered the design phase. The agent generated Markdown files describing page styles and even spit out sample HTML pages to visualize the result.
+*   **5. The UX:** Since my application had a frontend, I entered the design phase. The agent generated Markdown files describing page styles and even spit out sample HTML pages to visualize the result.
     
 
 At this point, you ask the agent for a "readiness check." It reviews everything, fixes a few lingering issues, and boom: step one of your project is done.
@@ -48,7 +49,7 @@ To fix this, I spent some time using a different tool for the UX. Since I have a
 
 I took the Markdown files generated in the previous step (describing the project and pages) and asked the LLM to draw the different pages. Stitch acts almost like an AI-empowered Figma. You can manually tweak text, positions, and images, or just ask the AI to modify them for you.
 
-![](/images/what-is-a-developer-when-we-use-coding-agents-my-1-day-bmad-experiment/01-54453557-eacf-4b3d-b663-35c39b56ae9f.png)
+![The Stitch canvas with the project documents and the generated app screens](/images/what-is-a-developer-when-we-use-coding-agents-my-1-day-bmad-experiment/01-54453557-eacf-4b3d-b663-35c39b56ae9f.png)
 
 **A Quick Tooling Tip:** For this entire discovery and design process, I strictly used `gemini-cli` (also part of my subscription). Because it uses a different quota, it allowed me to save all my tokens in `antigravity` purely for the heavy lifting of the actual development phase.
 
@@ -67,7 +68,7 @@ Right now, anyone with a solid idea and enough domain knowledge to challenge an 
 *   **The 70% Problem:** AI gets you 70% of the way there incredibly fast. But bridging that final 30%—fixing edge cases, ensuring security, and tying complex microservices together—requires deep human expertise. In fact, unmonitored AI code has been shown to introduce 1.7x more defects.
     
 
-![](/images/what-is-a-developer-when-we-use-coding-agents-my-1-day-bmad-experiment/02-bc651568-36a0-4b96-aa6d-daee142bd23a.png)
+![How developer time shifts: from typing code before AI to architecture, prompting and review today](/images/what-is-a-developer-when-we-use-coding-agents-my-1-day-bmad-experiment/02-bc651568-36a0-4b96-aa6d-daee142bd23a.webp)
 
 I don't necessarily want to call someone who doesn't type code a "Developer" anymore. Maybe we are all evolving into "Software Engineers" in the truest sense of the word. Or perhaps we need a completely new job title: **Agent Supervisor**? (Gartner actually predicts that by 2028, the developer's role will officially shift from *implementation* to *orchestration*—so we are already there!).
 
