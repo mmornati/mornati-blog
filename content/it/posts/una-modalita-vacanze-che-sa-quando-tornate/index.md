@@ -23,7 +23,7 @@ description: "La mia vecchia modalità vacanze abbassava le camere alla partenza
 summary: "Partenza e rientro vengono da un evento di un calendario dedicato (modificabile dal telefono durante il viaggio). Tre sistemi, tre anticipi: il pavimento ha un anticipo calcolato, (temperatura abituale − temperatura attuale) / 0,1 °C/h + 6 h, tra 24 e 72 h; le camere ripartono 6 ore prima; i boiler usano l'ultima notte in fascia ridotta che finisce prima del rientro. Un viaggio sotto le 72 ore non abbassa affatto il pavimento. Rientro anticipato, viaggio prolungato, modifiche a mano rispettate, calendario dimenticato. 155 verifiche, poi un replay su un anno di assenze vere, dal flag vacanze e dal contatore dell'acqua."
 ---
 
-Quattro anni fa ho scritto un [semplice script di simulazione di presenza](/it/simulazione-di-presenza-con-home-assistant/), e qualche giorno dopo un modo di [comandare le automazioni da un calendario Google](/home-assistant-control-automation-with-google-calendar/). La casa aveva una modalità vacanze: alla partenza le camere andavano in eco, i boiler si fermavano, le luci facevano finta. Al rientro tutto tornava normale. E il piano terra non veniva mai abbassato.
+Quattro anni fa ho scritto un [semplice script di simulazione di presenza](/it/simulazione-di-presenza-con-home-assistant/), e qualche giorno dopo un modo di [comandare le automazioni da un calendario Google](/it/comandare-le-automazioni-di-home-assistant-con-google-calendar/). La casa aveva una modalità vacanze: alla partenza le camere andavano in eco, i boiler si fermavano, le luci facevano finta. Al rientro tutto tornava normale. E il piano terra non veniva mai abbassato.
 
 **Al rientro**, e **mai abbassato**: erano questi i due problemi.
 
