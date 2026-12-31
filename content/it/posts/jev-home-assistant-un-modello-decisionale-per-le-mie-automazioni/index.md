@@ -229,7 +229,7 @@ Una correzione di passaggio: il blocco "una volta al giorno" usava il `last_trig
 
 ### 5. VMC: un `choice` al posto di quattro automazioni
 
-La [VMC smart](/smart-vmc-mechanical-ventilation-system/) (in inglese) era fatta di quattro automazioni a regole, con soglie e isteresi. Adesso c'è anche un'automazione `vmc_jev_decision` che fa un **`choice`** ogni 5 minuti (e subito, quando l'umidità sale in fretta):
+La [VMC smart](/it/vmc-smart-con-home-assistant/) era fatta di quattro automazioni a regole, con soglie e isteresi. Adesso c'è anche un'automazione `vmc_jev_decision` che fa un **`choice`** ogni 5 minuti (e subito, quando l'umidità sale in fretta):
 
 ```yaml
 - action: script.jev_choice

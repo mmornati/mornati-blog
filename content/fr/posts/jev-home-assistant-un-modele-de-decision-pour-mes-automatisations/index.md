@@ -229,7 +229,7 @@ Petite correction au passage : le verrou « une fois par jour » s'appuyait s
 
 ### 5. VMC : un `choice` au lieu de quatre automatisations
 
-La [VMC intelligente](/smart-vmc-mechanical-ventilation-system/) (article en anglais) reposait sur quatre automatisations à base de règles, avec seuils et hystérésis. Elle a désormais aussi une automatisation `vmc_jev_decision` qui pose un **`choice`** toutes les 5 minutes (et tout de suite quand l'humidité grimpe vite) :
+La [VMC intelligente](/fr/vmc-connectee-avec-home-assistant/) reposait sur quatre automatisations à base de règles, avec seuils et hystérésis. Elle a désormais aussi une automatisation `vmc_jev_decision` qui pose un **`choice`** toutes les 5 minutes (et tout de suite quand l'humidité grimpe vite) :
 
 ```yaml
 - action: script.jev_choice
