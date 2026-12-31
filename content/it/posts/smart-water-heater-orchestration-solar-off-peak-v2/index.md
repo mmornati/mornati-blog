@@ -21,7 +21,7 @@ projects:
 - home-energy
 ---
 
-Quattro anni fa [ho sostituito i timer notturni dei miei due scaldabagni con un Shelly Plus 1 e Home Assistant](/it/scaldabagno-smart-con-home-assistant-e-shelly/). Un primo passo solido: accendere gli scaldabagni quando si apre la finestra di tariffa ridotta (le francesi "Heures Creuses", HC) e saltarla quando siamo via. Quando sono arrivati i pannelli solari, ho descritto la danza della finestra di mezzogiorno nell'[articolo sui due anni di solare](/two-years-of-solar-the-real-numbers-and-roi/).
+Quattro anni fa [ho sostituito i timer notturni dei miei due scaldabagni con un Shelly Plus 1 e Home Assistant](/it/scaldabagno-smart-con-home-assistant-e-shelly/). Un primo passo solido: accendere gli scaldabagni quando si apre la finestra di tariffa ridotta (le francesi "Heures Creuses", HC) e saltarla quando siamo via. Quando sono arrivati i pannelli solari, ho descritto la danza della finestra di mezzogiorno nell'[articolo sui due anni di solare](/it/due-anni-di-solare-i-veri-numeri-e-il-roi/).
 
 Da allora il sistema si è evoluto in silenzio. Non una riscrittura, un'orchestrazione. Questo articolo è la **v2, quattro anni dopo**: cosa ho cambiato, lo YAML reale e i numeri veri.
 
