@@ -40,7 +40,7 @@ La soluzione sembra semplice: *quando esce una nuova versione, lanciare i test s
 
 Mantengo due integrazioni personalizzate per Home Assistant:
 
-- [**Hitachi CSNet Home**](https://github.com/mmornati/home-assistant-csnet-home), che comanda la mia pompa di calore Hitachi tramite la sua API cloud ([la storia del reverse engineering è qui](/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/), in inglese);
+- [**Hitachi CSNet Home**](https://github.com/mmornati/home-assistant-csnet-home), che comanda la mia pompa di calore Hitachi tramite la sua API cloud ([la storia del reverse engineering è qui](/it/lapi-cloud-di-hitachi-decifrata-con-lia-fino-a-home-assistant/));
 - [**MEL Garbage Collection**](https://github.com/mmornati/home-assistant-mel-garbage-collection), che mostra i giorni di raccolta dei rifiuti della metropoli di Lille come calendario e sensori.
 
 Entrambe hanno lo stesso problema. Sono piccole, cambiano raramente, e dipendono da una piattaforma che cambia **ogni mese**. Un mese fa ho ricostruito la CI di CSNet perché [Claude legga ogni versione di Home Assistant](/it/home-assistant-esce-ogni-mese-claude-legge-le-note-di-rilascio/) e apra una issue con quello che potrebbe rompersi. Quel workflow aveva bisogno di un trigger: *"è uscita una nuova versione di Home Assistant"*.

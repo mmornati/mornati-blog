@@ -64,7 +64,7 @@ Ricordavo il gioco come l'inizio. I miei commit raccontano un'altra storia.
 
 [home-assistant-csnet-home](https://github.com/mmornati/home-assistant-csnet-home) è l'integrazione Home Assistant che pilota la mia pompa di calore Hitachi. L'ho creata il 31 dicembre 2024. Fino a metà ottobre 2025 andava avanti piano: 61 commit in nove mesi e mezzo. Poi, dal 19 ottobre alla fine dell'anno, 109.
 
-È stata l'IA a fare la differenza. Hitachi non documenta la sua API. Bisognava capire cosa significava ogni campo restituito dalla pompa di calore, ed è esattamente quello che Claude mi ha aiutato a fare, leggendo il JavaScript del sito ([l'ho raccontato qui, in inglese](/reverse-engineering-hitachis-cloud-api-with-ai-from-browser-devtools-to-a-full-home-assistant-integration/)). La prima traccia di un agente in questo repository è quella di Copilot, il 20 ottobre 2025. Cursor compare nove giorni dopo, in un commit intitolato "cursor review problem fixed".
+È stata l'IA a fare la differenza. Hitachi non documenta la sua API. Bisognava capire cosa significava ogni campo restituito dalla pompa di calore, ed è esattamente quello che Claude mi ha aiutato a fare, leggendo il JavaScript del sito ([l'ho raccontato qui](/it/lapi-cloud-di-hitachi-decifrata-con-lia-fino-a-home-assistant/)). La prima traccia di un agente in questo repository è quella di Copilot, il 20 ottobre 2025. Cursor compare nove giorni dopo, in un commit intitolato "cursor review problem fixed".
 
 Questo progetto mi ha accompagnato tutto l'anno:
 
