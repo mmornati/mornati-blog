@@ -25,7 +25,7 @@ projects:
 
 Quanti caffè beviamo al giorno? In casa niente dipende dalla risposta. Il contatore della mia cucina poteva darla lo stesso.
 
-Nel 2022 avevo raccontato come [rilevare la fine del ciclo di una lavatrice](/homeassistant-detect-washing-machine-cycle-completion/) (in inglese) con una presa che misura i consumi. Una presa, un apparecchio, una domanda: ha finito? Lo scorso novembre sono andato un po' più in là, in garage, dove [due auto elettriche condividono un solo contatore](/it/due-auto-un-contatore-riconoscerle-dalla-curva-di-ricarica/): ognuna firma la sua ricarica in modo abbastanza netto da poterla riconoscere.
+Nel 2022 avevo raccontato come [rilevare la fine del ciclo di una lavatrice](/it/rilevare-la-fine-del-ciclo-della-lavatrice-con-home-assistant/) con una presa che misura i consumi. Una presa, un apparecchio, una domanda: ha finito? Lo scorso novembre sono andato un po' più in là, in garage, dove [due auto elettriche condividono un solo contatore](/it/due-auto-un-contatore-riconoscerle-dalla-curva-di-ricarica/): ognuna firma la sua ricarica in modo abbastanza netto da poterla riconoscere.
 
 Meno di due settimane dopo, ho provato lo stesso metodo su qualcosa di molto più breve di una ricarica: un caffè.
 

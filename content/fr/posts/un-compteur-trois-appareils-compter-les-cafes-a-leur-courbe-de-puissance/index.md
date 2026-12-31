@@ -25,7 +25,7 @@ projects:
 
 Combien de cafés buvons-nous par jour ? Rien à la maison ne dépend de la réponse. Le compteur de ma cuisine pouvait quand même la donner.
 
-En 2022, j'avais raconté comment [détecter la fin de cycle d'une machine à laver](/homeassistant-detect-washing-machine-cycle-completion/) (article en anglais) avec une prise qui mesure la consommation. Une prise, un appareil, une question : est-ce que c'est fini ? En novembre dernier, je suis allé un peu plus loin dans le garage, où [deux voitures électriques partagent un seul compteur](/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/) : chacune signe sa charge assez nettement pour qu'on la reconnaisse.
+En 2022, j'avais raconté comment [détecter la fin de cycle d'une machine à laver](/fr/detecter-la-fin-de-cycle-dune-machine-a-laver-avec-home-assistant/) avec une prise qui mesure la consommation. Une prise, un appareil, une question : est-ce que c'est fini ? En novembre dernier, je suis allé un peu plus loin dans le garage, où [deux voitures électriques partagent un seul compteur](/fr/deux-voitures-un-compteur-les-reconnaitre-a-leur-courbe-de-charge/) : chacune signe sa charge assez nettement pour qu'on la reconnaisse.
 
 Moins de deux semaines plus tard, j'ai essayé la même méthode sur quelque chose de bien plus court qu'une charge : un café.
 
