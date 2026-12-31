@@ -3,7 +3,7 @@ SHELL := /bin/bash
 HUGO_IMAGE := hugomods/hugo:0.164.0
 COMPOSE := docker compose
 
-.PHONY: help migrate clean build serve down cloudinary flipboard diagrams diagrams-check review review-stop scheduled
+.PHONY: help migrate clean build benchmark-md serve down cloudinary flipboard diagrams diagrams-check review review-stop scheduled
 
 # DynamicArchitectViewer CLI, pinned: bump it on purpose, after reading the release.
 DAV_CLI := dynamic-architect-viewer-cli@1.5.4
@@ -19,10 +19,14 @@ help:
 	@echo "  make cloudinary - upload local images to Cloudinary + rewrite HTML"
 	@echo "  make flipboard  - add the posts published since the last sync to the Flipboard magazines (ARGS=\"--dry-run | --full\")"
 	@echo "  make diagrams   - export every content/**/*.dav to an animated SVG + HTML player"
+	@echo "  make benchmark-md - rewrite the Markdown version of the benchmark page, after each change to that page"
 	@echo "  make diagrams-check - fail when an exported diagram is missing or out of date"
 	@echo "  make scheduled  - list the posts waiting to be published, with checks (ARGS=\"--all --prs --until 2027-01-01 --json --local\")"
 	@echo "  make review     - local review UI on http://127.0.0.1:8791 (POST=content/en/posts/<folder>/index.md to open one)"
 	@echo "  make review-stop - stop every review UI still running, whatever the worktree or port"
+
+benchmark-md:
+	node scripts/benchmark_markdown.js
 
 scheduled:
 	python3 scripts/scheduled_posts.py $(ARGS)
@@ -50,6 +54,7 @@ build:
 	@mkdir -p public
 	docker run --rm -v "$(shell pwd):/src" -w /src $(HUGO_IMAGE) hugo --minify --gc
 	python3 scripts/generate_redirects.py
+	python3 scripts/markdown_pages.py
 	python3 scripts/solar_page.py
 	bash scripts/ci/pagefind.sh
 	@echo "Built OK -> public/"

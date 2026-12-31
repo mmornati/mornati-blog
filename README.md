@@ -162,6 +162,20 @@ their runbook are in `docker/listmonk/`.
   gitignored) and rewrites built HTML to use the CDN URLs. Requires
   `CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET` env vars (see `.env.example`).
 
+## Markdown versions and `llms.txt`
+
+For AI assistants and other readers of plain text. Everything is generated, nothing to do for a new post.
+
+- Each post, and the About page, is also at `/<slug>.md` (`/fr/<slug>.md`, `/it/<slug>.md`): `layouts/_default/single.md`.
+  A shortcode needs its own Markdown template next to the HTML one (`layouts/shortcodes/<name>.md`), otherwise its HTML
+  ends up in the text; `chart` prints its figures as a table. `scripts/markdown_pages.py` gives every file the same
+  kind of address. The hunt's pages have no Markdown version, on purpose.
+- `/llms.txt`, `/fr/llms.txt`, `/it/llms.txt`: `layouts/index.llms.txt`, texts in `i18n/`.
+- `/system-one-benchmark.md`: the page draws its tables with JavaScript, so run `make benchmark-md` after each change to
+  it and commit the result (`validate.sh` fails otherwise).
+- The content type and the answer to `Accept: text/markdown` are nginx's: `docker/nginx.conf`, pasted in Coolify
+  (DEPLOYMENT.md §1).
+
 ## Solar page (`/solar-analysis/`)
 
 `static/solar-analysis/index.html` is written by a generator that lives outside this repository: replace the file as a

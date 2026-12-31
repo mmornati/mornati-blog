@@ -169,6 +169,18 @@ def rewrite_html(cloud: str, folder: str) -> int:
         if changed:
             html.write_text(text, encoding="utf-8")
             count += 1
+    # Markdown versions (layouts/_default/single.md) hold full addresses, and a ")" ends one.
+    for page in PUBLIC_ROOT.rglob("*.md"):
+        text = page.read_text(encoding="utf-8")
+
+        def delivered(match):
+            entry = state.get(match[1])
+            return entry["url"] if isinstance(entry, dict) and entry.get("url") else prefix + match[1]
+
+        new = re.sub(r"https://blog\.mornati\.net/images/([^\"'$<>{}()\s]+)", delivered, text)
+        if new != text:
+            page.write_text(new, encoding="utf-8")
+            count += 1
     return count
 
 

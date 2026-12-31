@@ -32,6 +32,7 @@ RUN if [ -n "${CLOUD_NAME}" ]; then \
       python3 scripts/cloudinary_sync.py --rewrite-only; \
     fi \
     && python3 scripts/generate_redirects.py \
+    && python3 scripts/markdown_pages.py \
     && python3 scripts/solar_page.py \
     && pip install --quiet --no-cache-dir "pagefind[bin]==1.6.0" \
     && python3 -m pagefind
