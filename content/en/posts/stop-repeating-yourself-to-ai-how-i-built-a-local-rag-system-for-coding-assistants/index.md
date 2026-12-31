@@ -8,6 +8,7 @@ tags:
 - rag
 date: '2026-01-11T21:40:36.640000+00:00'
 slug: stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants
+translationKey: stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants
 description: Build a local RAG system to give AI coding assistants persistent memory
   and improve efficiency. Introducing Nexus-Dev, an open-source solution
 projects:
@@ -55,11 +56,12 @@ But I wanted something **local-first** (my code never leaves my machine), **open
 
 ## The Solution: How Nexus-Dev Works
 
-![](/images/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/00-f7da345c-9802-4c97-b9ce-ff21a30218e3.png)
+![Indexing: code goes through the chunker and the embeddings into LanceDB. Search: the query becomes an embedding, LanceDB returns the relevant results](/images/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/00-f7da345c-9802-4c97-b9ce-ff21a30218e3.png)
 
 The diagram shows the two main flows:
 
-**Indexing (top flow)**: Source code → Chunker → Embeddings → LanceDB **Search (bottom flow)**: Query → Embeddings → LanceDB → Relevant Results
+* **Indexing (top flow)**: Source code → Chunker → Embeddings → LanceDB
+* **Search (bottom flow)**: Query → Embeddings → LanceDB → Relevant Results
 
 ### Step 1: Language-Aware Chunking
 
