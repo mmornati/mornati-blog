@@ -107,12 +107,14 @@ Con i prezzi di GPT-4o (2,50 $/1M token in input):
 
 | Metrica | Senza RAG | Con RAG | Risparmio mensile\* |
 | --- | --- | --- | --- |
-| Per attività | 38.779 token | 7.427 token | — |
-| Per sessione (10 attività) | ~388K token | ~74K token | — |
-| 200 sessioni/mese | 77,6M token | 14,8M token | — |
-| **Costo mensile** | **194 $** | **37 $** | **157 $/mese** |
+| Per attività (media dei 5 casi di prova) | 7.756 token | 1.485 token | — |
+| Per sessione (10 attività) | ~78K token | ~15K token | — |
+| 200 sessioni/mese | 15,5M token | 3,0M token | — |
+| **Costo mensile** | **39 $** | **7 $** | **31 $/mese** |
 
 \*Ipotizzando 200 sessioni di sviluppo al mese, con 10 recuperi di contesto ciascuna
+
+*Correzione del 31 dicembre 2026: una prima versione di questa tabella contava il totale dei cinque casi di prova come una sola attività, e annunciava 157 $ al mese.*
 
 ---
 
@@ -313,24 +315,24 @@ python scripts/benchmark_gateway_tools.py --servers github,homeassistant,filesys
 
 ### Risparmio per richiesta
 
-* **2.406 token risparmiati** per richiesta
-* A 2,50 $/1M token (input di GPT-4o): **0,006015 $** per richiesta
+* **3.192 token risparmiati** per richiesta
+* A 2,50 $/1M token (input di GPT-4o): **0,00798 $** per richiesta
 
 ### Risparmio per sessione (100 richieste/sessione)
 
-* Token risparmiati: 240.600
-* Costo risparmiato: 0,6015 $
+* Token risparmiati: 319.200
+* Costo risparmiato: 0,798 $
 
 ### Risparmio mensile (1000 sessioni × 100 richieste)
 
-* Token risparmiati: 240.600.000
-* Costo risparmiato: 601,50 $
+* Token risparmiati: 319.200.000
+* Costo risparmiato: 798 $
 
 ---
 
 ## Da ricordare
 
-1. **Il costo dei token sale in fretta**: leggere direttamente i file può consumare 20 volte più token del necessario
+1. **Il costo dei token sale in fretta**: leggere direttamente i file può consumare fino a 8 volte più token del necessario
 2. **Il RAG riduce il costo del contesto di oltre l'80%**: restituisce solo i blocchi pertinenti
 3. **Le definizioni degli strumenti sono costi nascosti**: 36 strumenti esposti = 3.678 token a ogni richiesta
 4. **Il gateway fa risparmiare l'86%**: da 36 strumenti a 3 meta-strumenti = un risparmio enorme
