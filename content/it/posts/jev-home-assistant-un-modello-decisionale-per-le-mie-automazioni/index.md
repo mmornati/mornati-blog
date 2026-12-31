@@ -251,7 +251,7 @@ La [VMC smart](/smart-vmc-mechanical-ventilation-system/) (in inglese) era fatta
 
 ### 6. Bucato: pausa o fine del programma?
 
-Il mio [rilevamento della fine del ciclo della lavatrice](/homeassistant-detect-washing-machine-cycle-completion/) (in inglese) si basa sulla potenza: sotto i 10 W per 2 minuti vuol dire finito. Peccato che alcuni programmi facciano l'ammollo, tengano l'acqua del risciacquo o facciano giri antipiega a pochi watt per 5-30 minuti.
+Il mio [rilevamento della fine del ciclo della lavatrice](/it/rilevare-la-fine-del-ciclo-della-lavatrice-con-home-assistant/) si basa sulla potenza: sotto i 10 W per 2 minuti vuol dire finito. Peccato che alcuni programmi facciano l'ammollo, tengano l'acqua del risciacquo o facciano giri antipiega a pochi watt per 5-30 minuti.
 
 Adesso, quando la potenza scende, Jev riceve il tempo trascorso, l'energia consumata dall'inizio, la potenza attuale e da quanto tempo la macchina è ferma, più un background che spiega come assorbono corrente una lavatrice e un'asciugatrice. Se Jev è **sicuro almeno al 75% che sia una pausa**, l'automazione aspetta fino a 30 minuti che la macchina riparta. Se riparte, niente notifica, e il ciclo non viene azzerato (così l'ora di inizio e l'energia continuano a contare dal vero inizio). Se Jev va in errore o in timeout: notifica, come prima.
 

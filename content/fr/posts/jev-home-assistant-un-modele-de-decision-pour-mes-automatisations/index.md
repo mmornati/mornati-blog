@@ -251,7 +251,7 @@ La [VMC intelligente](/smart-vmc-mechanical-ventilation-system/) (article en ang
 
 ### 6. La lessive : pause ou fin du programme ?
 
-Ma [détection de fin de cycle de la machine à laver](/homeassistant-detect-washing-machine-cycle-completion/) (article en anglais) se base sur la puissance : moins de 10 W pendant 2 minutes, c'est terminé. Sauf que certains programmes font tremper le linge, marquent un arrêt cuve pleine ou enchaînent des rotations anti-froissage à quelques watts, pendant 5 à 30 minutes.
+Ma [détection de fin de cycle de la machine à laver](/fr/detecter-la-fin-de-cycle-dune-machine-a-laver-avec-home-assistant/) se base sur la puissance : moins de 10 W pendant 2 minutes, c'est terminé. Sauf que certains programmes font tremper le linge, marquent un arrêt cuve pleine ou enchaînent des rotations anti-froissage à quelques watts, pendant 5 à 30 minutes.
 
 Maintenant, quand la puissance chute, Jev reçoit le temps écoulé, l'énergie consommée depuis le début, la puissance actuelle et depuis combien de temps la machine est au repos, plus un background qui explique comment consomment un lave-linge et un sèche-linge. Si Jev est **sûr à au moins 75 % que c'est une pause**, l'automatisation attend jusqu'à 30 minutes que la machine reparte. Si elle repart : pas de notif, et le cycle n'est pas réinitialisé (l'heure de début et l'énergie continuent donc de compter depuis le vrai début). Si Jev renvoie une erreur ou ne répond pas à temps : notification, comme avant.
 
