@@ -42,7 +42,6 @@ I've been using the **Aqara Water Leak Sensor (model SJCGQ11LM)** for this purpo
 The **IP67 rating** is crucial here - the sensor will be submerged in water (or brine solution) regularly, and this rating ensures it can withstand being in the water without damage. The sensor detects water at just 0.5mm depth, making it perfect for early detection.
 
 **Where to buy:**
-- [Aqara Official Store](https://www.aqara.com/en/product/water-sensor.html)
 - [Amazon](https://www.amazon.com/dp/B07D39MSZS)
 - [AliExpress](https://www.aliexpress.com/item/4000071259351.html)
 - [Domadoo (EU)](https://www.domadoo.fr/en/peripheriques/4519-aqara-capteur-d-eau-zigbee-6970504210257.html)
@@ -54,7 +53,7 @@ The **IP67 rating** is crucial here - the sensor will be submerged in water (or 
 First, ensure your sensor is paired with your Zigbee network. In your `zigbee2mqtt/configuration.yaml`, add a friendly name:
 
 ```yaml
-'0x00158d00044f1bd4':
+'0x00158d00xxxxxxxx':
   friendly_name: water_sensor_softner
 ```
 
@@ -111,5 +110,5 @@ This simple yet effective DIY solution transforms your water softener into a sma
 
 **Related Articles:**
 - [Integrating the Everblue Smart Water Meter with Home Assistant](/integrating-the-everblue-smart-water-meter-with-home-assistant/)
-- [Home Assistant: Use ZigBee Buttons to Control Other Protocol Devices](/home-assistant-use-zigbee-buttons-to-control-other-protocol-devices/)
+- [Home Assistant: Use Zigbee Buttons to Control Other Protocol Devices](/home-assistant-use-zigbee-buttons-to-control-other-protocol-devices/)
 - [Home Assistant: Control Your Covers Based on Temperature](/homeassistant-close-cover-to-control-the-home-temperature-v2/)

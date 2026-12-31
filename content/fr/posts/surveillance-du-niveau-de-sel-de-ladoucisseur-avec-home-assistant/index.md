@@ -42,7 +42,6 @@ J'utilise le **Capteur de Fuite d'Eau Aqara (modèle SJCGQ11LM)** pour cet usage
 La **certification IP67** est cruciale ici - le capteur sera immergé dans l'eau (ou la saumure) régulièrement, et cette certification garantit qu'il peut supporter d'être dans l'eau sans dommage. Le capteur détecte l'eau à seulement 0,5mm de profondeur, ce qui le rend parfait pour une détection précoce.
 
 **Où l'acheter :**
-- [Boutique Officielle Aqara](https://www.aqara.com/en/product/water-sensor.html)
 - [Amazon](https://www.amazon.com/dp/B07D39MSZS)
 - [AliExpress](https://www.aliexpress.com/item/4000071259351.html)
 - [Domadoo (UE)](https://www.domadoo.fr/en/peripheriques/4519-aqara-capteur-d-eau-zigbee-6970504210257.html)
@@ -51,10 +50,10 @@ La **certification IP67** est cruciale ici - le capteur sera immergé dans l'eau
 
 ### 1. Configuration Zigbee2MQTT
 
-D'abord, assure-toi que ton capteur est appairé avec ton réseau Zigbee. Dans ton `zigbee2mqtt/configuration.yaml`, ajoute un nom convivial :
+D'abord, assurez-vous que votre capteur est appairé avec votre réseau Zigbee. Dans votre `zigbee2mqtt/configuration.yaml`, ajoutez un nom convivial :
 
 ```yaml
-'0x00158d00044f1bd4':
+'0x00158d00xxxxxxxx':
   friendly_name: water_sensor_softner
 ```
 
@@ -83,19 +82,19 @@ Cette automatisation se déclenche quand le capteur détecte de l'eau (ce qui si
 
 1. Le capteur repose au fond du réservoir de sel, suspendu au-dessus de la saumure
 2. Tant qu'il y a assez de sel, le capteur reste sec
-3. Quand les niveaux de sel descendent kritiquement bas, l'eau touche les sondes du capteur
+3. Quand le sel descend à un niveau critique, l'eau touche les sondes du capteur
 4. Le capteur envoie un signal `water_leak: true` via Zigbee
 5. Home Assistant détecte le changement d'état et déclenche l'automatisation
-6. Tu reçois une notification pour remplir le sel
+6. Vous recevez une notification pour remplir le sel
 
 ## Options de Personnalisation
 
-Tu peux améliorer cette installation avec :
+Vous pouvez améliorer cette installation avec :
 
-- **Notifications multiples** : Ajoute des actions pour email, Telegram ou annonces vocales
-- **Intégration dashboard** : Ajoute le capteur à ton dashboard Home Assistant
-- **Suivi historique** : Surveille la fréquence des déclenchements pour optimiser ton calendrier de remplissage
-- **Vannes intelligentes** : Coupe automatiquement l'eau si combiné avec une électrovanne (avancé)
+- **Notifications multiples** : ajoutez des actions pour email, Telegram ou annonces vocales
+- **Intégration dashboard** : ajoutez le capteur à votre dashboard Home Assistant
+- **Suivi historique** : surveillez la fréquence des déclenchements pour optimiser votre calendrier de remplissage
+- **Vannes intelligentes** : coupez automatiquement l'eau en ajoutant une électrovanne (avancé)
 
 ## Faites la même chose chez vous, avec votre assistant IA
 
@@ -105,11 +104,11 @@ Le YAML ci-dessus est propre à ma maison : mon capteur, mes noms d'entités, mo
 
 ## Conclusion
 
-Cette solution DIY simple mais efficace transforme ton adoucisseur en appareil intelligent. Plus de devinettes ou de jours d'eau dure inattendus. Le coût total est inférieur à 30€ pour le capteur, et la tranquillité d'esprit n'a pas de prix.
+Cette solution DIY simple mais efficace transforme votre adoucisseur en appareil intelligent. Plus de devinettes ou de jours d'eau dure inattendus. Le coût total est inférieur à 30 € pour le capteur, et la tranquillité d'esprit n'a pas de prix.
 
 ---
 
 **Articles connexes :**
 - [Intégrer le Compteur d'Eau Intelligent Everblue avec Home Assistant](/fr/integrating-the-everblue-smart-water-meter-with-home-assistant/)
-- [Home Assistant : Utiliser des Boutons ZigBee pour Contrôler des Appareils sur Différents Protocoles](/fr/boutons-zigbee-pour-piloter-dautres-appareils-avec-home-assistant/)
-- [Home Assistant : Contrôle des Volets selon la Température](/homeassistant-close-cover-to-control-the-home-temperature-v2/)
+- [Home Assistant : des boutons Zigbee pour piloter d'autres appareils](/fr/boutons-zigbee-pour-piloter-dautres-appareils-avec-home-assistant/)
+- [Home Assistant : Contrôle des Volets selon la Température](/fr/homeassistant-close-cover-to-control-the-home-temperature-v2/)
