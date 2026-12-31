@@ -21,7 +21,7 @@ projects:
 - home-energy
 ---
 
-Il y a quatre ans, je [remplaçais les minuteries d'heures creuses de mes deux chauffe-eau par un Shelly Plus 1 et Home Assistant](/smart-water-heater-with-home-assistant-and-shelly-device/). Une première étape solide : allumer les cumulus quand la fenêtre heures creuses (HC) s'ouvre, et les sauter quand la maison est vide. Quand les panneaux solaires sont arrivés, j'ai décrit toute la danse de la fenêtre de midi dans [l'article sur les deux ans de solaire](/two-years-of-solar-the-real-numbers-and-roi/).
+Il y a quatre ans, je [remplaçais les minuteries d'heures creuses de mes deux chauffe-eau par un Shelly Plus 1 et Home Assistant](/fr/chauffe-eau-connecte-avec-home-assistant-et-shelly/). Une première étape solide : allumer les cumulus quand la fenêtre heures creuses (HC) s'ouvre, et les sauter quand la maison est vide. Quand les panneaux solaires sont arrivés, j'ai décrit toute la danse de la fenêtre de midi dans [l'article sur les deux ans de solaire](/two-years-of-solar-the-real-numbers-and-roi/).
 
 Depuis, le système a évolué silencieusement. Pas une réécriture - une orchestration. Cet article est la **v2, quatre ans après** : ce que j'ai changé, le YAML réel, et les vrais chiffres.
 
@@ -385,7 +385,7 @@ J'ai sorti ces chiffres de l'API des statistiques en soirée, une fois les panne
 
 ## Ce qui n'a pas changé
 
-- **Le relais Shelly Plus 1 + la mesure Shelly EM** de l'[article de 2022](/smart-water-heater-with-home-assistant-and-shelly-device/) — toujours la base physique.
+- **Le relais Shelly Plus 1 + la mesure Shelly EM** de l'[article de 2022](/fr/chauffe-eau-connecte-avec-home-assistant-et-shelly/) — toujours la base physique.
 - **Le toggle vacances** et la **planification de la fenêtre HC** — toujours la porte d'entrée de la maison.
 - **Le garage est le jumeau de la cave** : chaque automatisation décrite ici existe aussi en version `cumulus_garage_*` (`cumulus_garage_thermostat_complete`, `cumulus_garage_hp_solar_switch`, `cumulus_garage_hp_solar_watch`, `cumulus_garage_smart_night`) avec ses propres entity_id, ses seuils (le garage utilise `1100 * 1.1`) et un plafond nocturne de 60 minutes.
 - **La configuration interne du chauffe-eau** (consigne de température, mode ECO du ballon) — intacte ; la couche d'automatisation ne fait que commuter le relais.

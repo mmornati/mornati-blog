@@ -21,7 +21,7 @@ projects:
 - home-energy
 ---
 
-Quattro anni fa [ho sostituito i timer notturni dei miei due scaldabagni con un Shelly Plus 1 e Home Assistant](/smart-water-heater-with-home-assistant-and-shelly-device/). Un primo passo solido: accendere gli scaldabagni quando si apre la finestra di tariffa ridotta (le francesi "Heures Creuses", HC) e saltarla quando siamo via. Quando sono arrivati i pannelli solari, ho descritto la danza della finestra di mezzogiorno nell'[articolo sui due anni di solare](/two-years-of-solar-the-real-numbers-and-roi/).
+Quattro anni fa [ho sostituito i timer notturni dei miei due scaldabagni con un Shelly Plus 1 e Home Assistant](/it/scaldabagno-smart-con-home-assistant-e-shelly/). Un primo passo solido: accendere gli scaldabagni quando si apre la finestra di tariffa ridotta (le francesi "Heures Creuses", HC) e saltarla quando siamo via. Quando sono arrivati i pannelli solari, ho descritto la danza della finestra di mezzogiorno nell'[articolo sui due anni di solare](/two-years-of-solar-the-real-numbers-and-roi/).
 
 Da allora il sistema si è evoluto in silenzio. Non una riscrittura, un'orchestrazione. Questo articolo è la **v2, quattro anni dopo**: cosa ho cambiato, lo YAML reale e i numeri veri.
 
@@ -385,7 +385,7 @@ Ho estratto questi dati dall'API delle statistiche in serata, quando i pannelli 
 
 ## Cosa non è cambiato
 
-- **Il relè Shelly Plus 1 + la misura Shelly EM** dell'[articolo del 2022](/smart-water-heater-with-home-assistant-and-shelly-device/) — ancora la base fisica.
+- **Il relè Shelly Plus 1 + la misura Shelly EM** dell'[articolo del 2022](/it/scaldabagno-smart-con-home-assistant-e-shelly/) — ancora la base fisica.
 - **Il toggle vacanze** e la **pianificazione della finestra HC** — ancora la porta d'ingresso della casa.
 - **Il garage è il gemello della cantina**: ogni automazione descritta qui esiste anche in versione `cumulus_garage_*` (`cumulus_garage_thermostat_complete`, `cumulus_garage_hp_solar_switch`, `cumulus_garage_hp_solar_watch`, `cumulus_garage_smart_night`) con i propri entity_id, le proprie soglie (il garage usa `1100 * 1.1`) e un tetto notturno di 60 minuti.
 - **La configurazione interna dello scaldabagno** (setpoint di temperatura, modalità ECO del serbatoio) — intatta; lo strato di automazione fa solo da interruttore sul relè.
