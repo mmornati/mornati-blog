@@ -27,6 +27,9 @@ The message is reviewed with the article, in its pull request:
 
 A post without a message is announced with its title and description.
 One toot per article: the French and Italian versions are not announced.
+A new page whose post is dated more than MASTODON_MAX_AGE_DAYS ago is not announced
+either: it is a translation added to an old article, not a new one. --urls skips this
+check, so an article a deploy missed can still be announced by hand.
 
 Environment:
   MASTODON_TOKEN      access token with the write:statuses scope (required to post)
@@ -34,6 +37,7 @@ Environment:
   MASTODON_DRY_RUN=1  print the toots instead of posting them
   MASTODON_MAX_POSTS  safety cap per deploy (default 3): above it nothing is
                       posted, since that means the "before" list was empty or wrong
+  MASTODON_MAX_AGE_DAYS  oldest post announced by a deploy (default 14)
 """
 import hashlib
 import html
@@ -44,7 +48,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -131,6 +135,22 @@ def candidate_urls(delta):
     for url in sorted(delta):
         m = pattern.match(url)
         if m and m.group(1) not in {"fr", "it", "en"}:
+            out.append(url)
+    return out
+
+
+def recent_urls(urls, now=None):
+    """The URLs without the posts dated too long ago (translations of old articles)."""
+    days = int(os.environ.get("MASTODON_MAX_AGE_DAYS", "14"))
+    limit = (now or datetime.now(timezone.utc)) - timedelta(days=days)
+    dates = {slug: post.date for _, slug, post, _ in english_posts()}
+    out = []
+    for url in urls:
+        date = dates.get(url.rstrip("/").rsplit("/", 1)[-1])
+        if date and date < limit:
+            # On stderr: announce_dispatch.sh reads the URLs of --new on stdout.
+            print(f"{url}: dated {date:%Y-%m-%d}, more than {days} days ago: not announced", file=sys.stderr)
+        else:
             out.append(url)
     return out
 
@@ -367,14 +387,14 @@ def main(argv):
             print("Not English article URLs, ignored: " + " ".join(ignored))
         return announce(urls)
     if len(argv) == 4 and argv[1] == "--new":
-        for url in candidate_urls(read_urls(argv[3]) - read_urls(argv[2])):
+        for url in recent_urls(candidate_urls(read_urls(argv[3]) - read_urls(argv[2]))):
             print(url)
         return 0
     if len(argv) != 3:
         print("\n".join(__doc__.strip().splitlines()[2:7]), file=sys.stderr)
         return 2
     old, new = read_urls(argv[1]), read_urls(argv[2])
-    urls = candidate_urls(new - old)
+    urls = recent_urls(candidate_urls(new - old))
     print(f"old={len(old)} new={len(new)} candidate pages={len(urls)}")
     return announce(urls)
 
