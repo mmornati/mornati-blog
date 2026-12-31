@@ -28,7 +28,7 @@ projects:
 
 Un rubinetto che gocciola sono circa 5 litri al giorno. Uno sciacquone che continua a scorrere possono essere 200 litri al giorno, in silenzio, per settimane, fino alla bolletta. E un tubo che cede in cantina mentre sono tutti via è un'altra storia.
 
-Due anni fa ho scritto di [come leggere il mio contatore Everblue in Home Assistant](/integrating-the-everblue-smart-water-meter-with-home-assistant/). Mi dava il totale del contatore. Per scoprire una perdita serviva altro: **il flusso, in litri al minuto, nel momento in cui succede**.
+Due anni fa ho scritto di [come leggere il mio contatore Everblue in Home Assistant](/it/leggere-il-contatore-dellacqua-everblue-con-home-assistant/). Mi dava il totale del contatore. Per scoprire una perdita serviva altro: **il flusso, in litri al minuto, nel momento in cui succede**.
 
 ## Il sensore: un flussimetro a effetto Hall sul tubo principale
 
