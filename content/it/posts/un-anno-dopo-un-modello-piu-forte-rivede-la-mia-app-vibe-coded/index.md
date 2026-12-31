@@ -23,7 +23,7 @@ projects:
 - cyber-code-academy
 ---
 
-A dicembre 2025 ho costruito Cyber Code Academy, un piccolo gioco per imparare Python, per mio figlio e i suoi compagni. L'ho fatto in cinque giorni con **Cursor** e **GitHub Copilot**, in quello che chiamavo ["pure vibe coding"](/building-cyber-code-academy-a-pure-vibe-coding-experiment/). Poi, a gennaio, ho usato **Antigravity** per [scrivere penetration test su misura](/vibe-coding-custom-penetration-tests-when-ai-becomes-your-security-partner/), e ho scritto un intero articolo su [come era stata messa in sicurezza la sandbox Python](/securing-python-code-execution-how-we-protected-our-server-from-untrusted-code/) (articoli in inglese).
+A dicembre 2025 ho costruito Cyber Code Academy, un piccolo gioco per imparare Python, per mio figlio e i suoi compagni. L'ho fatto in cinque giorni con **Cursor** e **GitHub Copilot**, in quello che chiamavo ["pure vibe coding"](/it/creare-cyber-code-academy-un-esperimento-di-pure-vibe-coding/). Poi, a gennaio, ho usato **Antigravity** per [scrivere penetration test su misura](/it/penetration-test-su-misura-in-vibe-coding-quando-lia-diventa-il-vostro-partner-di-sicurezza/), e ho scritto un intero articolo su [come era stata messa in sicurezza la sandbox Python](/securing-python-code-execution-how-we-protected-our-server-from-untrusted-code/) (quest'ultimo in inglese).
 
 Il mio obiettivo era la sicurezza prima di tutto, anche se la posta in gioco è bassa. Nell'app non ci sono dati personali (solo uno username), e sul server non c'è niente di prezioso. Volevo vedere quanto vale l'IA nei controlli di sicurezza, e verificavo io stesso quello che produceva. Nel primo articolo avevo perfino scritto che la sicurezza *"sembrava gestita da sola"*.
 
