@@ -43,7 +43,7 @@ I created **Cyber Code Academy** - an interactive Python learning platform where
 
 > **Update, December 2026:** Cyber Code Academy is no longer online. One year after this post, I had [a stronger model review the whole app](/one-year-later-a-stronger-model-reviews-my-vibe-coded-app/).
 
-![](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/00-d763de7f-f883-4cf1-b9cd-7eb4d1ff7a8c.png)
+![Cyber Code Academy player dashboard: level 8, solved challenges, battles won and XP earned over the last seven days](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/00-d763de7f-f883-4cf1-b9cd-7eb4d1ff7a8c.png)
 
 ## The "Pure Vibe Coding" Approach
 
@@ -53,7 +53,7 @@ The result? A fully functional platform that went from idea to production faster
 
 But here's the kicker: **even the documentation was fully AI-generated**. Every page, every section, every explanation - and yes, even the screenshots - were created by AI.
 
-![](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/01-ca0e0185-e4c1-4d35-bde2-362c6ef3bad5.png)
+![Generated documentation site, on the page that explains how to browse the challenges](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/01-ca0e0185-e4c1-4d35-bde2-362c6ef3bad5.png)
 
 It's a complete end-to-end AI-assisted development story: code, documentation, and visuals. In a future post, I'll dive deeper into the actual workflow and methodology behind this approach (because let's be honest, "pure vibe" sounds cool but there's definitely a method to the madness).
 

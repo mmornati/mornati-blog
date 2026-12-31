@@ -1,5 +1,5 @@
 ---
-title: 'Créer Cyber Code Academy : Une expérience de "Vibe Coding Pur"'
+title: 'Créer Cyber Code Academy : une expérience de "vibe coding pur"'
 categories:
 - ai-coding-agents
 tags:
@@ -10,7 +10,7 @@ tags:
 date: '2025-12-28T15:14:36.216000+00:00'
 slug: building-cyber-code-academy-a-pure-vibe-coding-experiment
 translationKey: cyber-code-academy-vibe-coding
-description: "Découvrez Cyber Code Academy : une plateforme gamifiée pour apprendre Python, pilotée par l'IA et développée avec du \"vibe coding pur\" pour s'amuser de manière interactive"
+description: "Découvrez Cyber Code Academy : une plateforme ludique pour apprendre Python, pilotée par l'IA et développée avec du \"vibe coding pur\" pour s'amuser de manière interactive"
 projects:
 - cyber-code-academy
 ---
@@ -21,9 +21,9 @@ Cela m'a fait réfléchir : et si je construisais quelque chose qui pourrait l'a
 
 ## Ce que j'ai construit
 
-J'ai créé **Cyber Code Academy** - une plateforme interactive d'apprentissage de Python où les étudiants peuvent résoudre des défis, participer à des batailles en temps réel et apprendre à travers des expériences gamifiées. Elle propose :
+J'ai créé **Cyber Code Academy** - une plateforme interactive d'apprentissage de Python où les élèves peuvent résoudre des défis, participer à des batailles en temps réel et apprendre en jouant. Elle propose :
 
-* 100+ défis Python du niveau débutant à expert
+* Plus de 100 défis Python, du niveau débutant au niveau expert
     
 * Batailles compétitives en temps réel contre d'autres apprenants
     
@@ -40,33 +40,33 @@ J'ai créé **Cyber Code Academy** - une plateforme interactive d'apprentissage 
 
 > **Mise à jour, décembre 2026 :** Cyber Code Academy n'est plus en ligne. Un an après cet article, j'ai demandé à [un modèle plus fort de relire toute l'app](/fr/un-an-apres-un-modele-plus-fort-relit-mon-app-vibe-codee/).
 
-![](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/00-d763de7f-f883-4cf1-b9cd-7eb4d1ff7a8c.png)
+![Tableau de bord du joueur dans Cyber Code Academy : niveau 8, défis résolus, batailles gagnées et XP des sept derniers jours](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/00-d763de7f-f883-4cf1-b9cd-7eb4d1ff7a8c.png)
 
-## L'approche "Vibe Coding Pur"
+## L'approche "vibe coding pur"
 
-Voici où cela devient intéressant. J'ai construit ce projet entier en utilisant ce que j'appelle le "vibe coding pur" - travailler entièrement avec **Cursor** et **GitHub Copilot**. Pas de planification rigide, pas de documentation extensive au préalable. Juste du flux, de l'intuition et de l'assistance IA.
+C'est là que cela devient intéressant. J'ai construit tout ce projet avec ce que j'appelle le "vibe coding pur" : travailler uniquement avec **Cursor** et **GitHub Copilot**. Pas de planification rigide, pas de longue documentation au préalable. Juste de l'élan, de l'intuition et de l'assistance IA.
 
 Le résultat ? Une plateforme entièrement fonctionnelle qui est passée de l'idée à la production plus vite que je ne l'aurais jamais cru possible (5 jours). Les outils IA ne m'ont pas seulement aidé avec le code - ils ont accéléré chaque aspect du développement : choix de la stack et des libs, correction de bugs, tests, ...
 
 Mais voici le plus intéressant : **même la documentation a été entièrement générée par l'IA**. Chaque page, chaque section, chaque explication - et oui, même les captures d'écran - ont été créées par l'IA.
 
-![](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/01-ca0e0185-e4c1-4d35-bde2-362c6ef3bad5.png)
+![Le site de documentation généré, sur la page qui explique comment parcourir les défis](/images/building-cyber-code-academy-a-pure-vibe-coding-experiment/01-ca0e0185-e4c1-4d35-bde2-362c6ef3bad5.png)
 
-C'est une histoire complète de développement assisté par l'IA de bout en bout : code, documentation et visuels. Dans un prochain article, je détaillerai davantage le flux de travail réel et la méthodologie derrière cette approche (parce que soyons honnêtes, "vibe pur" sonne cool mais il y a définitivement une méthode derrière la folie).
+C'est une histoire complète de développement assisté par l'IA de bout en bout : code, documentation et visuels. Dans un prochain article, je détaillerai davantage le flux de travail réel et la méthodologie derrière cette approche (parce que soyons honnêtes, "vibe pur", ça sonne bien, mais il y a bel et bien une méthode derrière cette folie).
 
 ## Pour qui est-ce ?
 
 Principalement, je l'ai construit pour les adolescents comme mon fils qui apprennent Python à l'école. Mais honnêtement ? C'est pour tous ceux qui veulent apprendre ou pratiquer Python. C'est complètement gratuit, sans conditions.
 
-C'est conçu comme un simple "jeu" pour apprendre le code de manière interactive. Aucune donnée personnelle collectée - juste un nom d'utilisateur (et qui s'en soucie, n'est-ce pas ? :P). L'accent est purement mis sur l'apprentissage et s'amuser en le faisant.
+C'est conçu comme un simple "jeu" pour apprendre le code de manière interactive. Aucune donnée personnelle collectée - juste un nom d'utilisateur (et qui s'en soucie, n'est-ce pas ? :P). Le but est uniquement d'apprendre en s'amusant.
 
-Pourquoi Python ? Parce que c'est ce que les écoles françaises enseignent maintenant. Aucune idée du choix, mais nous y voilà. Python c'est parti !
+Pourquoi Python ? Parce que c'est ce que les écoles françaises enseignent maintenant. Je ne sais pas pourquoi ce choix, mais c'est ainsi. Va pour Python !
 
 ## Une expérience de sécurité
 
 L'une des choses les plus fascinantes que j'ai remarquées pendant le développement : **la sécurité semblait être gérée automatiquement même quand je ne l'avais pas explicitement spécifiée**. Les outils IA, combinés aux frameworks modernes et aux meilleures pratiques, implémentaient naturellement des mesures de sécurité auxquelles je n'avais pas consciemment pensé.
 
-Cela m'a rendu curieux. Donc voici une invitation ouverte aux développeurs compétents et aux chercheurs en sécurité là-bas : **essayez de le pirater**. Sérieusement. Donnez le meilleur de vous-même, puis dites-moi :
+Cela m'a rendu curieux. Donc voici une invitation ouverte aux développeurs compétents et aux chercheurs en sécurité : **essayez de la pirater**. Sérieusement. Donnez le meilleur de vous-même, puis dites-moi :
 
 * Comment vous l'avez fait
     
@@ -75,13 +75,13 @@ Cela m'a rendu curieux. Donc voici une invitation ouverte aux développeurs comp
 * Ce que vous avez trouvé
     
 
-Je suis sincèrement intéressé de comprendre comment la sécurité a émergé organiquement dans cette approche "vibe pur". C'est une opportunité d'apprentissage pour nous tous.
+J'aimerais vraiment comprendre comment la sécurité a émergé toute seule dans cette approche "vibe pur". C'est une occasion d'apprendre pour nous tous.
 
-## Qu'est-ce qui suit ?
+## Et ensuite ?
 
-Le code existe sur GitHub, mais je ne l'ai pas encore publié. Je veux d'abord le nettoyer, le rendre plus présentable. Mais s'il y a de l'intérêt, je suis heureux de le partager. Je suis également ouvert aux commentaires.
+Le code existe sur GitHub, mais je ne l'ai pas encore publié. Je veux d'abord le nettoyer, le rendre plus présentable. Mais s'il y a de l'intérêt, je suis heureux de le partager. Vos retours sont aussi les bienvenus.
 
-Ceci est destiné à être un projet communautaire - un outil d'apprentissage, construit avec l'assistance IA moderne, et ouvert aux améliorations.
+L'idée est d'en faire un projet communautaire : un outil d'apprentissage, construit avec l'assistance IA moderne, et ouvert aux améliorations.
 
 ## Essayez-le
 
@@ -89,4 +89,4 @@ La plateforme est restée ouverte à tous pendant un an, pour les adolescents qu
 
 ---
 
-*P.S. - Pour ceux interessados par les détails techniques et le flux de travail derrière cette approche de "vibe coding pur", restez connectés. Je partagerai bientôt un article plus détaillé sur la méthodologie.*
+*P.S. - Si les détails techniques et la façon de travailler derrière ce "vibe coding pur" vous intéressent, restez à l'écoute. Je partagerai bientôt un article plus détaillé sur la méthodologie.*
