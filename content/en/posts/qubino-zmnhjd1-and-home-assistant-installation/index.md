@@ -192,6 +192,6 @@ And then for sure, you can add the temperature sensor somewhere in your interfac
 
 ## A simpler way
 
-Since then, I wrote a Home Assistant integration that does all of this for you: [home-assistant-qubino-wire-pilot](https://github.com/mmornati/home-assistant-qubino-wire-pilot). It turns the Qubino light into a real `climate` entity, with one preset for each order. No automations or lists to write.
+Since then, there is a Home Assistant integration that does all of this for you: [Pilot Wire](https://github.com/piitaya/ha-pilot-wire), by piitaya. It turns the Qubino light into a real `climate` entity, with one preset for each order. No automations or lists to write. It replaces my own version, `home-assistant-qubino-wire-pilot`, which I no longer maintain.
 
 Are you ready for winter? :)

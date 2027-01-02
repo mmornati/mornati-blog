@@ -192,6 +192,6 @@ Et bien sûr, vous pouvez ajouter la sonde de température dans votre interface.
 
 ## Plus simple
 
-Depuis, j'ai écrit une intégration Home Assistant qui fait tout cela pour vous : [home-assistant-qubino-wire-pilot](https://github.com/mmornati/home-assistant-qubino-wire-pilot). Elle transforme la lumière du Qubino en une vraie entité `climate`, avec un préréglage pour chaque ordre. Plus besoin d'écrire des automatisations ni une liste.
+Depuis, une intégration Home Assistant fait tout cela pour vous : [Pilot Wire](https://github.com/piitaya/ha-pilot-wire), de piitaya. Elle transforme la lumière du Qubino en une vraie entité `climate`, avec un préréglage pour chaque ordre. Plus besoin d'écrire des automatisations ni une liste. Elle remplace ma propre version, `home-assistant-qubino-wire-pilot`, que je ne maintiens plus.
 
 Vous êtes prêts pour l'hiver ? :)
