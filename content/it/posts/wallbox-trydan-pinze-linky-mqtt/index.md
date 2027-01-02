@@ -169,7 +169,7 @@ Le impostazioni sono anche diventate dei pulsanti sulla pagina della wallbox: ch
 
 ## Cosa non ho ancora testato
 
-Mentre scrivo, il 24 dicembre, la wallbox legge il Linky e tutto coincide, ma **nessuna auto ha ancora caricato con questa configurazione**. Mi resta da verificare:
+Mentre scrivo, il 2 gennaio, la wallbox legge il Linky e tutto coincide, ma **nessuna auto ha ancora caricato con questa configurazione**. Mi resta da verificare:
 
 *   che la wallbox conti bene la propria ricarica con queste misure;
 *   che segua un abbassamento di corrente in piena carica;

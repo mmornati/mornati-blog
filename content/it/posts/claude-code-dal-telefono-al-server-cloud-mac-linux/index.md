@@ -215,7 +215,7 @@ Le scelte che contano:
 - **`--permission-mode default`**: Claude chiede prima di agire, e io rispondo dal telefono.
 - **Il limite di memoria**: una sessione che scappa di mano viene fermata prima di disturbare il resto.
 
-Per provarlo ho ucciso il processo. Un minuto dopo il servizio era tornato e aveva ripreso la stessa sessione. Mentre scrivo non ho ancora vissuto un vero riavvio della macchina.
+Per provarlo ho ucciso il processo. Un minuto dopo il servizio era tornato e aveva ripreso la stessa sessione. Poi la macchina si è riavviata davvero, il 29 dicembre: il servizio è tornato da solo, circa un minuto dopo l'avvio.
 
 ### Pensare all'accesso che scade
 

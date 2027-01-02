@@ -18,11 +18,11 @@ slug: giving-game-characters-a-voice-ai-voices-and-music
 translationKey: ai-voices-and-music-for-a-game
 cover: cover.jpg
 showHero: true
-keyfigure: '262,000 characters to say, about $21 of voices'
+keyfigure: '775,000 characters to say, about $62 of voices'
 description: "One scene of my adventure game, played by ElevenLabs, by Gemini, and by mumbles computed in the browser, with three waltzes to choose from. The listening page is inside the post, so you can judge for yourself. With the prices of voice and music services, the licences, who uses them in video games, and what players, actors and developers say about them."
 summary: "Is it easy to give a voice to the characters of a small game? I took one scene of The Lost Property Office and had it played by ElevenLabs, by Gemini and by a mumble synthesiser, with three versions of the waltz at the ball. You can listen to all of it in the post. I also worked out what the whole game would cost, in money, hours of listening and megabytes, and I tell you what I preferred."
 mastodon: |-
-  I gave voices to one scene of my adventure game: two takes by ElevenLabs, one by Gemini, and mumbles computed in the browser. You can listen to all of them in the post and pick your own. Voicing the first episodes, in two languages, would cost about $21 a take. The real price is hours of listening.
+  I gave voices to one scene of my adventure game: two takes by ElevenLabs, one by Gemini, and mumbles computed in the browser. You can listen to all of them in the post and pick your own. Voicing all eight episodes, in two languages, would cost about $62 a take. The real price is hours of listening.
 
   #GameDev #TextToSpeech #ElevenLabs #IndieDev
 ---
@@ -73,26 +73,32 @@ One scene costs nothing. The real question is the complete game. I counted, in t
 
 | | Lines | Characters in French | Characters in English |
 | --- | ---: | ---: | ---: |
-| Episode 1 | 1,086 | 76,511 | 74,016 |
+| Episode 1 | 1,094 | 77,016 | 74,464 |
 | Episode 2 | 896 | 57,141 | 54,265 |
+| Episode 3 | 797 | 47,164 | 45,852 |
+| Episode 4 | 741 | 45,377 | 44,251 |
+| Episode 5 | 712 | 48,560 | 47,456 |
+| Episode 6 | 674 | 39,449 | 37,459 |
+| Episode 7 | 741 | 47,461 | 45,118 |
+| Episode 8 | 514 | 32,543 | 31,250 |
 
-That makes **262,000 characters**, or about four and a half hours of voice at the pace of the scene. Here is the price of a single take of every line, in both languages:
+That makes **775,000 characters**, or about thirteen and a half hours of voice at the pace of the scene. Here is the price of a single take of every line, in both languages:
 
 | Service | Public price | The whole game |
 | --- | --- | ---: |
-| [ElevenLabs v4](https://elevenlabs.io/pricing/api) | $0.08 per 1,000 characters | about $21 |
-| ElevenLabs v4 Turbo | $0.04 per 1,000 characters | about $10.50 |
-| [Gemini 3.8 Flash TTS](https://aistudio.google.com/docs/pricing) | $0.0045 per 10 s | about $7.50 |
+| [ElevenLabs v4](https://elevenlabs.io/pricing/api) | $0.08 per 1,000 characters | about $62 |
+| ElevenLabs v4 Turbo | $0.04 per 1,000 characters | about $31 |
+| [Gemini 3.8 Flash TTS](https://aistudio.google.com/docs/pricing) | $0.0045 per 10 s | about $22 |
 | [Google Chirp 3 HD](https://cloud.google.com/text-to-speech/pricing) | $30 per million, first million of the month free | $0 |
-| [Voxtral Mini TTS 3.1](https://docs.mistral.ai/inference/pricing) (Mistral) | $13 per million | about $3.40 |
+| [Voxtral Mini TTS 3.1](https://docs.mistral.ai/inference/pricing) (Mistral) | $13 per million | about $10 |
 
 *Prices read on 26 December 2026, without taxes or subscriptions. Gemini's is the rate in force since 1 January 2027: it doubled that day. I only tried v4 and Gemini 3.8 Flash. The Mistral page does not say whether Voxtral 3.1 speaks French.*
 
-With three takes per line, the most expensive one ends up around $60. For a dub in two languages, that is very little. For a free game that earns nothing, it is already money I do not feel like spending just to add voices.
+With three takes per line, the most expensive one ends up around $190. For a dub in two languages, that is very little. For a free game that earns nothing, it is already money I do not feel like spending just to add voices.
 
 And money is not the only cost:
 
-- **Ears.** Checking a single take means listening for four and a half hours. With three takes it is more than thirteen, before any correction.
+- **Ears.** Checking a single take means listening for thirteen and a half hours. With three takes it is about forty, before any correction.
 - **Weight.** At the bitrate of my files, episode 1 would weigh about 84 MB of voices, for one language. All its pictures take 2.8 MB, in AVIF. You can compress more, and load line by line, but the order of magnitude changes.
 - **Consistency.** Odilon alone says half of the text. His voice has to stay the same over hundreds of separate requests.
 - **The text freezes.** Today I fix a joke by changing a line. With voices, every fix needs a new take, per language.

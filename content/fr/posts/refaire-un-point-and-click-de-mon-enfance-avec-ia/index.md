@@ -18,16 +18,16 @@ slug: refaire-un-point-and-click-de-mon-enfance-avec-ia
 translationKey: odilon-point-and-click-with-ai
 cover: cover.jpg
 showHero: true
-keyfigure: '3 épisodes, 4,7 millions d''actions essayées, 0 impasse'
-description: "Enfant, j'adorais les jeux d'aventure point and click. J'ai voulu voir si je pouvais en refaire un avec l'IA, en la guidant avec mes idées. Le résultat est un jeu gratuit en trois épisodes, dans le navigateur. Comment on guide l'IA, comment le moteur rend chaque nouvel épisode plus simple, comment un robot essaie toutes les actions, et où en est ce genre de jeu aujourd'hui."
-summary: "Un village où l'on est mardi depuis quarante ans, un héros incapable de mentir, et un moteur de 1 800 lignes qui ne connaît rien de l'histoire. Le Bureau des Objets Perdus est mon essai pour retrouver les point and click de mon enfance, avec Claude pour écrire, dessiner et coder. Le troisième épisode a demandé 173 lignes de plus dans le moteur. Ce qui est devenu facile, et ce qui ne l'est toujours pas."
+keyfigure: '8 épisodes, 7,4 millions d''actions essayées, 0 impasse'
+description: "Enfant, j'adorais les jeux d'aventure point and click. J'ai voulu voir si je pouvais en refaire un avec l'IA, en la guidant avec mes idées. Le résultat est un jeu gratuit en huit épisodes, dans le navigateur. Comment on guide l'IA, comment le moteur rend chaque nouvel épisode plus simple, comment un robot essaie toutes les actions, et où en est ce genre de jeu aujourd'hui."
+summary: "Un village où l'on est mardi depuis quarante ans, un héros incapable de mentir, et un moteur de 2 200 lignes qui ne connaît rien de l'histoire. Le Bureau des Objets Perdus est mon essai pour retrouver les point and click de mon enfance, avec Claude pour écrire, dessiner et coder. Le huitième et dernier épisode n'a demandé que 77 lignes de plus dans le moteur. Ce qui est devenu facile, et ce qui ne l'est toujours pas."
 ---
 
 Quand j'étais enfant, j'adorais les jeux d'aventure point and click. On clique sur tout, on ramasse un objet absurde, on essaie de l'utiliser sur tout le monde, et on rit de la réponse.
 
 Je n'aurais jamais fait un jeu comme ça seul. Il faut écrire, dessiner, animer, composer, coder, traduire. J'ai donc voulu voir si je pouvais retrouver cet esprit avec l'IA, en la guidant avec mes idées.
 
-Le résultat s'appelle [**Le Bureau des Objets Perdus**](https://odilon.insertnocoin.eu/). Il est gratuit, il se joue dans le navigateur, en français ou en anglais, et il compte déjà trois épisodes.
+Le résultat s'appelle [**Le Bureau des Objets Perdus**](https://odilon.insertnocoin.eu/). Il est gratuit, il se joue dans le navigateur, en français ou en anglais, et la série est complète, en huit épisodes.
 
 ## Un héros qui ne sait pas mentir
 
@@ -70,11 +70,12 @@ Le code est en TypeScript, avec [PixiJS](https://pixijs.com/) pour l'affichage. 
 packages/engine  règles, dialogues, son
 episodes/ep01    script, textes, images
 episodes/ep02
-episodes/ep03
+…
+episodes/ep08
 apps/web         la page d’accueil
 ```
 
-Le moteur fait environ 1 800 lignes. Il sait ce qu'est un lieu, un objet, un dialogue ou un mensonge, mais il ne sait rien de l'histoire.
+Le moteur fait environ 2 200 lignes. Il sait ce qu'est un lieu, un objet, un dialogue ou un mensonge, mais il ne sait rien de l'histoire.
 
 Un épisode, lui, est surtout une **description**. Voici un élément cliquable du deuxième épisode, un hôtel :
 
@@ -111,9 +112,14 @@ Un moteur réutilisable, tout le monde le promet au premier épisode. L'historiq
 | Épisode ajouté | Lignes ajoutées dans l'épisode | Lignes ajoutées dans le moteur |
 | --- | ---: | ---: |
 | 2. La mer est fermée | 5 153 | 54 |
-| 3. L'écho de personne | 4 676 | 173 |
+| 3. L'écho de personne | 4 676 | 173 |
+| 4. La valise du wagon 6 | 4 654 | 135 |
+| 5. La planète oubliée | 4 405 | 45 |
+| 6. Le Grand Prix du bobard | 4 501 | 86 |
+| 7. Odilon en trois exemplaires | 4 451 | 153 |
+| 8. La boîte n° 0 | 3 492 | 77 |
 
-Le troisième a demandé plus, et c'est normal : il apporte une nouvelle façon de jouer, avec un écho enfermé dans un bocal qui ne répète que la fin des phrases. Une fois dans le moteur, ces ajouts servent à tous les épisodes suivants.
+En sept épisodes, le moteur a pris 723 lignes, alors que chaque épisode en apporte entre 3 500 et 5 200. Le troisième et le septième ont demandé le plus, et c'est normal : chacun apporte une nouvelle façon de jouer. Dans l'un, un écho enfermé dans un bocal ne répète que la fin des phrases. Dans l'autre, on dirige trois Odilon à tour de rôle. Une fois dans le moteur, ces ajouts servent à tous les épisodes suivants.
 
 **Et pour un autre jeu ?** Le principe est le même : d'autres lieux, d'autres personnages, d'autres textes, et le même moteur, dont le code est [sous licence MIT](https://github.com/mmornati/odilon). Je ne l'ai pas encore fait, donc je reste prudent. En relisant le code, il reste quelques traces d'Odilon : le héros porte son nom, sa démarche est décrite dans le moteur, les sauvegardes aussi commencent par « odilon ». Il faudrait les sortir de là. Et il faut surtout de nouveaux dessins et une bonne histoire, ce qui reste le plus gros du travail.
 
@@ -129,11 +135,16 @@ Comme les règles sont séparées de l'affichage, un programme peut jouer sans �
 | --- | ---: | ---: | ---: |
 | 1 | 71 552 | 4 025 120 | 121 actions |
 | 2 | 12 998 | 563 961 | 120 actions |
-| 3 | 5 192 | 166 918 | 105 actions |
+| 3 | 5 192 | 166 918 | 105 actions |
+| 4 | 21 850 | 444 922 | 102 actions |
+| 5 | 49 003 | 1 220 522 | 139 actions |
+| 6 | 14 822 | 286 950 | 136 actions |
+| 7 | 58 852 | 612 717 | 132 actions |
+| 8 | 4 792 | 65 698 | 78 actions |
 
-Cela fait plus de 4,7 millions d'actions, en une dizaine de secondes sur mon Mac. Le test échoue si une seule situation ne permet plus de finir, si une action reste sans réponse, si une réplique ne peut jamais être entendue, ou si un texte manque dans une langue.
+Cela fait près de 7,4 millions d'actions, en moins de quarante secondes sur mon Mac. Le test échoue si une seule situation ne permet plus de finir, si une action reste sans réponse, si une réplique ne peut jamais être entendue, ou si un texte manque dans une langue.
 
-Ensuite, avant chaque publication, un autre robot joue les neuf actes jusqu'au bout avec de vrais clics, dans Chromium, Firefox et WebKit, le moteur de Safari.
+Ensuite, avant chaque publication, un autre robot joue jusqu'au bout les actes des épisodes modifiés, avec de vrais clics, dans Chromium, Firefox et WebKit, le moteur de Safari. Si c'est le moteur du jeu qui a changé, il rejoue les 24 actes.
 
 Pour moi, c'est la partie la plus utile de tout le projet. Quand l'IA écrit des milliers de lignes, je ne peux pas tout relire. Mais je peux lui demander une preuve.
 
@@ -162,7 +173,7 @@ Il y a deux pièges à connaître :
 
 ## Ce qui est devenu facile, et ce qui ne l'est pas
 
-**Facile : produire.** Le premier épisode a été publié le 26 décembre en début d'après-midi, et le troisième le soir même. L'écriture et les maquettes avaient commencé avant, donc ce n'est pas « un jeu en un jour ». Mais les trois épisodes contiennent environ 44 000 mots en français, autant en anglais, et 28 décors. Seul, je n'aurais pas fini le premier.
+**Facile : produire.** Le premier épisode a été publié le 26 décembre dans l'après-midi, et le huitième et dernier le soir même, juste avant minuit. L'écriture et les maquettes avaient commencé avant, donc ce n'est pas « un jeu en un jour ». Mais les huit épisodes contiennent environ 100 000 mots en français, presque autant en anglais, et 80 décors. Seul, je n'aurais pas fini le premier.
 
 **Pas facile : savoir si c'est bon.** Le robot prouve que le jeu se termine. Il ne prouve pas qu'une énigme est maligne, ni qu'une réplique est drôle. Et l'humour n'est pas le point fort de ces modèles : dans [une étude de 2024](https://arxiv.org/abs/2405.20956), avec les modèles de l'époque, vingt humoristes professionnels les ont surtout trouvés fades. D'où l'importance des règles de ton, et d'un humain qui lit et qui joue.
 
@@ -175,4 +186,4 @@ Il y a deux pièges à connaître :
 - **Séparez le moteur de l'histoire.** C'est de l'architecture classique, et c'est ce qui permet d'ajouter un épisode sans tout toucher.
 - **Demandez une preuve.** Un robot qui essaie tout vaut mieux qu'une promesse.
 
-D'autres épisodes sont prévus. En attendant, [allez rendre un objet perdu](https://odilon.insertnocoin.eu/), puis dites-moi dans les commentaires où vous êtes resté coincé, et quelle réplique vous a fait rire. S'il y en a une.
+La série est terminée, et les huit épisodes sont en ligne. Alors [allez rendre un objet perdu](https://odilon.insertnocoin.eu/), puis dites-moi dans les commentaires où vous êtes resté coincé, et quelle réplique vous a fait rire. S'il y en a une.

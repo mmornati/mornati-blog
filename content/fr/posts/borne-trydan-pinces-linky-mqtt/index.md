@@ -169,7 +169,7 @@ Les réglages sont aussi devenus des boutons sur la page de la borne : qui gère
 
 ## Ce que je n'ai pas encore testé
 
-Au moment où j'écris ces lignes, le 24 décembre, la borne lit le Linky et tout concorde, mais **aucune voiture n'a encore chargé avec cette configuration**. Il me reste à vérifier :
+Au moment où j'écris ces lignes, le 2 janvier, la borne lit le Linky et tout concorde, mais **aucune voiture n'a encore chargé avec cette configuration**. Il me reste à vérifier :
 
 *   que la borne compte bien sa propre charge avec ces mesures ;
 *   qu'elle suit une baisse d'intensité en pleine charge ;

@@ -19,7 +19,7 @@ slug: hermetic-3d-escape-rooms-in-a-browser-tab
 translationKey: hermetic-3d-escape-rooms
 cover: cover.jpg
 showHero: true
-keyfigure: '10 rooms, 0 downloaded 3D models, 333 tests'
+keyfigure: '10 rooms, 0 downloaded 3D models, 350 tests'
 description: "Everybody is posting 3D scenes made by the latest models, Claude Opus 5.6 and GPT-6.3 Astra. I wanted to know what is behind the screenshot: real shadows, real reflections, and a frame rate you can play with. So I built Hermetic with Claude, ten 3D escape rooms in a browser tab. What the benchmarks say, how the engine works, what each effect costs on my Mac, and how to test a game nobody has played yet."
 summary: "A pretty 3D screenshot proves very little. Hermetic is my test of what Claude Opus 5.6 can do in 3D once you ask for real shadows, real mirrors and a game that can be finished: ten escape rooms in three.js, no build step, no downloaded art. I removed the effects one by one to see what they do and what they cost, and found that the expensive one was not the one I expected. With the rules kept out of the 3D, robots that play every room to the end, and a page that talks to nobody."
 mastodon: |-
@@ -51,7 +51,7 @@ The result is [**Hermetic**](https://hermetic.insertnocoin.eu/): ten 3D escape r
 - [WorldBench](https://arxiv.org/abs/2610.10622) judges three.js worlds twice, once from the pictures and once from the code. The two disagree on 32% of the required items, mostly code that no picture shows. And if you break a feature but leave its code in the file, a judge that only reads code gives it full marks four times out of five.
 - [GameBench](https://arxiv.org/abs/2612.01413) looks at complete games, and concludes that current systems do not produce them reliably yet.
 
-As for who is best, the [3D Worlds Arena](https://www.benchmarkalmanac.com/benchmarks/llm-3d-worlds-arena/) had GPT-6.3 Astra in first place on 25 December. That is a preference vote, and Opus 5.6 was not in the table yet. I have not compared the two models myself: Hermetic is built with Claude, and this is not a duel.
+As for who is best, the [3D Worlds Arena](https://www.benchmarkalmanac.com/benchmarks/llm-3d-worlds-arena/) had GPT-6.3 Astra in first place on 1 January. That is a preference vote, and Opus 5.6 was not in the table yet. I have not compared the two models myself: Hermetic is built with Claude, and this is not a duel.
 
 What I kept from all this: **reading the code is not enough, looking at the picture is not enough either**. You have to run the thing, and remove a piece to see whether it was really doing something.
 
@@ -167,7 +167,7 @@ Two decisions here:
 
 An agent that writes a puzzle also knows the answer. It is the worst possible tester. So the checks do not ask its opinion:
 
-1. **The rules.** 333 tests run in under a second. They prove that solutions are unique and that the clues lead to them. In Vacancy, 400 games are played with random gestures, up to 120 each, then with the solution: the room must always remain possible to finish.
+1. **The rules.** 350 tests run in under a second. They prove that solutions are unique and that the clues lead to them. In Vacancy, 400 games are played with random gestures, up to 120 each, then with the solution: the room must always remain possible to finish.
 2. **The whole game.** On every pull request, a robot opens a real browser and plays each room to the end, once at computer size and once at phone size, one in English and the other in French. For two players, it opens two browsers. It also reloads the page halfway, to check that the game resumes.
 3. **What the eye would see.** For the objects to find, the test casts rays from the camera and counts the points where the object is really in front. This one comes from a real mistake: in Vacancy, a suitcase tag had been modelled *inside* the lid. The robot could still click on it, so the test was green, and no human could see it.
 4. **The security policy**, recalculated for each page.

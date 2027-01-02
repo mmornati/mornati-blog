@@ -173,7 +173,7 @@ The settings also became buttons on the wallbox page: who manages the charge, ma
 
 ## What I have not tested yet
 
-As I write this, on 24 December, the wallbox reads the Linky and everything matches, but **no car has charged with this setup yet**. I still have to check:
+As I write this, on 2 January, the wallbox reads the Linky and everything matches, but **no car has charged with this setup yet**. I still have to check:
 
 *   that the wallbox counts its own charge correctly with these measurements;
 *   that it follows a lower current in the middle of a charge;

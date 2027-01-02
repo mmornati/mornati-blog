@@ -18,16 +18,16 @@ slug: rifare-un-punta-e-clicca-della-mia-infanzia-con-ia
 translationKey: odilon-point-and-click-with-ai
 cover: cover.jpg
 showHero: true
-keyfigure: '3 episodi, 4,7 milioni di azioni provate, 0 vicoli ciechi'
-description: "Da bambino adoravo le avventure punta e clicca. Ho voluto vedere se potevo rifarne una con l'IA, guidandola con le mie idee. Il risultato è un gioco gratuito in tre episodi, nel browser. Come si guida l'IA, come il motore rende più semplice ogni nuovo episodio, come un robot prova tutte le azioni, e a che punto è oggi questo genere di gioco."
-summary: "Un villaggio dove è martedì da quarant'anni, un eroe incapace di mentire, e un motore di 1.800 righe che non sa niente della storia. The Lost Property Office è il mio tentativo di ritrovare i punta e clicca della mia infanzia, con Claude per scrivere, disegnare e programmare. Il terzo episodio ha richiesto 173 righe in più nel motore. Che cosa è diventato facile, e che cosa ancora non lo è."
+keyfigure: '8 episodi, 7,4 milioni di azioni provate, 0 vicoli ciechi'
+description: "Da bambino adoravo le avventure punta e clicca. Ho voluto vedere se potevo rifarne una con l'IA, guidandola con le mie idee. Il risultato è un gioco gratuito in otto episodi, nel browser. Come si guida l'IA, come il motore rende più semplice ogni nuovo episodio, come un robot prova tutte le azioni, e a che punto è oggi questo genere di gioco."
+summary: "Un villaggio dove è martedì da quarant'anni, un eroe incapace di mentire, e un motore di 2.200 righe che non sa niente della storia. The Lost Property Office è il mio tentativo di ritrovare i punta e clicca della mia infanzia, con Claude per scrivere, disegnare e programmare. L'ottavo e ultimo episodio ha richiesto solo 77 righe in più nel motore. Che cosa è diventato facile, e che cosa ancora non lo è."
 ---
 
 Da bambino adoravo le avventure punta e clicca. Si clicca su tutto, si raccoglie un oggetto assurdo, si prova a usarlo con chiunque, e si ride della risposta.
 
 Da solo non avrei mai fatto un gioco così. Bisogna scrivere, disegnare, animare, comporre, programmare, tradurre. Ho quindi voluto vedere se potevo ritrovare quello spirito con l'IA, guidandola con le mie idee.
 
-Il risultato si chiama [**The Lost Property Office**](https://odilon.insertnocoin.eu/), l'ufficio degli oggetti smarriti. È gratuito, si gioca nel browser, in inglese o in francese, e ha già tre episodi.
+Il risultato si chiama [**The Lost Property Office**](https://odilon.insertnocoin.eu/), l'ufficio degli oggetti smarriti. È gratuito, si gioca nel browser, in inglese o in francese, e la serie è completa, in otto episodi.
 
 ## Un eroe che non sa mentire
 
@@ -70,11 +70,12 @@ Il codice è in TypeScript, con [PixiJS](https://pixijs.com/) per la grafica. È
 packages/engine  regole, dialoghi, suono
 episodes/ep01    copione, testi, immagini
 episodes/ep02
-episodes/ep03
+…
+episodes/ep08
 apps/web         la pagina iniziale
 ```
 
-Il motore è lungo circa 1.800 righe. Sa che cosa sono un luogo, un oggetto, un dialogo o una bugia, ma non sa niente della storia.
+Il motore è lungo circa 2.200 righe. Sa che cosa sono un luogo, un oggetto, un dialogo o una bugia, ma non sa niente della storia.
 
 Un episodio è soprattutto una **descrizione**. Ecco un elemento cliccabile del secondo episodio, un hotel:
 
@@ -112,8 +113,13 @@ Un motore riutilizzabile lo promettono tutti al primo episodio. La storia del co
 | --- | ---: | ---: |
 | 2. The Sea Is Closed | 5.153 | 54 |
 | 3. Nobody's Echo | 4.676 | 173 |
+| 4. The Suitcase from Carriage 6 | 4.654 | 135 |
+| 5. The Forgotten Planet | 4.405 | 45 |
+| 6. The Grand Prix of Fibs | 4.501 | 86 |
+| 7. Odilon in Triplicate | 4.451 | 153 |
+| 8. Box No. 0 | 3.492 | 77 |
 
-Il terzo ha chiesto di più, ed è normale: porta un nuovo modo di giocare, con un'eco chiusa in un barattolo che ripete solo la fine delle frasi. Una volta nel motore, queste aggiunte servono a tutti gli episodi seguenti.
+In sette episodi il motore è cresciuto di 723 righe, mentre ogni episodio ne porta tra 3.500 e 5.200. Il terzo e il settimo hanno chiesto di più, ed è normale: ognuno porta un nuovo modo di giocare. In uno, un'eco chiusa in un barattolo ripete solo la fine delle frasi. Nell'altro si guidano tre Odilon a turno. Una volta nel motore, queste aggiunte servono a tutti gli episodi seguenti.
 
 **E per un altro gioco?** Il principio è lo stesso: altri luoghi, altri personaggi, altri testi, e lo stesso motore, il cui codice è [sotto licenza MIT](https://github.com/mmornati/odilon). Non l'ho ancora fatto, quindi resto prudente. Rileggendo il codice, rimane qualche traccia di Odilon: l'eroe porta il suo nome, la sua camminata è descritta nel motore, e anche i salvataggi cominciano con « odilon ». Bisognerebbe toglierle da lì. E servono soprattutto nuovi disegni e una buona storia, che restano la parte più grande del lavoro.
 
@@ -130,10 +136,15 @@ Poiché le regole sono separate dalla grafica, un programma può giocare senza s
 | 1 | 71.552 | 4.025.120 | 121 azioni |
 | 2 | 12.998 | 563.961 | 120 azioni |
 | 3 | 5.192 | 166.918 | 105 azioni |
+| 4 | 21.850 | 444.922 | 102 azioni |
+| 5 | 49.003 | 1.220.522 | 139 azioni |
+| 6 | 14.822 | 286.950 | 136 azioni |
+| 7 | 58.852 | 612.717 | 132 azioni |
+| 8 | 4.792 | 65.698 | 78 azioni |
 
-Sono più di 4,7 milioni di azioni, in una decina di secondi sul mio Mac. Il test fallisce se una sola situazione non permette più di finire, se un'azione resta senza risposta, se una battuta non può mai essere sentita, o se manca un testo in una lingua.
+Sono quasi 7,4 milioni di azioni, in meno di quaranta secondi sul mio Mac. Il test fallisce se una sola situazione non permette più di finire, se un'azione resta senza risposta, se una battuta non può mai essere sentita, o se manca un testo in una lingua.
 
-Poi, prima di ogni pubblicazione, un altro robot gioca i nove atti fino in fondo con clic veri, in Chromium, Firefox e WebKit, il motore di Safari.
+Poi, prima di ogni pubblicazione, un altro robot gioca fino in fondo gli atti degli episodi modificati, con clic veri, in Chromium, Firefox e WebKit, il motore di Safari. Se è cambiato il motore del gioco, rigioca tutti i 24 atti.
 
 Per me è la parte più utile di tutto il progetto. Quando l'IA scrive migliaia di righe, non posso rileggerle tutte. Ma posso chiederle una prova.
 
@@ -162,7 +173,7 @@ Ci sono due trappole da conoscere:
 
 ## Che cosa è diventato facile, e che cosa no
 
-**Facile: produrre.** Il primo episodio è stato pubblicato il 26 dicembre nel primo pomeriggio, e il terzo la sera stessa. La scrittura e i bozzetti erano cominciati prima, quindi non è « un gioco in un giorno ». Ma i tre episodi contengono circa 44.000 parole in francese, altrettante in inglese, e 28 sfondi. Da solo non avrei finito il primo.
+**Facile: produrre.** Il primo episodio è stato pubblicato il 26 dicembre nel pomeriggio, e l'ottavo e ultimo la sera stessa, poco prima di mezzanotte. La scrittura e i bozzetti erano cominciati prima, quindi non è « un gioco in un giorno ». Ma gli otto episodi contengono circa 100.000 parole in francese, quasi altrettante in inglese, e 80 sfondi. Da solo non avrei finito il primo.
 
 **Non facile: sapere se è bello.** Il robot dimostra che il gioco si può finire. Non dimostra che un enigma sia intelligente, né che una battuta faccia ridere. E l'umorismo non è il punto forte di questi modelli: in [uno studio del 2024](https://arxiv.org/abs/2405.20956), con i modelli di allora, venti comici professionisti li hanno trovati soprattutto insipidi. Ecco perché contano le regole sul tono, e una persona che legge e che gioca.
 
@@ -175,4 +186,4 @@ Ci sono due trappole da conoscere:
 - **Separate il motore dalla storia.** È architettura classica, ed è ciò che permette di aggiungere un episodio senza toccare tutto.
 - **Chiedete una prova.** Un robot che prova tutto vale più di una promessa.
 
-Altri episodi sono previsti. Nel frattempo, [andate a restituire un oggetto smarrito](https://odilon.insertnocoin.eu/), poi ditemi nei commenti dove siete rimasti bloccati, e quale battuta vi ha fatto ridere. Se ce n'è stata una.
+La serie è finita, e gli otto episodi sono online. Allora [andate a restituire un oggetto smarrito](https://odilon.insertnocoin.eu/), poi ditemi nei commenti dove siete rimasti bloccati, e quale battuta vi ha fatto ridere. Se ce n'è stata una.

@@ -17,14 +17,14 @@ slug: home-assistant-2026-en-chiffres-dune-maison-connectee-a-une-maison-intelli
 translationKey: home-assistant-2026-in-numbers
 cover: cover.jpg
 showHero: true
-keyfigure: '88 550 vérifications en décembre, 1 seule coupure'
-description: "177 appareils Zigbee, 254 automatisations, 200 527 déclenchements en un mois, au moins 217 redémarrages : l'année 2026 de ma maison, mesurée dans Home Assistant. Et surtout ce que ces chiffres racontent : 147 automatisations sont nées depuis septembre, quand j'ai commencé à demander à une IA de lire l'historique de la maison avant d'écrire une règle."
-summary: "Pendant des années, j'ai eu des appareils connectés et quelques automatisations. En quatre mois, la maison a commencé à décider seule. Le bilan 2026 en chiffres : les appareils, les automatisations, le délestage qui vérifie 88 550 fois pour agir une fois, les redémarrages, l'onduleur mort, l'énergie, et ce que je ne sais pas mesurer."
+keyfigure: '97 538 vérifications en décembre, 1 seule coupure'
+description: "177 appareils Zigbee, 257 automatisations, 223 158 déclenchements en un mois, au moins 222 redémarrages : l'année 2026 de ma maison, mesurée dans Home Assistant. Et surtout ce que ces chiffres racontent : 151 automatisations sont nées depuis septembre, quand j'ai commencé à demander à une IA de lire l'historique de la maison avant d'écrire une règle."
+summary: "Pendant des années, j'ai eu des appareils connectés et quelques automatisations. En quatre mois, la maison a commencé à décider seule. Le bilan 2026 en chiffres : les appareils, les automatisations, le délestage qui vérifie 97 538 fois pour agir une fois, les redémarrages, l'onduleur mort, l'énergie, et ce que je ne sais pas mesurer."
 projects:
 - home-energy
 ---
 
-En décembre, ma maison s'est demandé 88 550 fois si elle consommait trop. Elle a coupé quelque chose **une seule fois**.
+En décembre, ma maison s'est demandé 97 538 fois si elle consommait trop. Elle a coupé quelque chose **une seule fois**.
 
 C'est mon chiffre préféré de l'année, et il résume assez bien ce qui a changé. À Noël, j'ai publié [mon année 2026 en chiffres](/fr/mon-annee-2026-en-chiffres-de-cursor-aux-equipes-dagents/), côté code. Voici celle de la maison.
 
@@ -35,12 +35,12 @@ C'est mon chiffre préféré de l'année, et il résume assez bien ce qui a chan
 | Appareils Zigbee | **177** |
 | Entités actives | 5 094 |
 | Intégrations | 70 |
-| Automatisations | 154 en février, **254** fin décembre |
-| Déclenchements, du 1er au 29 décembre | **200 527** |
-| Changements d'état sur la même période | 17,2 millions |
-| Redémarrages de Home Assistant | au moins **217** |
-| Production solaire | 6 534 kWh |
-| Eau | 68,9 m³ |
+| Automatisations | 154 en février, **257** fin décembre |
+| Déclenchements en décembre | **223 158** |
+| Changements d'état sur la même période | 18,1 millions |
+| Redémarrages de Home Assistant | au moins **222** |
+| Production solaire | 6 537 kWh |
+| Eau | 69,2 m³ |
 
 Home Assistant annonce aussi 582 « appareils ». Je ne l'ai pas mis dans le tableau, parce que ce nombre ne veut pas dire grand-chose : il compte les téléphones vus par le routeur, les extensions installées, les enceintes en double et les groupes de lampes. Ce que je peux toucher, ce sont surtout les 177 appareils Zigbee, dont 118 de marque Philips (surtout des ampoules), auxquels s'ajoutent une vingtaine de modules Z-Wave, dont ceux des volets, et ce qui passe par le Wi-Fi.
 
@@ -55,7 +55,7 @@ type: 'bar',
 data: {
   labels: ["Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"],
   datasets: [
-    { label: "Automatisations", data: [154, 153, 153, 153, 153, 132, 144, 160, 155, 206, 254], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 36 }
+    { label: "Automatisations", data: [154, 153, 153, 153, 153, 132, 144, 160, 155, 206, 257], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 36 }
   ]
 },
 options: {
@@ -64,7 +64,7 @@ options: {
 }
 {{< /chart >}}
 
-Jusqu'à l'été, presque rien ne bouge. Parmi celles qui tournent aujourd'hui, deux ont été créées entre janvier et août. Depuis septembre, **147**. Le total ne monte que de cent, parce que beaucoup d'anciennes ont été remplacées ou supprimées.
+Jusqu'à l'été, presque rien ne bouge. Parmi celles qui tournent aujourd'hui, deux ont été créées entre janvier et août. Depuis septembre, **151**. Le total ne monte que de cent, parce que beaucoup d'anciennes ont été remplacées ou supprimées.
 
 Je n'ai pas eu soudain plus de temps, ni plus d'idées. J'ai changé de méthode : je demande à une IA de **lire l'historique avant d'écrire la règle**. Home Assistant enregistre tout depuis des années, et je n'en faisais presque rien.
 
@@ -85,30 +85,30 @@ La différence avec le détecteur qui allume une lampe ? Ces règles regardent 
 
 L'IA n'a pas trouvé les problèmes à ma place. C'est moi qui savais que la cave était humide et que l'étage était froid. Mais entre « ça m'agace » et « c'est réglé », il fallait une soirée d'analyse que je ne prenais jamais. Et encore, une soirée, c'est optimiste.
 
-## 200 527 déclenchements, et presque tout le bruit vient de quelques-uns
+## 223 158 déclenchements, et presque tout le bruit vient de quelques-uns
 
-Du 1er au 29 décembre, 166 automatisations différentes se sont déclenchées 200 527 fois, soit environ 6 900 fois par jour. Voici les plus bavardes :
+En décembre, 168 automatisations différentes se sont déclenchées 223 158 fois, soit environ 7 200 fois par jour. Voici les plus bavardes :
 
 {{< chart >}}
 type: 'bar',
 data: {
   labels: ["Délestage", "Chauffage de l'étage (3 règles)", "Frigos (2 règles)", "Borne et Linky (2 règles)", "Tout le reste"],
   datasets: [
-    { label: "Déclenchements", data: [88550, 24428, 20238, 15749, 51562], backgroundColor: ['#e8590c', '#2b46d6', '#2b46d6', '#2b46d6', '#9aa0a6'], borderRadius: 4, maxBarThickness: 30 }
+    { label: "Déclenchements", data: [97538, 26534, 21720, 21492, 55874], backgroundColor: ['#e8590c', '#2b46d6', '#2b46d6', '#2b46d6', '#9aa0a6'], borderRadius: 4, maxBarThickness: 30 }
   ]
 },
 options: {
   indexAxis: 'y',
-  scales: { x: { beginAtZero: true, title: { display: true, text: "Déclenchements, du 1er au 29 décembre" } }, y: { grid: { display: false } } },
+  scales: { x: { beginAtZero: true, title: { display: true, text: "Déclenchements en décembre" } }, y: { grid: { display: false } } },
   plugins: { legend: { display: false } }
 }
 {{< /chart >}}
 
 Une seule règle, le délestage, fait 44 % du total. Un déclenchement n'est pas une action : la plupart du temps, l'automatisation se réveille, regarde, et se rendort. Le délestage fait ça environ deux fois par minute, jour et nuit.
 
-Est-ce que ça coûte cher ? Home Assistant ne mesure pas le processeur utilisé par chaque automatisation, mais il garde l'heure de début et de fin de leurs dernières exécutions. Un passage du délestage dure environ **6 millisecondes**. À ce rythme, ses 88 550 vérifications font une vingtaine de secondes de travail par jour. La moitié des autres exécutions que j'ai regardées durent moins d'une milliseconde.
+Est-ce que ça coûte cher ? Home Assistant ne mesure pas le processeur utilisé par chaque automatisation, mais il garde l'heure de début et de fin de leurs dernières exécutions. Un passage du délestage dure environ **6 millisecondes**. À ce rythme, ses 97 538 vérifications font une vingtaine de secondes de travail par jour. La moitié des autres exécutions que j'ai regardées durent moins d'une milliseconde.
 
-Le processeur de la machine raconte la même chose : 5,8 % d'occupation moyenne en juin avec 153 automatisations, 6,7 % en décembre avec 254. Le nombre de déclenchements impressionne, la machine, elle, ne le remarque presque pas.
+Le processeur de la machine raconte la même chose : 5,8 % d'occupation moyenne en juin avec 153 automatisations, 6,7 % en décembre avec 257. Le nombre de déclenchements impressionne, la machine, elle, ne le remarque presque pas.
 
 ## Le délestage : apprendre en se trompant
 
@@ -134,14 +134,14 @@ Deux limites, pour être honnête. La puissance par phase, elle, n'arrive toujou
 
 Il s'affinera comme le reste, au fil des données et des problèmes. C'est devenu une habitude : je demande régulièrement de relire l'historique pour trouver les automatisations qui n'ont pas fait ce que je voulais, et les corriger.
 
-## Au moins 217 redémarrages
+## Au moins 222 redémarrages
 
 {{< chart >}}
 type: 'bar',
 data: {
   labels: ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"],
   datasets: [
-    { label: "Redémarrages", data: [18, 12, 12, 5, 6, 7, 8, 10, 11, 16, 72, 40], backgroundColor: '#e8590c', borderRadius: 4, maxBarThickness: 36 }
+    { label: "Redémarrages", data: [18, 12, 12, 5, 6, 7, 8, 10, 11, 16, 72, 45], backgroundColor: '#e8590c', borderRadius: 4, maxBarThickness: 36 }
   ]
 },
 options: {
@@ -150,7 +150,7 @@ options: {
 }
 {{< /chart >}}
 
-Voilà le prix de la vitesse. Novembre compte 72 redémarrages, et c'est aussi le mois le plus chargé dans [le dépôt Git de ma configuration](/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/) : 321 commits. Depuis juillet, 309 pull requests y ont été fusionnées.
+Voilà le prix de la vitesse. Novembre compte 72 redémarrages, et c'est aussi le mois le plus chargé dans [le dépôt Git de ma configuration](/fr/home-assistant-dans-git-236-pull-requests-et-un-smoke-boot/) : 321 commits. Depuis juillet, 341 pull requests y ont été fusionnées.
 
 Un redémarrage propre prend une douzaine de secondes sur [mon mini PC N100](/fr/laya-sur-un-n100-remplacer-jev-dans-home-assistant-et-le-fine-tuner/). Il a remplacé [le Raspberry Pi 4 de mes débuts](/home-assistant-with-rpi4-improvements/) (en anglais) justement pour ça : la lenteur au démarrage, et les performances en général. Avec tout ce que j'ai ajouté depuis, je ne crois pas que le Pi aurait survécu.
 
@@ -177,8 +177,8 @@ type: 'bar',
 data: {
   labels: ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"],
   datasets: [
-    { label: "Production solaire", data: [180, 244, 649, 791, 770, 828, 909, 760, 562, 469, 250, 123], backgroundColor: '#f2b705', borderRadius: 4, maxBarThickness: 24 },
-    { label: "Pompe à chaleur", data: [1433, 954, 672, 320, 283, 181, 172, 172, 174, 335, 1013, 756], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 24 }
+    { label: "Production solaire", data: [180, 244, 649, 791, 770, 828, 909, 760, 562, 469, 250, 125], backgroundColor: '#f2b705', borderRadius: 4, maxBarThickness: 24 },
+    { label: "Pompe à chaleur", data: [1433, 954, 672, 320, 283, 181, 172, 172, 174, 335, 1013, 803], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 24 }
   ]
 },
 options: {
@@ -187,9 +187,9 @@ options: {
 }
 {{< /chart >}}
 
-*   **6 534 kWh** produits par les douze panneaux, dont 57 % consommés sur place. Le meilleur jour, le 4 juillet : 40,2 kWh.
-*   **15 761 kWh** achetés au réseau. Le soleil a donc couvert 19 % de la consommation de la maison, voitures comprises.
-*   **6 462 kWh** pour la pompe à chaleur, un tiers du total.
+*   **6 537 kWh** produits par les douze panneaux, dont 57 % consommés sur place. Le meilleur jour, le 4 juillet : 40,2 kWh.
+*   **13 791 kWh** achetés au réseau. Le soleil a donc couvert 21 % de la consommation de la maison, voitures comprises.
+*   **6 510 kWh** pour la pompe à chaleur, 37 % du total.
 
 Les deux courbes se tournent le dos : le soleil est là quand je n'ai pas besoin de chauffer. Rien de nouveau, mais sur un graphique ça calme les envies d'autonomie. La page [solaire](/fr/solar-analysis/) donne tout le détail.
 
@@ -212,7 +212,7 @@ L'autre changement de l'année, c'est que la maison se lit enfin sans ouvrir une
 
 *La version grand écran. J'ai retiré des deux images ce qui dit qui est à la maison, l'état de l'alarme et les jours de poubelles.*
 
-La ligne la plus importante de ces deux écrans, c'est « rien d'urgent ». Avec 254 automatisations, le plus dur n'est plus de prévenir, c'est de se taire.
+La ligne la plus importante de ces deux écrans, c'est « rien d'urgent ». Avec 257 automatisations, le plus dur n'est plus de prévenir, c'est de se taire.
 
 ## Ce que je ne sais pas mesurer
 
