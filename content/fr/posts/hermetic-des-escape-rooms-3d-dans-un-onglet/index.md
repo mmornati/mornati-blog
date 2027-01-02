@@ -19,7 +19,7 @@ slug: hermetic-des-escape-rooms-3d-dans-un-onglet
 translationKey: hermetic-3d-escape-rooms
 cover: cover.jpg
 showHero: true
-keyfigure: '10 salles, 0 modèle 3D téléchargé, 333 tests'
+keyfigure: '10 salles, 0 modèle 3D téléchargé, 350 tests'
 description: "Tout le monde publie des scènes 3D faites par les derniers modèles, Claude Opus 5.6 et GPT-6.3 Astra. Je voulais savoir ce qu'il y a derrière la capture d'écran : de vraies ombres, de vrais reflets, et une fluidité qui permet de jouer. J'ai donc construit Hermetic avec Claude, dix escape rooms 3D dans un onglet de navigateur. Ce que disent les benchmarks, comment le moteur fonctionne, ce que coûte chaque effet sur mon Mac, et comment tester un jeu auquel personne n'a encore joué."
 summary: "Une belle capture 3D ne prouve pas grand-chose. Hermetic est mon test de ce que Claude Opus 5.6 sait faire en 3D quand on demande de vraies ombres, de vrais miroirs et un jeu qu'on peut finir : dix escape rooms en three.js, sans étape de build et sans image téléchargée. J'ai retiré les effets un par un pour voir ce qu'ils font et ce qu'ils coûtent, et le plus cher n'est pas celui qu'on croit. Avec des règles tenues hors de la 3D, des robots qui jouent chaque salle jusqu'au bout, et une page qui ne parle à personne."
 ---
@@ -47,7 +47,7 @@ Le résultat s'appelle [**Hermetic**](https://hermetic.insertnocoin.eu/) : dix e
 - [WorldBench](https://arxiv.org/abs/2610.10622) juge des mondes three.js deux fois : à partir des images, puis à partir du code. Les deux avis divergent sur 32 % des éléments demandés, le plus souvent du code qu'aucune image ne montre. Et si on casse une fonction en laissant son code dans le fichier, un juge qui ne lit que le code lui donne tous les points quatre fois sur cinq.
 - [GameBench](https://arxiv.org/abs/2612.01413) regarde des jeux complets, et conclut que les systèmes actuels n'en produisent pas encore de façon fiable.
 
-Quant à savoir qui est le meilleur, la [3D Worlds Arena](https://www.benchmarkalmanac.com/benchmarks/llm-3d-worlds-arena/) plaçait GPT-6.3 Astra en tête le 25 décembre. C'est un vote de préférence, et Opus 5.6 n'était pas encore dans le tableau. Je n'ai pas comparé les deux modèles moi-même : Hermetic est fait avec Claude, et ce n'est pas un duel.
+Quant à savoir qui est le meilleur, la [3D Worlds Arena](https://www.benchmarkalmanac.com/benchmarks/llm-3d-worlds-arena/) plaçait GPT-6.3 Astra en tête le 1er janvier. C'est un vote de préférence, et Opus 5.6 n'était pas encore dans le tableau. Je n'ai pas comparé les deux modèles moi-même : Hermetic est fait avec Claude, et ce n'est pas un duel.
 
 Ce que j'en retiens : **lire le code ne suffit pas, regarder l'image non plus**. Il faut faire tourner la chose, et retirer une pièce pour voir si elle servait vraiment.
 
@@ -163,7 +163,7 @@ Deux choix ici :
 
 Un agent qui écrit une énigme connaît aussi la réponse. C'est le pire testeur possible. Les contrôles ne lui demandent donc pas son avis :
 
-1. **Les règles.** 333 tests passent en moins d'une seconde. Ils prouvent que les solutions sont uniques et que les indices y mènent. Dans Vacancy, 400 parties sont jouées avec des gestes au hasard, jusqu'à 120 chacune, puis avec la solution : la salle doit toujours pouvoir être finie.
+1. **Les règles.** 350 tests passent en moins d'une seconde. Ils prouvent que les solutions sont uniques et que les indices y mènent. Dans Vacancy, 400 parties sont jouées avec des gestes au hasard, jusqu'à 120 chacune, puis avec la solution : la salle doit toujours pouvoir être finie.
 2. **Le jeu entier.** À chaque pull request, un robot ouvre un vrai navigateur et joue chaque salle jusqu'au bout, une fois au format ordinateur et une fois au format téléphone, l'une en anglais et l'autre en français. Pour les parties à deux, il ouvre deux navigateurs. Il recharge aussi la page en cours de route, pour vérifier que la partie reprend.
 3. **Ce que l'œil verrait.** Pour les objets à trouver, le test lance des rayons depuis la caméra et compte les points où l'objet est vraiment devant. Celui-là vient d'une vraie erreur : dans Vacancy, l'étiquette d'une valise avait été modélisée *à l'intérieur* du couvercle. Le robot arrivait à cliquer dessus, donc le test était vert, et aucun humain ne pouvait la voir.
 4. **La politique de sécurité**, recalculée pour chaque page.

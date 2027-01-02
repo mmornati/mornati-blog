@@ -18,7 +18,7 @@ slug: dare-una-voce-ai-personaggi-voci-e-musica-ia
 translationKey: ai-voices-and-music-for-a-game
 cover: cover.jpg
 showHero: true
-keyfigure: '262.000 caratteri da dire, circa 21 $ di voci'
+keyfigure: '775.000 caratteri da dire, circa 62 $ di voci'
 description: "Una scena del mio gioco d'avventura, recitata da ElevenLabs, da Gemini e da borbottii calcolati nel browser, con tre valzer a scelta. La pagina d'ascolto è dentro l'articolo, così giudicate voi. Con i prezzi dei servizi di voce e musica, le licenze, chi li usa nei videogiochi, e cosa ne dicono giocatori, attori e sviluppatori."
 summary: "È facile dare una voce ai personaggi di un piccolo gioco? Ho preso una scena di The Lost Property Office e l'ho fatta recitare a ElevenLabs, a Gemini e a un sintetizzatore di borbottii, con tre versioni del valzer del ballo. Potete ascoltare tutto nell'articolo. Ho anche calcolato quanto costerebbe il gioco intero, in soldi, ore d'ascolto e megabyte, e vi dico cosa ho preferito."
 ---
@@ -69,26 +69,32 @@ Una scena non costa nulla. La vera domanda riguarda il gioco completo. Ho contat
 
 | | Battute | Caratteri in francese | Caratteri in inglese |
 | --- | ---: | ---: | ---: |
-| Episodio 1 | 1.086 | 76.511 | 74.016 |
+| Episodio 1 | 1.094 | 77.016 | 74.464 |
 | Episodio 2 | 896 | 57.141 | 54.265 |
+| Episodio 3 | 797 | 47.164 | 45.852 |
+| Episodio 4 | 741 | 45.377 | 44.251 |
+| Episodio 5 | 712 | 48.560 | 47.456 |
+| Episodio 6 | 674 | 39.449 | 37.459 |
+| Episodio 7 | 741 | 47.461 | 45.118 |
+| Episodio 8 | 514 | 32.543 | 31.250 |
 
-In totale fanno **262.000 caratteri**, cioè circa quattro ore e mezza di voce al ritmo della scena. Ecco il prezzo di una sola registrazione di ogni battuta, nelle due lingue:
+In totale fanno **775.000 caratteri**, cioè circa tredici ore e mezza di voce al ritmo della scena. Ecco il prezzo di una sola registrazione di ogni battuta, nelle due lingue:
 
 | Servizio | Prezzo pubblico | Il gioco intero |
 | --- | --- | ---: |
-| [ElevenLabs v4](https://elevenlabs.io/pricing/api) | 0,08 $ per 1.000 caratteri | circa 21 $ |
-| ElevenLabs v4 Turbo | 0,04 $ per 1.000 caratteri | circa 10,50 $ |
-| [Gemini 3.8 Flash TTS](https://aistudio.google.com/docs/pricing) | 0,0045 $ per 10 s | circa 7,50 $ |
+| [ElevenLabs v4](https://elevenlabs.io/pricing/api) | 0,08 $ per 1.000 caratteri | circa 62 $ |
+| ElevenLabs v4 Turbo | 0,04 $ per 1.000 caratteri | circa 31 $ |
+| [Gemini 3.8 Flash TTS](https://aistudio.google.com/docs/pricing) | 0,0045 $ per 10 s | circa 22 $ |
 | [Google Chirp 3 HD](https://cloud.google.com/text-to-speech/pricing) | 30 $ al milione, il primo milione del mese è gratuito | 0 $ |
-| [Voxtral Mini TTS 3.1](https://docs.mistral.ai/inference/pricing) (Mistral) | 13 $ al milione | circa 3,40 $ |
+| [Voxtral Mini TTS 3.1](https://docs.mistral.ai/inference/pricing) (Mistral) | 13 $ al milione | circa 10 $ |
 
 *Prezzi letti il 26 dicembre 2026, senza tasse né abbonamenti. Quello di Gemini è la tariffa in vigore dal 1° gennaio 2027: quel giorno è raddoppiata. Ho provato solo v4 e Gemini 3.8 Flash. La pagina di Mistral non dice se Voxtral 3.1 parla francese.*
 
-Con tre registrazioni per battuta, il più caro arriva intorno ai 60 $. Per un doppiaggio in due lingue è pochissimo. Per un gioco gratuito, che non fa guadagnare nulla, è già una spesa che non ho voglia di fare solo per aggiungere delle voci.
+Con tre registrazioni per battuta, il più caro arriva intorno ai 190 $. Per un doppiaggio in due lingue è pochissimo. Per un gioco gratuito, che non fa guadagnare nulla, è già una spesa che non ho voglia di fare solo per aggiungere delle voci.
 
 E i soldi non sono l'unico costo:
 
-- **Le orecchie.** Per controllare una sola registrazione bisogna ascoltare quattro ore e mezza. Con tre, si passa a più di tredici ore, prima di qualsiasi correzione.
+- **Le orecchie.** Per controllare una sola registrazione bisogna ascoltare tredici ore e mezza. Con tre, si passa a una quarantina di ore, prima di qualsiasi correzione.
 - **Il peso.** Alla qualità dei miei file, l'episodio 1 peserebbe circa 84 MB di voci, per una sola lingua. Tutte le sue immagini ne fanno 2,8, in formato AVIF. Si può comprimere di più, e caricare battuta per battuta, ma l'ordine di grandezza cambia.
 - **La regolarità.** Odilon da solo dice metà del testo. La sua voce deve restare la stessa su centinaia di richieste separate.
 - **Il testo si blocca.** Oggi correggo una battuta cambiando una riga. Con le voci, ogni correzione richiede una nuova registrazione, per ogni lingua.

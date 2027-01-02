@@ -215,7 +215,7 @@ Les choix qui comptent :
 - **`--permission-mode default`** : Claude demande avant d'agir, et je réponds depuis le téléphone.
 - **Le plafond de mémoire** : une session qui s'emballe est arrêtée avant de gêner le reste.
 
-Pour tester, j'ai tué le processus. Une minute plus tard, le service était revenu et avait repris la même session. Je n'ai pas encore vécu de vrai redémarrage de la machine au moment d'écrire ces lignes.
+Pour tester, j'ai tué le processus. Une minute plus tard, le service était revenu et avait repris la même session. Puis la machine a vraiment redémarré, le 29 décembre : le service est revenu tout seul, environ une minute après le démarrage.
 
 ### Penser à la connexion qui expire
 

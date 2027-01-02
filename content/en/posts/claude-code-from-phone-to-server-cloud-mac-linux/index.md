@@ -219,7 +219,7 @@ The choices that matter:
 - **`--permission-mode default`**: Claude asks before acting, and I answer from the phone.
 - **The memory cap**: a session that runs away is stopped before it bothers the rest.
 
-To test it, I killed the process. A minute later, the service was back and had picked up the same session. I haven't been through a real reboot of the machine yet at the time of writing.
+To test it, I killed the process. A minute later, the service was back and had picked up the same session. Then came a real reboot of the machine, on 29 December: the service came back by itself, about a minute after startup.
 
 ### Remember the sign-in that expires
 

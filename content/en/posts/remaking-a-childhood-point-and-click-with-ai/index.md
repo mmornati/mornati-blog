@@ -18,11 +18,11 @@ slug: remaking-a-childhood-point-and-click-with-ai
 translationKey: odilon-point-and-click-with-ai
 cover: cover.jpg
 showHero: true
-keyfigure: '3 episodes, 4.7 million actions tried, 0 dead ends'
-description: "As a child, I loved point and click adventure games. I wanted to see if I could remake one with AI, by guiding it with my own ideas. The result is a free game in three episodes, in the browser. How to guide the AI, how the engine makes each new episode simpler, how a robot tries every action, and where this kind of game stands today."
-summary: "A village where it has been Tuesday for forty years, a hero who cannot lie, and a 1,800-line engine that knows nothing about the story. The Lost Property Office is my attempt to find the point and click games of my childhood again, with Claude to write, draw and code. The third episode needed 173 more lines in the engine. What has become easy, and what still isn't."
+keyfigure: '8 episodes, 7.4 million actions tried, 0 dead ends'
+description: "As a child, I loved point and click adventure games. I wanted to see if I could remake one with AI, by guiding it with my own ideas. The result is a free game in eight episodes, in the browser. How to guide the AI, how the engine makes each new episode simpler, how a robot tries every action, and where this kind of game stands today."
+summary: "A village where it has been Tuesday for forty years, a hero who cannot lie, and a 2,200-line engine that knows nothing about the story. The Lost Property Office is my attempt to find the point and click games of my childhood again, with Claude to write, draw and code. The eighth and last episode needed only 77 more lines in the engine. What has become easy, and what still isn't."
 mastodon: |-
-  As a child I loved point and click adventures, so I tried to make one with AI, guided by my own ideas. The hero returns lost objects and cannot lie: to say a lie, he first has to make it true. It is free, in the browser. How I guided the AI, an engine that knows nothing about the story, and a robot that tries every action.
+  As a child I loved point and click adventures, so I tried to make one with AI, guided by my own ideas. The hero returns lost objects and cannot lie: to say a lie, he first has to make it true. It is free, in the browser, and the eight episodes are out. How I guided the AI, an engine that knows nothing about the story, and a robot that tries every action.
 
   #PointAndClick #GameDev #TypeScript #IndieDev
 ---
@@ -31,7 +31,7 @@ When I was a child, I loved point and click adventure games. You click on everyt
 
 I would never have made a game like that alone. You have to write, draw, animate, compose, code and translate. So I wanted to see if I could find that spirit again with AI, by guiding it with my own ideas.
 
-The result is called [**The Lost Property Office**](https://odilon.insertnocoin.eu/). It is free, it runs in the browser, in English or French, and it already has three episodes.
+The result is called [**The Lost Property Office**](https://odilon.insertnocoin.eu/). It is free, it runs in the browser, in English or French, and the series is complete, in eight episodes.
 
 ## A hero who cannot lie
 
@@ -74,11 +74,12 @@ The code is in TypeScript, with [PixiJS](https://pixijs.com/) for the display. I
 packages/engine  rules, dialogues, sound
 episodes/ep01    script, texts, images
 episodes/ep02
-episodes/ep03
+…
+episodes/ep08
 apps/web         the start page
 ```
 
-The engine is about 1,800 lines long. It knows what a place, an object, a dialogue or a lie is, but it knows nothing about the story.
+The engine is about 2,200 lines long. It knows what a place, an object, a dialogue or a lie is, but it knows nothing about the story.
 
 An episode is mostly a **description**. Here is something you can click in the second episode, a hotel:
 
@@ -116,8 +117,13 @@ Everybody promises a reusable engine after the first episode. The history of the
 | --- | ---: | ---: |
 | 2. The Sea Is Closed | 5,153 | 54 |
 | 3. Nobody's Echo | 4,676 | 173 |
+| 4. The Suitcase from Carriage 6 | 4,654 | 135 |
+| 5. The Forgotten Planet | 4,405 | 45 |
+| 6. The Grand Prix of Fibs | 4,501 | 86 |
+| 7. Odilon in Triplicate | 4,451 | 153 |
+| 8. Box No. 0 | 3,492 | 77 |
 
-The third one needed more, and that is normal: it brings a new way to play, with an echo locked in a jar that only repeats the end of sentences. Once they are in the engine, these additions are there for every later episode.
+In seven episodes, the engine grew by 723 lines, while each episode brings between 3,500 and 5,200 of its own. The third and the seventh needed the most, and that is normal: each brings a new way to play. In one, an echo locked in a jar only repeats the end of sentences. In the other, you play three Odilons in turn. Once they are in the engine, these additions are there for every later episode.
 
 **And for another game?** The principle is the same: other places, other characters, other texts, and the same engine, whose code is [under the MIT licence](https://github.com/mmornati/odilon). I have not done it yet, so I stay careful. Reading the code again, a few traces of Odilon remain: the hero has his name, his way of walking is described in the engine, and the saves start with "odilon" too. They would have to be moved out. And above all you need new drawings and a good story, which is still most of the work.
 
@@ -134,10 +140,15 @@ Because the rules are separate from the display, a program can play without a sc
 | 1 | 71,552 | 4,025,120 | 121 actions |
 | 2 | 12,998 | 563,961 | 120 actions |
 | 3 | 5,192 | 166,918 | 105 actions |
+| 4 | 21,850 | 444,922 | 102 actions |
+| 5 | 49,003 | 1,220,522 | 139 actions |
+| 6 | 14,822 | 286,950 | 136 actions |
+| 7 | 58,852 | 612,717 | 132 actions |
+| 8 | 4,792 | 65,698 | 78 actions |
 
-That is more than 4.7 million actions, in about ten seconds on my Mac. The test fails if a single situation can no longer reach the end, if an action has no answer, if a line can never be heard, or if a text is missing in one language.
+That is almost 7.4 million actions, in less than forty seconds on my Mac. The test fails if a single situation can no longer reach the end, if an action has no answer, if a line can never be heard, or if a text is missing in one language.
 
-Then, before each publication, another robot plays the nine acts to the end with real clicks, in Chromium, Firefox and WebKit, the engine behind Safari.
+Then, before each publication, another robot plays the acts of the episodes that changed to the end, with real clicks, in Chromium, Firefox and WebKit, the engine behind Safari. If the engine itself changed, it plays all 24 acts again.
 
 For me, this is the most useful part of the whole project. When the AI writes thousands of lines, I cannot read them all. But I can ask it for proof.
 
@@ -166,7 +177,7 @@ There are two traps to know about:
 
 ## What has become easy, and what hasn't
 
-**Easy: producing.** The first episode was published on 26 December in the early afternoon, and the third one the same evening. The writing and the mockups had started before, so this is not "a game in one day". But the three episodes hold about 44,000 words in French, as many in English, and 28 backgrounds. Alone, I would not have finished the first one.
+**Easy: producing.** The first episode was published on the afternoon of 26 December, and the eighth and last one the same evening, just before midnight. The writing and the mockups had started before, so this is not "a game in one day". But the eight episodes hold about 100,000 words in French, almost as many in English, and 80 backgrounds. Alone, I would not have finished the first one.
 
 **Not easy: knowing if it is good.** The robot proves that the game can be finished. It does not prove that a puzzle is clever, or that a line is funny. And humour is not the strong point of these models: in [a 2024 study](https://arxiv.org/abs/2405.20956), with the models of that time, twenty professional comedians mostly found them bland. That is why the rules about tone matter, and a human who reads and plays.
 
@@ -179,4 +190,4 @@ There are two traps to know about:
 - **Separate the engine from the story.** It is classic architecture, and it is what lets you add an episode without touching everything.
 - **Ask for proof.** A robot that tries everything is worth more than a promise.
 
-More episodes are planned. In the meantime, [go and return a lost object](https://odilon.insertnocoin.eu/), then tell me in the comments where you got stuck, and which line made you laugh. If there was one.
+The series is finished, and all eight episodes are online. So [go and return a lost object](https://odilon.insertnocoin.eu/), then tell me in the comments where you got stuck, and which line made you laugh. If there was one.

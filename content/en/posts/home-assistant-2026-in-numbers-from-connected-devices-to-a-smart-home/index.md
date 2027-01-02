@@ -17,20 +17,20 @@ slug: home-assistant-2026-in-numbers-from-connected-devices-to-a-smart-home
 translationKey: home-assistant-2026-in-numbers
 cover: cover.jpg
 showHero: true
-keyfigure: '88,550 checks in December, 1 cut'
-description: "177 Zigbee devices, 254 automations, 200,527 triggers in one month, at least 217 restarts: my house's 2026, measured in Home Assistant. And above all what those numbers say: 147 automations were born since September, when I started asking an AI to read the history of the house before writing a rule."
-summary: "For years I had connected devices and a few automations. In four months, the house started to decide by itself. 2026 in numbers: the devices, the automations, the load shedding that checks 88,550 times to act once, the restarts, the dead UPS, the energy, and what I cannot measure."
+keyfigure: '97,538 checks in December, 1 cut'
+description: "177 Zigbee devices, 257 automations, 223,158 triggers in one month, at least 222 restarts: my house's 2026, measured in Home Assistant. And above all what those numbers say: 151 automations were born since September, when I started asking an AI to read the history of the house before writing a rule."
+summary: "For years I had connected devices and a few automations. In four months, the house started to decide by itself. 2026 in numbers: the devices, the automations, the load shedding that checks 97,538 times to act once, the restarts, the dead UPS, the energy, and what I cannot measure."
 projects:
 - home-energy
 mastodon: |-
-  In December my house asked itself 88,550 times whether it was drawing too much power. It cut something once.
+  In December my house asked itself 97,538 times whether it was drawing too much power. It cut something once.
 
-  My Home Assistant year in numbers: 177 Zigbee devices, 254 automations (147 of them created since September, when I started letting an AI read the history before writing a rule), at least 217 restarts, and a machine that barely notices: 6.7% average CPU.
+  My Home Assistant year in numbers: 177 Zigbee devices, 257 automations (151 of them created since September, when I started letting an AI read the history before writing a rule), at least 222 restarts, and a machine that barely notices: 6.7% average CPU.
 
   #HomeAssistant #SmartHome #Zigbee
 ---
 
-In December, my house asked itself 88,550 times whether it was drawing too much power. It cut something **once**.
+In December, my house asked itself 97,538 times whether it was drawing too much power. It cut something **once**.
 
 It is my favourite number of the year, and it sums up what changed quite well. At Christmas I published [my 2026 in numbers](/my-2026-in-numbers-from-cursor-to-teams-of-agents/), the code side. Here is the house's.
 
@@ -41,12 +41,12 @@ It is my favourite number of the year, and it sums up what changed quite well. A
 | Zigbee devices | **177** |
 | Active entities | 5,094 |
 | Integrations | 70 |
-| Automations | 154 in February, **254** at the end of December |
-| Triggers, 1 to 29 December | **200,527** |
-| State changes over the same period | 17.2 million |
-| Home Assistant restarts | at least **217** |
-| Solar production | 6,534 kWh |
-| Water | 68.9 m³ |
+| Automations | 154 in February, **257** at the end of December |
+| Triggers in December | **223,158** |
+| State changes over the same period | 18.1 million |
+| Home Assistant restarts | at least **222** |
+| Solar production | 6,537 kWh |
+| Water | 69.2 m³ |
 
 Home Assistant also claims 582 "devices". I left that out of the table because it does not mean much: it counts the phones seen by the router, the installed extensions, speakers listed twice and groups of lamps. What I can actually touch is mostly the 177 Zigbee devices, 118 of them made by Philips (bulbs, for the most part), plus about twenty Z-Wave modules, including the ones driving the shutters, and whatever runs over Wi-Fi.
 
@@ -61,7 +61,7 @@ type: 'bar',
 data: {
   labels: ["Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   datasets: [
-    { label: "Automations", data: [154, 153, 153, 153, 153, 132, 144, 160, 155, 206, 254], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 36 }
+    { label: "Automations", data: [154, 153, 153, 153, 153, 132, 144, 160, 155, 206, 257], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 36 }
   ]
 },
 options: {
@@ -70,7 +70,7 @@ options: {
 }
 {{< /chart >}}
 
-Until the summer, almost nothing moves. Of the ones running today, two were created between January and August. Since September, **147**. The total only grows by a hundred, because many old ones were replaced or removed.
+Until the summer, almost nothing moves. Of the ones running today, two were created between January and August. Since September, **151**. The total only grows by a hundred, because many old ones were replaced or removed.
 
 I did not suddenly have more time, or more ideas. I changed the method: I ask an AI to **read the history before writing the rule**. Home Assistant has been recording everything for years, and I did almost nothing with it.
 
@@ -91,30 +91,30 @@ What is the difference with the sensor that turns on a lamp? These rules look at
 
 The AI did not find the problems for me. I was the one who knew the cellar was damp and the first floor was cold. But between "this annoys me" and "this is fixed" there was an evening of analysis I never got around to. And one evening is optimistic.
 
-## 200,527 triggers, and a few rules make most of the noise
+## 223,158 triggers, and a few rules make most of the noise
 
-From 1 to 29 December, 166 different automations were triggered 200,527 times, about 6,900 times a day. Here are the chattiest:
+In December, 168 different automations were triggered 223,158 times, about 7,200 times a day. Here are the chattiest:
 
 {{< chart >}}
 type: 'bar',
 data: {
   labels: ["Load shedding", "First-floor heating (3 rules)", "Fridges (2 rules)", "Wallbox and meter (2 rules)", "Everything else"],
   datasets: [
-    { label: "Triggers", data: [88550, 24428, 20238, 15749, 51562], backgroundColor: ['#e8590c', '#2b46d6', '#2b46d6', '#2b46d6', '#9aa0a6'], borderRadius: 4, maxBarThickness: 30 }
+    { label: "Triggers", data: [97538, 26534, 21720, 21492, 55874], backgroundColor: ['#e8590c', '#2b46d6', '#2b46d6', '#2b46d6', '#9aa0a6'], borderRadius: 4, maxBarThickness: 30 }
   ]
 },
 options: {
   indexAxis: 'y',
-  scales: { x: { beginAtZero: true, title: { display: true, text: "Triggers, 1 to 29 December" } }, y: { grid: { display: false } } },
+  scales: { x: { beginAtZero: true, title: { display: true, text: "Triggers in December" } }, y: { grid: { display: false } } },
   plugins: { legend: { display: false } }
 }
 {{< /chart >}}
 
 A single rule, the load shedding, makes up 44% of the total. A trigger is not an action: most of the time the automation wakes up, has a look, and goes back to sleep. The load shedding does that about twice a minute, day and night.
 
-Is it expensive? Home Assistant does not measure the processor time of each automation, but it keeps the start and end time of their latest runs. One pass of the load shedding takes about **6 milliseconds**. At that rate, its 88,550 checks add up to some twenty seconds of work a day. Half of the other runs I looked at take less than a millisecond.
+Is it expensive? Home Assistant does not measure the processor time of each automation, but it keeps the start and end time of their latest runs. One pass of the load shedding takes about **6 milliseconds**. At that rate, its 97,538 checks add up to some twenty seconds of work a day. Half of the other runs I looked at take less than a millisecond.
 
-The machine's processor tells the same story: 5.8% average use in June with 153 automations, 6.7% in December with 254. The number of triggers is impressive, but the machine barely notices.
+The machine's processor tells the same story: 5.8% average use in June with 153 automations, 6.7% in December with 257. The number of triggers is impressive, but the machine barely notices.
 
 ## Load shedding: learning by getting it wrong
 
@@ -140,14 +140,14 @@ Two limits, to be honest. The power per phase still arrives only about once a mi
 
 It will be refined like the rest, as the data and the problems come in. It has become a habit: I regularly ask for another pass over the history, to find the automations that did not do what I wanted, and fix them.
 
-## At least 217 restarts
+## At least 222 restarts
 
 {{< chart >}}
 type: 'bar',
 data: {
   labels: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   datasets: [
-    { label: "Restarts", data: [18, 12, 12, 5, 6, 7, 8, 10, 11, 16, 72, 40], backgroundColor: '#e8590c', borderRadius: 4, maxBarThickness: 36 }
+    { label: "Restarts", data: [18, 12, 12, 5, 6, 7, 8, 10, 11, 16, 72, 45], backgroundColor: '#e8590c', borderRadius: 4, maxBarThickness: 36 }
   ]
 },
 options: {
@@ -156,7 +156,7 @@ options: {
 }
 {{< /chart >}}
 
-That is the price of speed. November has 72 restarts, and it is also the busiest month in [the Git repository of my configuration](/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/): 321 commits. Since July, 309 pull requests have been merged there.
+That is the price of speed. November has 72 restarts, and it is also the busiest month in [the Git repository of my configuration](/home-assistant-in-git-236-pull-requests-and-a-smoke-boot/): 321 commits. Since July, 341 pull requests have been merged there.
 
 A clean restart takes about twelve seconds on [my N100 mini PC](/laya-on-an-n100-replacing-jev-in-home-assistant-and-fine-tuning-it/). It replaced [the Raspberry Pi 4 of my early days](/home-assistant-with-rpi4-improvements/) for exactly that reason: slow starts, and performance in general. With everything I have added since, I do not think the Pi would have survived.
 
@@ -183,8 +183,8 @@ type: 'bar',
 data: {
   labels: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   datasets: [
-    { label: "Solar production", data: [180, 244, 649, 791, 770, 828, 909, 760, 562, 469, 250, 123], backgroundColor: '#f2b705', borderRadius: 4, maxBarThickness: 24 },
-    { label: "Heat pump", data: [1433, 954, 672, 320, 283, 181, 172, 172, 174, 335, 1013, 756], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 24 }
+    { label: "Solar production", data: [180, 244, 649, 791, 770, 828, 909, 760, 562, 469, 250, 125], backgroundColor: '#f2b705', borderRadius: 4, maxBarThickness: 24 },
+    { label: "Heat pump", data: [1433, 954, 672, 320, 283, 181, 172, 172, 174, 335, 1013, 803], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 24 }
   ]
 },
 options: {
@@ -193,9 +193,9 @@ options: {
 }
 {{< /chart >}}
 
-*   **6,534 kWh** produced by the twelve panels, 57% of it used on site. The best day, 4 July: 40.2 kWh.
-*   **15,761 kWh** bought from the grid. So the sun covered 19% of what the house used, cars included.
-*   **6,462 kWh** for the heat pump, a third of the total.
+*   **6,537 kWh** produced by the twelve panels, 57% of it used on site. The best day, 4 July: 40.2 kWh.
+*   **13,791 kWh** bought from the grid. So the sun covered 21% of what the house used, cars included.
+*   **6,510 kWh** for the heat pump, 37% of the total.
 
 The two curves turn their backs on each other: the sun is there when I do not need heating. Nothing new, but on a chart it cools down any dream of going off-grid. The [solar page](/solar-analysis/) has all the detail.
 
@@ -218,7 +218,7 @@ The other change of the year is that the house can finally be read without openi
 
 *The large-screen version. From both images I removed who is at home, the state of the alarm and the bin days.*
 
-The most important line on these two screens is "rien d'urgent", nothing urgent. With 254 automations, the hard part is no longer to warn, it is to keep quiet.
+The most important line on these two screens is "rien d'urgent", nothing urgent. With 257 automations, the hard part is no longer to warn, it is to keep quiet.
 
 ## What I cannot measure
 

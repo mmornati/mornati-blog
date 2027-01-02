@@ -18,7 +18,7 @@ slug: donner-une-voix-aux-personnages-voix-et-musique-ia
 translationKey: ai-voices-and-music-for-a-game
 cover: cover.jpg
 showHero: true
-keyfigure: '262 000 caractères à dire, environ 21 $ de voix'
+keyfigure: '775 000 caractères à dire, environ 62 $ de voix'
 description: "Une scène de mon jeu d'aventure, jouée par ElevenLabs, par Gemini et par des marmonnements calculés dans le navigateur, avec trois valses au choix. La page d'écoute est dans l'article, à vous de juger. Avec les prix des services de voix et de musique, les licences, qui les utilise dans le jeu vidéo, et ce que disent les joueurs, les comédiens et les développeurs."
 summary: "Est-ce facile de donner une voix aux personnages d'un petit jeu ? J'ai pris une scène du Bureau des Objets Perdus et je l'ai fait jouer par ElevenLabs, par Gemini et par un synthétiseur de marmonnements, avec trois versions de la valse du bal. Vous pouvez tout écouter dans l'article. J'ai aussi calculé ce que coûterait le jeu entier, en argent, en heures d'écoute et en mégaoctets, et je vous dis ce que j'ai préféré."
 ---
@@ -69,26 +69,32 @@ Une scène ne coûte rien. La vraie question est celle du jeu complet. J'ai comp
 
 | | Répliques | Caractères en français | Caractères en anglais |
 | --- | ---: | ---: | ---: |
-| Épisode 1 | 1 086 | 76 511 | 74 016 |
-| Épisode 2 | 896 | 57 141 | 54 265 |
+| Épisode 1 | 1 094 | 77 016 | 74 464 |
+| Épisode 2 | 896 | 57 141 | 54 265 |
+| Épisode 3 | 797 | 47 164 | 45 852 |
+| Épisode 4 | 741 | 45 377 | 44 251 |
+| Épisode 5 | 712 | 48 560 | 47 456 |
+| Épisode 6 | 674 | 39 449 | 37 459 |
+| Épisode 7 | 741 | 47 461 | 45 118 |
+| Épisode 8 | 514 | 32 543 | 31 250 |
 
-Au total, **262 000 caractères**, soit environ 4 h 30 de voix au rythme de la scène. Voici le prix d'une seule prise de chaque réplique, dans les deux langues :
+Au total, **775 000 caractères**, soit environ 13 h 30 de voix au rythme de la scène. Voici le prix d'une seule prise de chaque réplique, dans les deux langues :
 
 | Service | Prix public | Le jeu entier |
 | --- | --- | ---: |
-| [ElevenLabs v4](https://elevenlabs.io/pricing/api) | 0,08 $ pour 1 000 caractères | environ 21 $ |
-| ElevenLabs v4 Turbo | 0,04 $ pour 1 000 caractères | environ 10,50 $ |
-| [Gemini 3.8 Flash TTS](https://aistudio.google.com/docs/pricing) | 0,0045 $ pour 10 s | environ 7,50 $ |
+| [ElevenLabs v4](https://elevenlabs.io/pricing/api) | 0,08 $ pour 1 000 caractères | environ 62 $ |
+| ElevenLabs v4 Turbo | 0,04 $ pour 1 000 caractères | environ 31 $ |
+| [Gemini 3.8 Flash TTS](https://aistudio.google.com/docs/pricing) | 0,0045 $ pour 10 s | environ 22 $ |
 | [Google Chirp 3 HD](https://cloud.google.com/text-to-speech/pricing) | 30 $ le million, le premier million du mois est gratuit | 0 $ |
-| [Voxtral Mini TTS 3.1](https://docs.mistral.ai/inference/pricing) (Mistral) | 13 $ le million | environ 3,40 $ |
+| [Voxtral Mini TTS 3.1](https://docs.mistral.ai/inference/pricing) (Mistral) | 13 $ le million | environ 10 $ |
 
 *Prix lus le 26 décembre 2026, hors taxes et hors abonnement. Celui de Gemini est le tarif valable depuis le 1er janvier 2027 : il a doublé ce jour-là. Je n'ai essayé que v4 et Gemini 3.8 Flash. La page de Mistral ne dit pas si Voxtral 3.1 parle français.*
 
-Avec trois prises par réplique, le plus cher arrive autour de 60 $. Pour un doublage en deux langues, c'est très peu. Pour un jeu gratuit, qui ne rapporte rien, c'est déjà une dépense que je n'ai pas envie de faire juste pour ajouter des voix.
+Avec trois prises par réplique, le plus cher arrive autour de 190 $. Pour un doublage en deux langues, c'est très peu. Pour un jeu gratuit, qui ne rapporte rien, c'est déjà une dépense que je n'ai pas envie de faire juste pour ajouter des voix.
 
 Et l'argent n'est pas le seul coût :
 
-- **Les oreilles.** Pour valider une seule prise, il faut écouter 4 h 30. Avec trois prises, on passe à plus de 13 heures, avant la moindre correction.
+- **Les oreilles.** Pour valider une seule prise, il faut écouter 13 h 30. Avec trois prises, on passe à une quarantaine d'heures, avant la moindre correction.
 - **Le poids.** Au débit de mes fichiers, l'épisode 1 pèserait environ 84 Mo de voix, pour une seule langue. Toutes ses images en font 2,8, au format AVIF. On peut compresser davantage, et charger réplique par réplique, mais l'ordre de grandeur change.
 - **La régularité.** Odilon dit à lui seul la moitié du texte. Sa voix doit rester la même sur des centaines de demandes séparées.
 - **Le texte se fige.** Aujourd'hui, je corrige une blague en changeant une ligne. Avec des voix, chaque correction demande une nouvelle prise, par langue.

@@ -17,14 +17,14 @@ slug: home-assistant-2026-in-numeri-dai-dispositivi-connessi-alla-casa-intellige
 translationKey: home-assistant-2026-in-numbers
 cover: cover.jpg
 showHero: true
-keyfigure: '88.550 controlli a dicembre, 1 solo distacco'
-description: "177 dispositivi Zigbee, 254 automazioni, 200.527 attivazioni in un mese, almeno 217 riavvii: il 2026 di casa mia, misurato in Home Assistant. E soprattutto quello che questi numeri raccontano: 147 automazioni sono nate da settembre, quando ho iniziato a chiedere a un'IA di leggere lo storico della casa prima di scrivere una regola."
-summary: "Per anni ho avuto dispositivi connessi e qualche automazione. In quattro mesi, la casa ha iniziato a decidere da sola. Il 2026 in numeri: i dispositivi, le automazioni, il distacco carichi che controlla 88.550 volte per agire una volta, i riavvii, il gruppo di continuità morto, l'energia, e quello che non so misurare."
+keyfigure: '97.538 controlli a dicembre, 1 solo distacco'
+description: "177 dispositivi Zigbee, 257 automazioni, 223.158 attivazioni in un mese, almeno 222 riavvii: il 2026 di casa mia, misurato in Home Assistant. E soprattutto quello che questi numeri raccontano: 151 automazioni sono nate da settembre, quando ho iniziato a chiedere a un'IA di leggere lo storico della casa prima di scrivere una regola."
+summary: "Per anni ho avuto dispositivi connessi e qualche automazione. In quattro mesi, la casa ha iniziato a decidere da sola. Il 2026 in numeri: i dispositivi, le automazioni, il distacco carichi che controlla 97.538 volte per agire una volta, i riavvii, il gruppo di continuità morto, l'energia, e quello che non so misurare."
 projects:
 - home-energy
 ---
 
-A dicembre, casa mia si è chiesta 88.550 volte se stava consumando troppo. Ha staccato qualcosa **una volta sola**.
+A dicembre, casa mia si è chiesta 97.538 volte se stava consumando troppo. Ha staccato qualcosa **una volta sola**.
 
 È il mio numero preferito dell'anno, e riassume piuttosto bene quello che è cambiato. A Natale ho pubblicato [il mio 2026 in numeri](/it/il-mio-2026-in-numeri-da-cursor-ai-team-di-agenti/), dal lato del codice. Ecco quello della casa.
 
@@ -35,12 +35,12 @@ A dicembre, casa mia si è chiesta 88.550 volte se stava consumando troppo. Ha s
 | Dispositivi Zigbee | **177** |
 | Entità attive | 5.094 |
 | Integrazioni | 70 |
-| Automazioni | 154 a febbraio, **254** a fine dicembre |
-| Attivazioni, dall'1 al 29 dicembre | **200.527** |
-| Cambi di stato nello stesso periodo | 17,2 milioni |
-| Riavvii di Home Assistant | almeno **217** |
-| Produzione solare | 6.534 kWh |
-| Acqua | 68,9 m³ |
+| Automazioni | 154 a febbraio, **257** a fine dicembre |
+| Attivazioni a dicembre | **223.158** |
+| Cambi di stato nello stesso periodo | 18,1 milioni |
+| Riavvii di Home Assistant | almeno **222** |
+| Produzione solare | 6.537 kWh |
+| Acqua | 69,2 m³ |
 
 Home Assistant dichiara anche 582 «dispositivi». Non l'ho messo nella tabella perché non vuol dire granché: conta i telefoni visti dal router, le estensioni installate, gli altoparlanti doppi e i gruppi di lampade. Quello che posso toccare sono soprattutto i 177 dispositivi Zigbee, di cui 118 a marchio Philips (in gran parte lampadine), più una ventina di moduli Z-Wave, compresi quelli delle tapparelle, e quello che passa dal Wi-Fi.
 
@@ -55,7 +55,7 @@ type: 'bar',
 data: {
   labels: ["Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"],
   datasets: [
-    { label: "Automazioni", data: [154, 153, 153, 153, 153, 132, 144, 160, 155, 206, 254], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 36 }
+    { label: "Automazioni", data: [154, 153, 153, 153, 153, 132, 144, 160, 155, 206, 257], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 36 }
   ]
 },
 options: {
@@ -64,7 +64,7 @@ options: {
 }
 {{< /chart >}}
 
-Fino all'estate non si muove quasi niente. Tra quelle attive oggi, due sono state create tra gennaio e agosto. Da settembre, **147**. Il totale cresce solo di cento, perché molte di quelle vecchie sono state sostituite o eliminate.
+Fino all'estate non si muove quasi niente. Tra quelle attive oggi, due sono state create tra gennaio e agosto. Da settembre, **151**. Il totale cresce solo di cento, perché molte di quelle vecchie sono state sostituite o eliminate.
 
 Non ho avuto di colpo più tempo, né più idee. Ho cambiato metodo: chiedo a un'IA di **leggere lo storico prima di scrivere la regola**. Home Assistant registra tutto da anni, e io non ne facevo quasi niente.
 
@@ -85,30 +85,30 @@ La differenza con il sensore che accende una lampada? Queste regole guardano pi�
 
 L'IA non ha trovato i problemi al posto mio. Ero io a sapere che la cantina era umida e che il primo piano era freddo. Ma tra «mi dà fastidio» e «è risolto» c'era una serata di analisi che non trovavo mai il tempo di fare. E una serata è una stima ottimista.
 
-## 200.527 attivazioni, e quasi tutto il rumore viene da poche regole
+## 223.158 attivazioni, e quasi tutto il rumore viene da poche regole
 
-Dall'1 al 29 dicembre, 166 automazioni diverse si sono attivate 200.527 volte, circa 6.900 volte al giorno. Ecco le più chiacchierone:
+A dicembre, 168 automazioni diverse si sono attivate 223.158 volte, circa 7.200 volte al giorno. Ecco le più chiacchierone:
 
 {{< chart >}}
 type: 'bar',
 data: {
   labels: ["Distacco carichi", "Riscaldamento primo piano (3 regole)", "Frigoriferi (2 regole)", "Wallbox e contatore (2 regole)", "Tutto il resto"],
   datasets: [
-    { label: "Attivazioni", data: [88550, 24428, 20238, 15749, 51562], backgroundColor: ['#e8590c', '#2b46d6', '#2b46d6', '#2b46d6', '#9aa0a6'], borderRadius: 4, maxBarThickness: 30 }
+    { label: "Attivazioni", data: [97538, 26534, 21720, 21492, 55874], backgroundColor: ['#e8590c', '#2b46d6', '#2b46d6', '#2b46d6', '#9aa0a6'], borderRadius: 4, maxBarThickness: 30 }
   ]
 },
 options: {
   indexAxis: 'y',
-  scales: { x: { beginAtZero: true, title: { display: true, text: "Attivazioni, dall'1 al 29 dicembre" } }, y: { grid: { display: false } } },
+  scales: { x: { beginAtZero: true, title: { display: true, text: "Attivazioni a dicembre" } }, y: { grid: { display: false } } },
   plugins: { legend: { display: false } }
 }
 {{< /chart >}}
 
 Una sola regola, il distacco carichi, fa il 44 % del totale. Un'attivazione non è un'azione: quasi sempre l'automazione si sveglia, guarda, e si riaddormenta. Il distacco carichi lo fa circa due volte al minuto, giorno e notte.
 
-Costa caro? Home Assistant non misura il processore usato da ogni automazione, ma conserva l'ora di inizio e di fine delle ultime esecuzioni. Un passaggio del distacco carichi dura circa **6 millisecondi**. A questo ritmo, i suoi 88.550 controlli fanno una ventina di secondi di lavoro al giorno. La metà delle altre esecuzioni che ho guardato dura meno di un millisecondo.
+Costa caro? Home Assistant non misura il processore usato da ogni automazione, ma conserva l'ora di inizio e di fine delle ultime esecuzioni. Un passaggio del distacco carichi dura circa **6 millisecondi**. A questo ritmo, i suoi 97.538 controlli fanno una ventina di secondi di lavoro al giorno. La metà delle altre esecuzioni che ho guardato dura meno di un millisecondo.
 
-Il processore della macchina racconta la stessa cosa: 5,8 % di uso medio a giugno con 153 automazioni, 6,7 % a dicembre con 254. Il numero di attivazioni fa impressione, ma la macchina quasi non se ne accorge.
+Il processore della macchina racconta la stessa cosa: 5,8 % di uso medio a giugno con 153 automazioni, 6,7 % a dicembre con 257. Il numero di attivazioni fa impressione, ma la macchina quasi non se ne accorge.
 
 ## Il distacco carichi: imparare sbagliando
 
@@ -134,14 +134,14 @@ Due limiti, per onestà. La potenza per fase arriva ancora solo una volta al min
 
 Si affinerà come il resto, con i dati e con i problemi. È diventata un'abitudine: chiedo regolarmente di rileggere lo storico per trovare le automazioni che non hanno fatto quello che volevo, e correggerle.
 
-## Almeno 217 riavvii
+## Almeno 222 riavvii
 
 {{< chart >}}
 type: 'bar',
 data: {
   labels: ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"],
   datasets: [
-    { label: "Riavvii", data: [18, 12, 12, 5, 6, 7, 8, 10, 11, 16, 72, 40], backgroundColor: '#e8590c', borderRadius: 4, maxBarThickness: 36 }
+    { label: "Riavvii", data: [18, 12, 12, 5, 6, 7, 8, 10, 11, 16, 72, 45], backgroundColor: '#e8590c', borderRadius: 4, maxBarThickness: 36 }
   ]
 },
 options: {
@@ -150,7 +150,7 @@ options: {
 }
 {{< /chart >}}
 
-Ecco il prezzo della velocità. Novembre conta 72 riavvii, ed è anche il mese più intenso nel [repository Git della mia configurazione](/it/home-assistant-in-git-236-pull-request-e-uno-smoke-boot/): 321 commit. Da luglio vi sono state unite 309 pull request.
+Ecco il prezzo della velocità. Novembre conta 72 riavvii, ed è anche il mese più intenso nel [repository Git della mia configurazione](/it/home-assistant-in-git-236-pull-request-e-uno-smoke-boot/): 321 commit. Da luglio vi sono state unite 341 pull request.
 
 Un riavvio pulito dura una dozzina di secondi sul [mio mini PC N100](/it/laya-su-un-n100-sostituire-jev-in-home-assistant-e-fare-il-fine-tuning/). Ha sostituito [il Raspberry Pi 4 dei miei inizi](/home-assistant-with-rpi4-improvements/) (in inglese) proprio per questo: la lentezza all'avvio, e le prestazioni in generale. Con tutto quello che ho aggiunto da allora, non credo che il Pi sarebbe sopravvissuto.
 
@@ -177,8 +177,8 @@ type: 'bar',
 data: {
   labels: ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"],
   datasets: [
-    { label: "Produzione solare", data: [180, 244, 649, 791, 770, 828, 909, 760, 562, 469, 250, 123], backgroundColor: '#f2b705', borderRadius: 4, maxBarThickness: 24 },
-    { label: "Pompa di calore", data: [1433, 954, 672, 320, 283, 181, 172, 172, 174, 335, 1013, 756], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 24 }
+    { label: "Produzione solare", data: [180, 244, 649, 791, 770, 828, 909, 760, 562, 469, 250, 125], backgroundColor: '#f2b705', borderRadius: 4, maxBarThickness: 24 },
+    { label: "Pompa di calore", data: [1433, 954, 672, 320, 283, 181, 172, 172, 174, 335, 1013, 803], backgroundColor: '#2b46d6', borderRadius: 4, maxBarThickness: 24 }
   ]
 },
 options: {
@@ -187,9 +187,9 @@ options: {
 }
 {{< /chart >}}
 
-*   **6.534 kWh** prodotti dai dodici pannelli, di cui il 57 % consumato in casa. Il giorno migliore, il 4 luglio: 40,2 kWh.
-*   **15.761 kWh** comprati dalla rete. Il sole ha quindi coperto il 19 % dei consumi della casa, auto comprese.
-*   **6.462 kWh** per la pompa di calore, un terzo del totale.
+*   **6.537 kWh** prodotti dai dodici pannelli, di cui il 57 % consumato in casa. Il giorno migliore, il 4 luglio: 40,2 kWh.
+*   **13.791 kWh** comprati dalla rete. Il sole ha quindi coperto il 21 % dei consumi della casa, auto comprese.
+*   **6.510 kWh** per la pompa di calore, il 37 % del totale.
 
 Le due curve si danno le spalle: il sole c'è quando non ho bisogno di scaldare. Niente di nuovo, ma su un grafico calma la voglia di autonomia. La [pagina solare](/it/solar-analysis/) ha tutti i dettagli.
 
@@ -212,7 +212,7 @@ L'altro cambiamento dell'anno è che la casa si legge finalmente senza aprire un
 
 *La versione per grande schermo. Da entrambe le immagini ho tolto chi è in casa, lo stato dell'allarme e i giorni della spazzatura.*
 
-La riga più importante di questi due schermi è «rien d'urgent», niente di urgente. Con 254 automazioni, il difficile non è più avvisare, è stare zitti.
+La riga più importante di questi due schermi è «rien d'urgent», niente di urgente. Con 257 automazioni, il difficile non è più avvisare, è stare zitti.
 
 ## Quello che non so misurare
 
