@@ -1,0 +1,576 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Debugging on Mornati Blog</title><link>https://blog.mornati.net/it/tags/debugging/</link><description>Recent content in Debugging on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>it-IT</language><copyright>© 2027 Marco Mornati</copyright><lastBuildDate>Mon, 15 Jun 2026 20:18:59 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/it/tags/debugging/rss.xml" rel="self" type="application/rss+xml"/><item><title>Dentro la scatola nera di Copilot: l'osservabilità della generazione di codice</title><link>https://blog.mornati.net/it/dentro-la-scatola-nera-di-copilot-losservabilita-della-generazione-di-codice/</link><pubDate>Mon, 15 Jun 2026 20:18:59 +0000</pubDate><guid>https://blog.mornati.net/it/dentro-la-scatola-nera-di-copilot-losservabilita-della-generazione-di-codice/</guid><category domain="https://blog.mornati.net/it/categories/ai-coding-agents/">IA e Agenti di Codice IA</category><description/><content:encoded><![CDATA[
+<h2 class="relative group">Introduzione: la scatola nera della generazione di codice
+    <div id="introduzione-la-scatola-nera-della-generazione-di-codice" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#introduzione-la-scatola-nera-della-generazione-di-codice" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Quando chiedete a GitHub Copilot di scrivere una funzione, rifattorizzare un modulo o spiegare un codice complesso, la risposta esce da un modello probabilistico. Un programma classico dà sempre lo stesso risultato per lo stesso input. Un LLM (Large Language Model) invece genera ogni token secondo una distribuzione di probabilità sul suo vocabolario. Lo stesso prompt può dare risposte diverse, e il ragionamento che ha portato a scegliere uno strumento o una sequenza di passi resta opaco.</p>
+<p>È un vero problema per chi deve fidarsi di Copilot, farne il debug o controllarlo. Quali strumenti ha chiamato davvero l&rsquo;LLM? Come è stato costruito il prompt a partire dal vostro contesto e dalla vostra domanda? L&rsquo;agente ha seguito i passi previsti, o ha preso una scorciatoia che può portare a un deploy sbagliato o a un rischio di sicurezza?</p>
+<p>L&rsquo;osservabilità permette di guardare dentro. Raccogliendo una telemetria strutturata (tracce, span e attributi), vediamo che cosa ha fatto l&rsquo;LLM: quali strumenti ha chiamato, in che ordine, con quali parametri, e come è nata la risposta. Questo articolo presenta due approcci: le viste di debug integrate in VS Code e una pipeline OpenTelemetry (OTEL) completa. Entrambi si preparano senza grande fatica.</p>
+
+<h2 class="relative group">Il &ldquo;pensiero&rdquo; dell&rsquo;LLM e l&rsquo;osservabilità
+    <div id="il-pensiero-dellllm-e-losservabilità" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-pensiero-dellllm-e-losservabilit%c3%a0" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Che cosa vuol dire &ldquo;pensare&rdquo; per un modello probabilistico
+    <div id="che-cosa-vuol-dire-pensare-per-un-modello-probabilistico" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#che-cosa-vuol-dire-pensare-per-un-modello-probabilistico" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Viene spontaneo parlare di &ldquo;pensiero&rdquo; o &ldquo;ragionamento&rdquo; per un LLM. In realtà non ragiona come una persona: genera un token dopo l&rsquo;altro, con una probabilità che dipende dal prompt e dai token già generati. Quello che possiamo osservare non è questo processo interno, ma le decisioni di alto livello: quali strumenti chiamare, in che ordine e con quale contesto.</p>
+<p>Per esempio, se qualcuno chiede &ldquo;Fai il deploy in produzione&rdquo;, l&rsquo;LLM può chiamare uno strumento <code>bash</code> per lanciare uno script, poi <code>read_bash</code> per leggere il risultato, e infine una skill aziendale che impone un&rsquo;approvazione. Ognuno di questi passi è un&rsquo;azione distinta, che si può registrare in una traccia. Il ragionamento che a volte compare nella risposta (&ldquo;Prima controllo il branch&hellip;&rdquo;) fa parte del testo generato: non ha un suo span, e si vede solo se la cattura del contenuto è attiva.</p>
+
+<h3 class="relative group">Che cosa mostra l&rsquo;osservabilità (e che cosa no)
+    <div id="che-cosa-mostra-losservabilità-e-che-cosa-no" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#che-cosa-mostra-losservabilit%c3%a0-e-che-cosa-no" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p><strong>Visibile:</strong></p>
+<ul>
+<li>Quali strumenti sono stati chiamati, in che ordine e con quali parametri (per esempio il comando passato a <code>bash</code>).</li>
+<li>Come è stato costruito il prompt a partire dalla domanda, dal contesto dell&rsquo;editor e dai file recuperati.</li>
+<li>Le chiamate agli agenti: quale agente è stato usato, e il tipo di operazione (<code>invoke_agent</code>, <code>chat</code>, <code>execute_tool</code>).</li>
+<li>I tempi: quanto è durata ogni chiamata a uno strumento o ogni passo.</li>
+</ul>
+<p><strong>Non visibile:</strong></p>
+<ul>
+<li>La generazione interna, token per token. La cattura del contenuto registra il prompt e la risposta, non quello che succede in mezzo.</li>
+<li>Perché l&rsquo;LLM ha scelto uno strumento invece di un altro. Si vede che <code>bash</code> è stato chiamato, non il motivo.</li>
+<li>La distribuzione di probabilità o il livello di fiducia di ogni token: la strumentazione attuale di Copilot non li espone.</li>
+</ul>
+<p>È importante capire questi limiti: l&rsquo;osservabilità dà un registro dettagliato di quello che è successo, non il ragionamento interno del modello. È uno strumento di diagnosi, non una macchina per leggere nel pensiero.</p>
+
+<h2 class="relative group">Metodo 1: le viste di debug di VS Code
+    <div id="metodo-1-le-viste-di-debug-di-vs-code" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#metodo-1-le-viste-di-debug-di-vs-code" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>VS Code ha <a href="https://code.visualstudio.com/docs/copilot/chat/chat-debug-view"  target="_blank" rel="noreferrer">due viste di debug</a> per esaminare una sessione di chat e vedere come sono stati trattati i vostri prompt e il contesto. Aprite la Command Palette (<code>Ctrl+Shift+P</code> o <code>Cmd+Shift+P</code>) e lanciate uno di questi comandi:</p>
+<ul>
+<li><strong>&ldquo;Developer: Open Agent Debug Logs&rdquo;</strong> mostra gli eventi di una sessione in ordine: richieste al modello, chiamate agli strumenti, input e output. Ha anche un diagramma degli agenti, e può esportare la sessione in un file JSON OpenTelemetry.</li>
+<li><strong>&ldquo;Developer: Show Chat Debug View&rdquo;</strong> mostra i dettagli di ogni richiesta al modello: prompt di sistema, prompt dell&rsquo;utente, contesto, definizioni degli strumenti, risposta e risposte degli strumenti.</li>
+</ul>
+<p>Queste viste sono molto utili per vedere esattamente quale contesto è stato inviato, o verificare che un&rsquo;istruzione sia stata seguita. Hanno anche dei limiti:</p>
+<ul>
+<li>Lavorano su una sessione alla volta, sulla vostra macchina.</li>
+<li>Non aggregano metriche tra sessioni o utenti, e non c&rsquo;è uno storico da interrogare.</li>
+<li>Esistono solo in VS Code, non nell&rsquo;app desktop di Copilot né in altri editor.</li>
+</ul>
+<p>Quando usarle: per un controllo rapido, senza installare niente. Per esempio, per confermare che l&rsquo;LLM veda il contenuto giusto di un file, o capire perché un prompt è stato frainteso. Per confrontare le sessioni e conservare i dati serve la pipeline completa.</p>
+
+<h2 class="relative group">Metodo 2: osservabilità completa con OpenTelemetry
+    <div id="metodo-2-osservabilità-completa-con-opentelemetry" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#metodo-2-osservabilit%c3%a0-completa-con-opentelemetry" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">L&rsquo;architettura
+    <div id="larchitettura" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#larchitettura" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Copilot (VS Code o app desktop)
+</span></span><span class="line"><span class="cl">    → Esportatore OTLP (HTTP o gRPC)
+</span></span><span class="line"><span class="cl">    → OpenTelemetry Collector
+</span></span><span class="line"><span class="cl">    → Dashboard Aspire (o un altro backend)</span></span></code></pre></div></div>
+<p>Copilot invia le tracce a un indirizzo OTLP. L&rsquo;OpenTelemetry Collector le riceve, le elabora (raggruppamento, filtri, arricchimento) e le passa a uno strumento di visualizzazione. In locale, la dashboard Aspire è un&rsquo;interfaccia semplice e autonoma che mostra tracce, span e metriche.</p>
+<p>Le variabili d&rsquo;ambiente principali:</p>
+<ul>
+<li><code>COPILOT_OTEL_ENABLED</code>: <code>true</code> per attivare l&rsquo;esportazione OpenTelemetry.</li>
+<li><code>OTEL_EXPORTER_OTLP_ENDPOINT</code>: l&rsquo;URL del ricevitore OTLP (per esempio <code>http://localhost:4318</code>). Il protocollo predefinito è HTTP; per gRPC impostate <code>COPILOT_OTEL_PROTOCOL</code> a <code>grpc</code> e usate la porta <code>4317</code>.</li>
+<li><code>COPILOT_OTEL_CAPTURE_CONTENT</code>: <code>true</code> per aggiungere il testo completo di prompt e risposte agli attributi degli span. <strong>Usatela con cautela</strong>: le tracce diventano molto grandi e possono esporre codice sensibile.</li>
+</ul>
+<blockquote><p><strong>Nota:</strong> queste opzioni cambiano in fretta: confrontatele con la pagina ufficiale di VS Code, <a href="https://code.visualstudio.com/docs/copilot/guides/monitoring-agents"  target="_blank" rel="noreferrer">Monitor agent usage with OpenTelemetry</a>. A dicembre 2026 documenta due famiglie di impostazioni. <code>github.copilot.chat.otel.*</code>, usata qui, riguarda le sessioni locali e quelle delle estensioni; le locali sono deprecate, con rimozione annunciata per febbraio 2027. <code>chat.agentHost.otel.*</code>, ancora sperimentale, riguarda le nuove sessioni Agent Host, con le stesse chiavi <code>enabled</code>, <code>exporterType</code>, <code>otlpEndpoint</code> e <code>captureContent</code>.</p>
+</blockquote>
+<h3 class="relative group">Configurare VS Code
+    <div id="configurare-vs-code" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configurare-vs-code" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>In VS Code si fa tutto in <code>settings.json</code>, con le chiavi <code>github.copilot.chat.otel.*</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;github.copilot.chat.otel.enabled&#34;</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;github.copilot.chat.otel.exporterType&#34;</span><span class="p">:</span> <span class="s2">&#34;otlp-http&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;github.copilot.chat.otel.otlpEndpoint&#34;</span><span class="p">:</span> <span class="s2">&#34;http://localhost:4318&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;github.copilot.chat.otel.captureContent&#34;</span><span class="p">:</span> <span class="kc">true</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>Sostituite l&rsquo;indirizzo con quello del vostro collector. Per gRPC impostate <code>exporterType</code> a <code>otlp-grpc</code> e la porta a <code>4317</code>. Lasciate <code>captureContent</code> a <code>false</code> se non volete prompt e codice nelle tracce.</p>
+<p>Se dopo una domanda in chat non arriva nessuna traccia, lanciate &ldquo;Developer: Reload Window&rdquo; e riprovate.</p>
+
+<h3 class="relative group">Configurare l&rsquo;app desktop di Copilot (macOS)
+    <div id="configurare-lapp-desktop-di-copilot-macos" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configurare-lapp-desktop-di-copilot-macos" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Per l&rsquo;app desktop di Copilot non ho trovato una pagina ufficiale su OpenTelemetry. Quello che segue le dà le stesse variabili d&rsquo;ambiente di VS Code, con un file plist LaunchAgent. Vale solo per macOS; per Windows e Linux vedete le considerazioni pratiche.</p>
+<ol>
+<li>Create il file <code>~/Library/LaunchAgents/com.github.copilot.otel.plist</code> con questo contenuto:</li>
+</ol>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-xml" data-lang="xml"><span class="line"><span class="cl"><span class="cp">&lt;?xml version=&#34;1.0&#34; encoding=&#34;UTF-8&#34;?&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="cp">&lt;!DOCTYPE plist PUBLIC &#34;-//Apple//DTD PLIST 1.0//EN&#34; &#34;http://www.apple.com/DTDs/PropertyList-1.0.dtd&#34;&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;plist</span> <span class="na">version=</span><span class="s">&#34;1.0&#34;</span><span class="nt">&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;dict&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;key&gt;</span>Label<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;string&gt;</span>com.github.copilot.otel<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;key&gt;</span>ProgramArguments<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;array&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;string&gt;</span>/usr/bin/open<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;string&gt;</span>/Applications/GitHub Copilot.app<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;/array&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;key&gt;</span>EnvironmentVariables<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;dict&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;key&gt;</span>COPILOT_OTEL_ENABLED<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;string&gt;</span>true<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;key&gt;</span>OTEL_EXPORTER_OTLP_ENDPOINT<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;string&gt;</span>http://localhost:4318<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;key&gt;</span>COPILOT_OTEL_CAPTURE_CONTENT<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;string&gt;</span>false<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;/dict&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;key&gt;</span>RunAtLoad<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;true/&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;/dict&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;/plist&gt;</span></span></span></code></pre></div></div>
+<ol start="2">
+<li>
+<p>Chiudete l&rsquo;app Copilot, poi caricate il LaunchAgent:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">launchctl load ~/Library/LaunchAgents/com.github.copilot.otel.plist</span></span></code></pre></div></div>
+<p><code>RunAtLoad</code> apre l&rsquo;app con le variabili.</p>
+</li>
+</ol>
+<p>Le variabili arrivano all&rsquo;app solo se è il LaunchAgent ad avviarla: chiudetela quindi prima di caricare il file. Per verificare, guardate l&rsquo;ambiente del processo con <code>ps eww $(pgrep -f &quot;GitHub Copilot&quot;)</code>.</p>
+<p><strong>Nota:</strong> su Windows impostate le variabili in &ldquo;Proprietà del sistema → Variabili d&rsquo;ambiente&rdquo; o con uno script di avvio. Su Linux usate un override di un servizio systemd, o uno script che esporta le variabili prima di avviare l&rsquo;app.</p>
+
+<h3 class="relative group">Un collector locale con Docker
+    <div id="un-collector-locale-con-docker" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#un-collector-locale-con-docker" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Per raccogliere e vedere le tracce in locale servono un OpenTelemetry Collector e una dashboard. La strada più semplice è Docker Compose, con la distribuzione Contrib del collector e la dashboard Aspire.</p>
+<p>Create un file <code>docker-compose.yml</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">services</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">otel-collector</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">otel/opentelemetry-collector-contrib:latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;--config=/etc/otel-collector-config.yaml&#34;</span><span class="p">]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">./otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;127.0.0.1:4317:4317&#34;</span><span class="w">   </span><span class="c"># gRPC</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;127.0.0.1:4318:4318&#34;</span><span class="w">   </span><span class="c"># HTTP</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">depends_on</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">aspire-dashboard</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">aspire-dashboard</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">mcr.microsoft.com/aspire/dashboard:latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;127.0.0.1:18888:18888&#34;</span><span class="w">   </span><span class="c"># Interfaccia della dashboard</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">environment</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="c"># Nessun login: va bene solo su localhost</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;true&#34;</span></span></span></code></pre></div></div>
+<p>Poi il file di configurazione del collector, <code>otel-collector-config.yaml</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">receivers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">otlp</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">protocols</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">grpc</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">endpoint</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;0.0.0.0:4317&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">http</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">endpoint</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;0.0.0.0:4318&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">processors</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">batch</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l">1s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">send_batch_size</span><span class="p">:</span><span class="w"> </span><span class="m">1024</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">connectors</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">span_metrics</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">dimensions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">gen_ai.operation.name</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">default</span><span class="p">:</span><span class="w"> </span><span class="l">unknown</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">gen_ai.tool.name</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">default</span><span class="p">:</span><span class="w"> </span><span class="l">unknown</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">github.copilot.tool.parameters.skill_name</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">default</span><span class="p">:</span><span class="w"> </span><span class="l">unknown</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">exporters</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">otlp/aspire</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">endpoint</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;aspire-dashboard:18889&#34;</span><span class="w">   </span><span class="c"># Porta OTLP gRPC del container Aspire</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">tls</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">insecure</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">debug</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">verbosity</span><span class="p">:</span><span class="w"> </span><span class="l">basic</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">service</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">pipelines</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">traces</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">receivers</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">otlp]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">processors</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">batch]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">exporters</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">otlp/aspire, span_metrics, debug]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">metrics</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">receivers</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">otlp, span_metrics]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">processors</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">batch]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">exporters</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">otlp/aspire]</span></span></span></code></pre></div></div>
+<p>Le dimensioni importanti per un LLM:</p>
+<ul>
+<li><code>gen_ai.operation.name</code>: il tipo di operazione (<code>invoke_agent</code>, <code>chat</code>, <code>execute_tool</code>).</li>
+<li><code>gen_ai.tool.name</code>: il nome dello strumento chiamato (per esempio <code>read_file</code>, <code>file_search</code>, <code>bash</code>).</li>
+<li><code>github.copilot.tool.parameters.skill_name</code>: per una skill, il suo nome.</li>
+</ul>
+<p>Il <a href="https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/connector/spanmetricsconnector/README.md"  target="_blank" rel="noreferrer">connettore <code>span_metrics</code></a> (chiamato <code>spanmetrics</code> nelle vecchie versioni) genera metriche a partire dalle tracce: è un esportatore della pipeline delle tracce e un ricevitore di quella delle metriche. Permette di seguire nel tempo l&rsquo;uso degli strumenti e i tipi di operazione.</p>
+
+<h3 class="relative group">Avviare e verificare
+    <div id="avviare-e-verificare" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#avviare-e-verificare" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<ol>
+<li>Lanciate <code>docker compose up</code> nella cartella del file <code>docker-compose.yml</code>.</li>
+<li>Aspettate che collector e dashboard siano partiti (cercate &ldquo;Everything is ready&rdquo; nei log).</li>
+<li>Aprite la dashboard Aspire su <code>http://localhost:18888</code>.</li>
+<li>In VS Code o nell&rsquo;app Copilot (con OTEL attivo) fate una domanda. Le tracce dovrebbero comparire in pochi secondi.</li>
+</ol>
+<p>Un clic su una traccia mostra i suoi span a cascata, ognuno con i suoi attributi. Nell&rsquo;esempio qui sotto, lo span radice <code>invoke_agent</code> ha uno span figlio per ogni chiamata al modello (<code>chat</code>) e per ogni chiamata a uno strumento (<code>execute_tool</code>). Ci sono la durata, i parametri dello strumento e, se la cattura del contenuto è attiva, il testo completo del prompt e della risposta.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Traccia di una richiesta a Copilot nella dashboard Aspire: uno span invoke_agent di 17 secondi con i suoi span figli embeddings, chat ed execute_tool"
+    src="https://blog.mornati.net/images/lifting-the-lid-on-copilot-s-black-box-observability-for-llm-code-generation/00-36dfb6ae-e059-4779-bfb3-bee7cd22f303.png"
+    ></figure>
+
+<h2 class="relative group">Capire i dati di una traccia
+    <div id="capire-i-dati-di-una-traccia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#capire-i-dati-di-una-traccia" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Che cosa rappresenta ogni span
+    <div id="che-cosa-rappresenta-ogni-span" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#che-cosa-rappresenta-ogni-span" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Una traccia tipica di Copilot è organizzata così:</p>
+<ul>
+<li><strong>Lo span radice</strong>, <code>invoke_agent &lt;agente&gt;</code>: un&rsquo;esecuzione dell&rsquo;agente. Tra gli attributi ci sono <code>gen_ai.operation.name</code> (<code>invoke_agent</code>), <code>gen_ai.agent.name</code> e <code>gen_ai.conversation.id</code>, l&rsquo;identificativo della sessione.</li>
+<li><strong>Gli span figli</strong>:
+<ul>
+<li><code>chat &lt;modello&gt;</code>: una chiamata al modello, con <code>gen_ai.request.model</code>, <code>gen_ai.usage.input_tokens</code> e <code>gen_ai.usage.output_tokens</code>.</li>
+<li><code>execute_tool &lt;strumento&gt;</code>: una chiamata a uno strumento, con <code>gen_ai.tool.name</code>. Con la cattura del contenuto attiva, <code>gen_ai.tool.call.arguments</code> e <code>gen_ai.tool.call.result</code> contengono i parametri e il risultato.</li>
+<li>Per una skill, <code>github.copilot.tool.parameters.skill_name</code> contiene il suo nome.</li>
+</ul>
+</li>
+<li><strong>I sotto-agenti</strong>: un nuovo span <code>invoke_agent</code>, sotto lo span <code>execute_tool</code> che lo ha avviato.</li>
+<li><strong>Le chiamate MCP</strong>: anche loro span <code>execute_tool</code>, con <code>github.copilot.tool.parameters.mcp_tool_name</code>.</li>
+</ul>
+<blockquote><p><strong>Nota:</strong> i nomi degli attributi possono cambiare con la versione di Copilot. L&rsquo;elenco aggiornato è nella <a href="https://code.visualstudio.com/docs/copilot/guides/monitoring-agents"  target="_blank" rel="noreferrer">pagina ufficiale</a>.</p>
+</blockquote>
+<h3 class="relative group">Leggere il filo del &ldquo;pensiero&rdquo;
+    <div id="leggere-il-filo-del-pensiero" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#leggere-il-filo-del-pensiero" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Leggendo gli span in ordine ricostruite il percorso dell&rsquo;LLM. Per esempio:</p>
+<ol>
+<li>L&rsquo;utente chiede: &ldquo;Fai il deploy in produzione.&rdquo;</li>
+<li>Span radice: <code>invoke_agent</code>.</li>
+<li>Span figlio: <code>execute_tool bash</code> con il comando <code>git status</code>.</li>
+<li>Span figlio: <code>execute_tool read_bash</code> con l&rsquo;output &ldquo;On branch main, clean working tree.&rdquo;</li>
+<li>Span figlio: <code>execute_tool bash</code> con il comando <code>./deploy.sh</code>.</li>
+<li>Span figlio: <code>execute_tool</code> con la skill aziendale <code>deploy_approval</code>.</li>
+</ol>
+<p>Questa traccia mostra che l&rsquo;LLM ha prima controllato il branch, poi lanciato lo script di deploy, e infine chiamato la skill di approvazione. Con la cattura del contenuto attiva, gli attributi danno anche i comandi e i parametri esatti, il prompt che ha portato a ogni chiamata e la risposta che ha generato il passo successivo.</p>
+<p>Non sono i &ldquo;pensieri&rdquo; del modello, ma un registro preciso delle sue azioni. È prezioso quando l&rsquo;LLM chiama uno strumento che non vi aspettavate, o salta un controllo importante.</p>
+
+<h3 class="relative group">Metriche dalle tracce
+    <div id="metriche-dalle-tracce" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#metriche-dalle-tracce" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Il connettore <code>span_metrics</code> produce due metriche dalle tracce, <code>traces.span.metrics.calls</code> e <code>traces.span.metrics.duration</code>, divise secondo le dimensioni viste sopra. Copilot invia anche le sue metriche, come <code>gen_ai.client.token.usage</code> e <code>copilot_chat.tool.call.count</code>. Potete vederle nella dashboard Aspire, o esportarle verso Prometheus e Grafana. Per esempio:</p>
+<ul>
+<li><strong>Numero di chiamate agli strumenti</strong> per <code>gen_ai.tool.name</code>: quante volte è stato usato ognuno.</li>
+<li><strong>Distribuzione delle operazioni</strong> per <code>gen_ai.operation.name</code>: la quota di span <code>chat</code>, <code>invoke_agent</code> ed <code>execute_tool</code>.</li>
+<li><strong>Uso delle skill</strong> per <code>github.copilot.tool.parameters.skill_name</code>: quali servono di più.</li>
+<li><strong>Percentili di durata</strong> delle chiamate agli strumenti e delle sessioni.</li>
+</ul>
+<p>Queste metriche aiutano a capire come lavora un team, e a scovare i rallentamenti o uno strumento usato in modo inatteso.</p>
+
+<h2 class="relative group">Considerazioni pratiche
+    <div id="considerazioni-pratiche" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#considerazioni-pratiche" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">L&rsquo;effetto sulle prestazioni
+    <div id="leffetto-sulle-prestazioni" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#leffetto-sulle-prestazioni" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Senza la cattura del contenuto, l&rsquo;esportazione OpenTelemetry costa pochissimo: gli span partono a gruppi, in modo asincrono. Con <code>COPILOT_OTEL_CAPTURE_CONTENT</code> le tracce possono diventare enormi (migliaia di token per prompt e risposta), e pesano sulla memoria del collector e sulla rete.</p>
+<p><strong>Il mio consiglio:</strong> attivate la cattura del contenuto solo durante una sessione di debug mirata. Tenete il processore <code>batch</code> per ridurre il numero di richieste. In produzione, valutate il campionamento (per esempio l'1% delle tracce).</p>
+
+<h3 class="relative group">Sicurezza e privacy
+    <div id="sicurezza-e-privacy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#sicurezza-e-privacy" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Il file Docker Compose qui sopra pubblica le porte solo su <code>127.0.0.1</code>, e la dashboard non ha login. Va bene per lo sviluppo locale, ma su una macchina condivisa o in produzione dovreste:</p>
+<ul>
+<li>Limitare l&rsquo;accesso di rete, e togliere <code>ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS</code> per riavere il token di accesso.</li>
+<li>Aggiungere TLS e una chiave API al ricevitore OTLP.</li>
+<li>Usare un&rsquo;estensione di autenticazione nel collector.</li>
+</ul>
+<p>La cattura del contenuto può registrare codice sensibile, segreti o informazioni interne. Pensate a quanto tempo conservare i dati, e scegliete un archivio che sappia cancellarli in automatico. Non lasciate mai questa cattura attiva in un ambiente condiviso senza controllare che cosa viene registrato.</p>
+
+<h3 class="relative group">Le differenze tra piattaforme
+    <div id="le-differenze-tra-piattaforme" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-differenze-tra-piattaforme" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>VS Code</strong>: la configurazione è la stessa su Windows, macOS e Linux, in <code>settings.json</code>.</li>
+<li><strong>App desktop di Copilot</strong>: il LaunchAgent vale solo per macOS. Su Windows passate dalle variabili d&rsquo;ambiente di sistema, o da uno script che fa <code>set COPILOT_OTEL_ENABLED=true</code> prima di avviare l&rsquo;app. Su Linux usate un override systemd con <code>Environment=</code>, o uno script che esporta le variabili.</li>
+<li><strong>Collector e dashboard</strong>: Docker Compose funziona ovunque. Se VS Code gira in un dev container, <code>localhost</code> è quel container: usate <code>host.docker.internal</code> per l&rsquo;indirizzo OTLP.</li>
+</ul>
+
+<h2 class="relative group">Per andare oltre
+    <div id="per-andare-oltre" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#per-andare-oltre" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Altri strumenti di visualizzazione
+    <div id="altri-strumenti-di-visualizzazione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#altri-strumenti-di-visualizzazione" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La dashboard Aspire è comoda in locale, ma va bene qualsiasi backend compatibile con OpenTelemetry:</p>
+<ul>
+<li><strong>Jaeger</strong>: un classico del tracing distribuito, con buone ricerche e grafi delle dipendenze. Riceve direttamente OTLP: tenete l&rsquo;esportatore <code>otlp</code> e cambiate l&rsquo;indirizzo.</li>
+<li><strong>Zipkin</strong>: simile a Jaeger, con un&rsquo;interfaccia più semplice.</li>
+<li><strong>Grafana Tempo</strong>: un archivio di tracce economico e scalabile, integrato con Grafana.</li>
+</ul>
+<p>Aspire è il più semplice (una sola immagine Docker). Jaeger e Tempo offrono più ricerche e aggregazioni, soprattutto con grandi volumi. Per un team, Grafana Tempo con il resto dello stack Grafana riunisce metriche, log e tracce.</p>
+
+<h3 class="relative group">Collegare una traccia a una sessione di chat
+    <div id="collegare-una-traccia-a-una-sessione-di-chat" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#collegare-una-traccia-a-una-sessione-di-chat" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Per fare debug di uno scambio preciso bisogna ritrovare la sua traccia. Copilot aggiunge agli span un <code>gen_ai.conversation.id</code>, oltre all&rsquo;identificativo della traccia. Potete cercarlo nella dashboard, o esportare le tracce verso un sistema di log.</p>
+<p>Per andare più a fondo, aggiungete i vostri attributi con la variabile <code>OTEL_RESOURCE_ATTRIBUTES</code> (il nome di un team o di una macchina, per esempio).</p>
+
+<h3 class="relative group">I vostri agenti e server MCP
+    <div id="i-vostri-agenti-e-server-mcp" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#i-vostri-agenti-e-server-mcp" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Se avete costruito agenti o server MCP usati da Copilot, strumentateli con OpenTelemetry per avere tracce complete:</p>
+<ul>
+<li>Aggiungete attributi agli span dei vostri strumenti, con l&rsquo;SDK OpenTelemetry del vostro linguaggio (Python, Node.js, Go ecc.).</li>
+<li>Se la richiesta arriva con un header <code>traceparent</code> (HTTP), usatelo come padre dei vostri span.</li>
+<li>Mandate i vostri span allo stesso collector, e verificate che compaiano sotto la traccia di Copilot.</li>
+</ul>
+<p>Così vedrete tutto il percorso: dalla domanda dell&rsquo;utente alla scelta degli strumenti da parte di Copilot, fino al vostro codice.</p>
+
+<h2 class="relative group">Riassunto e consigli
+    <div id="riassunto-e-consigli" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#riassunto-e-consigli" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p><strong>Le viste di debug di VS Code, quando:</strong></p>
+<ul>
+<li>Fate un debug rapido di un solo scambio.</li>
+<li>Non volete installare niente.</li>
+<li>Vi basta una sessione alla volta, senza metriche né storico.</li>
+</ul>
+<p><strong>La pipeline OTEL completa, quando:</strong></p>
+<ul>
+<li>Volete conservare le tracce e confrontare le chiamate agli strumenti tra le sessioni.</li>
+<li>Volete aggregare metriche su più sessioni o utenti.</li>
+<li>Fate debug di scambi complessi, con skill aziendali o strumenti MCP.</li>
+<li>Costruite i vostri agenti.</li>
+</ul>
+<p><strong>Partenza rapida con VS Code:</strong></p>
+<ol>
+<li>Aggiungete le quattro impostazioni <code>github.copilot.chat.otel.*</code> a <code>settings.json</code>.</li>
+<li>Lanciate il Docker Compose della sezione sul collector locale.</li>
+<li>Usate Copilot: le tracce compaiono su <code>http://localhost:18888</code>.</li>
+</ol>
+<p><strong>Per un team:</strong></p>
+<ul>
+<li>Installate il collector come servizio condiviso (in un cluster Kubernetes o su una VM).</li>
+<li>Scegliete un backend scalabile come Grafana Tempo o Jaeger.</li>
+<li>Attivate la cattura del contenuto solo su richiesta, con regole di conservazione.</li>
+<li>Strumentate i vostri agenti e server MCP.</li>
+</ul>
+<p>Guardando dentro la scatola nera di Copilot avrete gli elementi per verificare i suoi risultati, capire i suoi errori e migliorare il vostro modo di sviluppare con l&rsquo;IA.</p>
+
+<h2 class="relative group">Fonti
+    <div id="fonti" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#fonti" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><a href="https://opentelemetry.io/docs/"  target="_blank" rel="noreferrer">Documentazione di OpenTelemetry</a>: configurazione del collector e protocollo OTLP.</li>
+<li><a href="https://code.visualstudio.com/docs/copilot/guides/monitoring-agents"  target="_blank" rel="noreferrer">Monitor agent usage with OpenTelemetry, VS Code</a>: impostazioni, variabili d&rsquo;ambiente, span e metriche.</li>
+<li><a href="https://aspire.dev/dashboard/standalone/"  target="_blank" rel="noreferrer">Dashboard Aspire in modalità autonoma</a>: immagine, porte e login.</li>
+<li><a href="https://github.com/open-telemetry/opentelemetry-collector-contrib"  target="_blank" rel="noreferrer">OpenTelemetry Collector Contrib</a>: il connettore <code>span_metrics</code> e il processore <code>batch</code>.</li>
+<li><a href="https://code.visualstudio.com/docs/copilot/chat/chat-debug-view"  target="_blank" rel="noreferrer">Debug chat interactions, VS Code</a>: le due viste di debug.</li>
+</ul>
+<p><em>Correzione del 31 dicembre 2026: le impostazioni, la configurazione del collector, i nomi degli span e i comandi di debug della prima versione non corrispondevano alla documentazione ufficiale. Sono stati corretti a partire da questa.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/lifting-the-lid-on-copilot-s-black-box-observability-for-llm-code-generation/cover.jpg"/></item><item><title>Debugger di professione</title><link>https://blog.mornati.net/it/debugger-di-professione/</link><pubDate>Sat, 02 Oct 2021 16:56:28 +0000</pubDate><guid>https://blog.mornati.net/it/debugger-di-professione/</guid><category domain="https://blog.mornati.net/it/categories/programming/">Programmazione e Ingegneria del Software</category><description/><content:encoded><![CDATA[<p>Da dove viene questa passione, e quando è iniziata? A volte ripenso a tutto quello che ho fatto nella mia carriera, e a quanto ogni passo ha contribuito a portarmi dove sono oggi.</p>
+
+<h2 class="relative group">I primi anni
+    <div id="i-primi-anni" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#i-primi-anni" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Nei primi anni della mia carriera, quando ero un &ldquo;semplice&rdquo; sviluppatore che scriveva codice e imparava tutto il giorno, ho cominciato a uscire dalla mia zona di comfort. Programmare con il proprio team è &ldquo;facile&rdquo; (sì, lo so, non sempre, ma la storia è mia e uso le parole che voglio 😂). Ma insegnare agli altri? Partire per missioni brevi, per aiutare a correggere i bug? È quello che ho fatto e, credetemi, per il giovane che ero non è stato facile.</p>
+<p>La mia azienda di allora (<a href="https://www.byte-code.com/"  target="_blank" rel="noreferrer">Bytecode</a>, se a qualcuno interessa) era partner di Red Hat. Grazie a questo ho iniziato a insegnare &ldquo;tutto quello che gira intorno a Java&rdquo;: soprattutto il corso JBoss, ma Red Hat ne ha altri nel mondo Java. E con le settimane di formazione ho iniziato anche a fare consulenza. Il mio lavoro si poteva riassumere così: &ldquo;venite ad aiutarci a capire quello che non riusciamo a capire&rdquo;.
+Allora trovavo entrambe le attività molto stressanti: <strong>non ci si può preparare all&rsquo;ignoto</strong>. Oggi so che era la cosa migliore da fare per diventare più solido e allargare in fretta le mie conoscenze.</p>
+
+<h2 class="relative group">Il debugger
+    <div id="il-debugger" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-debugger" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Le missioni duravano sempre circa una settimana, con lo stesso schema:</p>
+<ul>
+<li><strong>La prima mattina</strong>: una riunione tecnica per conoscere l&rsquo;architettura, il codice e il problema.</li>
+<li><strong>Il primo pomeriggio</strong>: preparare il portatile con tutto quello che serve per il debug.</li>
+<li>Debug, prove, controlli, domande&hellip; era la mia settimana.</li>
+<li><strong>L&rsquo;ultimo giorno</strong>: un rapporto sulla soluzione, se trovata, o su una strada possibile perché l&rsquo;azienda correggesse il bug da sola.</li>
+</ul>
+<p>Certo, ogni volta, un ragazzo con 3-4 anni di esperienza che arriva in un&rsquo;azienda piena di veterani viene guardato storto. E la pensavo così anch&rsquo;io: che cosa ho da insegnare a queste persone? Lavorano su questo progetto tutti i giorni, con un framework che padroneggiano, e hanno più esperienza di me. Ogni volta&hellip; in tutta Europa.
+Mi ha aiutato dirmi: &ldquo;sono bravi, di sicuro, ma se hanno chiamato qualcuno da fuori è perché non sono riusciti a trovare il problema da soli&rdquo;. Quindi, si comincia&hellip;</p>
+<p>In poche ore dovevo capire come scrivevano il progetto, come configuravano i server (all&rsquo;epoca le nuvole erano solo in cielo 😂), come accedere a tutto, e poi iniziare il debug, lanciare test di carico, rivedere il codice&hellip; Un &ldquo;ragazzo con 3-4 anni di esperienza&rdquo;!
+Non ricordo se ci sono riuscito tutte le volte, ma sono sicuro che quasi sempre ho aiutato l&rsquo;azienda a risolvere il problema o a trovare una possibile soluzione. In ogni caso erano contenti dell&rsquo;aiuto.
+Ed ero contento anch&rsquo;io, e sorpreso di vedere fin dove potevo arrivare nel debug e nel trovare la causa vera. Ogni volta era un vero piacere.
+Per uno sviluppatore è la stessa sensazione di quando trovi la soluzione a qualcosa che hai cercato per tutto il giorno, ma 10 volte più forte. Perché ero uno sviluppatore che doveva capire molto di più di un pezzo di codice: le reti, la configurazione dei server e delle JVM, i database&hellip; e tutto quello che riguarda applicazioni sviluppate e installate da qualcun altro.</p>
+
+<h2 class="relative group">Oggi
+    <div id="oggi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#oggi" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Oggi il mio lavoro è un po&rsquo; diverso, ma quando capita aiuto ancora a fare debug. Senza lo stress di prima, ma con lo stesso piacere, e sempre con un gran sorriso alla fine.</p>
+<p>Gestisco persone tecniche, la nuova generazione di sviluppatori: i &ldquo;Cloud Developer&rdquo;&hellip; e non sempre riesco a far loro amare questa parte del lavoro. Il codice è bello, di sicuro: è quello che si vede e che usano i nostri &ldquo;clienti&rdquo;. Ma se non riusciamo a farlo funzionare bene in produzione, o anche solo a portarcelo, tutto quello che abbiamo fatto diventa inutile.</p>
+<p>Quindi, &ldquo;giovane sviluppatore&rdquo;, fidati: la produzione non è solo una faccenda da sistemisti, soprattutto oggi che tutto è gestito da qualcuno fuori dall&rsquo;azienda. Come fai il debug del tuo codice, controllando &ldquo;passo passo&rdquo; il valore di ogni variabile, puoi fare il debug della tua infrastruttura. Trovare in che punto si blocca una chiamata; capire da quali componenti passa una chiamata HTTP per arrivare al tuo web server; capire come la gestisce l&rsquo;application server; l&rsquo;uso di memoria e CPU; le chiamate al database&hellip; ci sono un sacco di cose da sapere 😱😅🤩. Non guardare solo il tuo IDE&hellip; il mondo là fuori può essere ancora più bello.</p>
+<p>E quando poi tornerai al tuo IDE, saprai. Saprai come si comporterà il tuo codice in produzione. Saprai scrivere codice migliore e più veloce.</p>
+<p>Fidati: tutta l&rsquo;informatica è amore e piacere 😎</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/professional-debugger/cover.jpg"/></item></channel></rss>

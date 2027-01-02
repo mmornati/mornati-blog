@@ -1,0 +1,1244 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Rag on Mornati Blog</title><link>https://blog.mornati.net/it/tags/rag/</link><description>Recent content in Rag on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>it-IT</language><copyright>© 2027 Marco Mornati</copyright><lastBuildDate>Tue, 15 Dec 2026 18:00:00 +0100</lastBuildDate><atom:link href="https://blog.mornati.net/it/tags/rag/rss.xml" rel="self" type="application/rss+xml"/><item><title>Cercare in casa (1/4): perché un LLM non trova la luce del soggiorno</title><link>https://blog.mornati.net/it/perche-un-llm-non-trova-la-luce-del-soggiorno/</link><pubDate>Tue, 15 Dec 2026 18:00:00 +0100</pubDate><guid>https://blog.mornati.net/it/perche-un-llm-non-trova-la-luce-del-soggiorno/</guid><category domain="https://blog.mornati.net/it/categories/smart-home/">Casa Intelligente e Home Assistant</category><description>Un LLM non conosce casa mia: legge quello che gli si dà, in una finestra limitata, e legge peggio quello che sta nel mezzo. In Home Assistant i nomi li scrivono le integrazioni, metà in inglese, e la stanza è quasi sempre registrata sul dispositivo, non sull&amp;rsquo;entità. Quanto costa dargli tutto, perché la ricerca per sottostringa sbaglia cinque volte su sei, e il banco di prova di 60 domande che farà da filo conduttore alla serie.</description><content:encoded><![CDATA[<p>Dici al tuo assistente: <strong>«Spegni la luce del soggiorno.»</strong> Lui chiama uno strumento di Home Assistant, la luce si spegne, tutti contenti. Nel mezzo, però, ha dovuto rispondere a una domanda tutt&rsquo;altro che ovvia: <strong>quale, tra le 4.782 cose che casa mia conosce, è «la luce del soggiorno»?</strong></p>
+<p>A casa mia la risposta si chiama <code>light.light_salon</code> (<em>salon</em> è il soggiorno in francese: vivo in Francia). Avrebbe potuto chiamarsi <code>light.hue_color_lamp_3</code>, oppure <code>switch.cave_02</code> (è il caso di una luce della mia cantina, collegata a un interruttore). Il modello non lo sa. Non conosce casa mia: conosce solo quello che gli si dà da leggere.</p>
+<p>Questa serie parte da questo problema molto concreto per spiegare tre idee che si incontrano ovunque appena si collega un LLM a dei dati: <strong>l&rsquo;ontologia</strong>, <strong>la ricerca vettoriale</strong> e <strong>la ricerca ibrida</strong>. Il terreno è casa mia e <a href="https://github.com/mmornati/hass-mcp"  target="_blank" rel="noreferrer">hass-mcp</a>, il server MCP per Home Assistant che mantengo, la cui versione 1.1 fa esattamente questo lavoro (<a href="https://blog.mornati.net/it/un-agente-che-legge-il-mio-home-assistant-mcp-in-locale/" >l&rsquo;ho presentata ieri</a>). Ogni articolo parte dalle basi e finisce con i numeri. Puoi fermarti alla fine di «In parole semplici»: avrai l&rsquo;essenziale.</p>
+<ol>
+<li><strong>Perché un LLM non trova la luce del soggiorno</strong> (questo articolo): il problema, e come si misura.</li>
+<li><strong>Una casa è un grafo</strong>: cos&rsquo;è un&rsquo;ontologia, e cosa cambia per la ricerca.</li>
+<li><strong>Cercare per significato</strong>: gli embedding, cosa trovano e cosa mancano.</li>
+<li><strong>Parole e significato</strong>: la ricerca ibrida, e il banco di prova completo.</li>
+</ol>
+
+<h2 class="relative group">In parole semplici
+    <div id="in-parole-semplici" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#in-parole-semplici" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Un LLM legge, non fruga
+    <div id="un-llm-legge-non-fruga" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#un-llm-legge-non-fruga" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Un modello di linguaggio non va a guardare dentro il tuo Home Assistant. Riceve testo, produce testo. Tutto quello che sa di casa tua in un dato momento è quello che si trova nella sua <strong>finestra di contesto</strong>: la conversazione, la descrizione degli strumenti che ha a disposizione, e quello che questi strumenti gli hanno restituito.</p>
+<p>Per questo esistono gli strumenti, e il protocollo che li trasporta, <strong>MCP</strong> (il Model Context Protocol, pubblicato da Anthropic a fine 2024). Il modello non fruga: chiede. «Cerca le entità che corrispondono a <em>luce del soggiorno</em>.» Un programma fa la ricerca e gli restituisce qualche riga. Il modello legge quelle righe, sceglie, e chiama lo strumento successivo («spegni <code>light.light_salon</code>»).</p>
+<pre class="not-prose mermaid">sequenceDiagram
+  participant T as Tu
+  participant L as LLM
+  participant S as Server MCP (hass-mcp)
+  participant H as Home Assistant
+  T->>L: «Spegni la luce del soggiorno»
+  L->>S: search_entities("luce del soggiorno")
+  S->>H: registri e stati
+  S-->>L: 10 risultati, ~1.000 token
+  L->>S: call_service(light.turn_off, light.light_salon)
+  S->>H: light.turn_off
+  L-->>T: «Fatto.»</pre><p>Tutto il problema sta nella freccia di mezzo: <strong>quelle dieci righe devono contenere quella giusta</strong>. Se l&rsquo;entità giusta non c&rsquo;è, il modello non può inventarla. Prenderà la meno peggio, o ti farà una domanda, o si scuserà. Il lavoro dello strumento di ricerca è trovare 10 righe giuste tra 4.782.</p>
+<p>In gergo si chiama <strong>recupero dell&rsquo;informazione</strong> (<em>retrieval</em>), ed è la «R» di <strong>RAG</strong> (<em>Retrieval-Augmented Generation</em>): prima di generare una risposta si vanno a cercare i pezzi di informazione giusti e li si mette sotto gli occhi del modello. Una casa connessa è un caso di scuola: tanti oggetti, nomi poco parlanti, e domande fatte nella lingua di tutti i giorni.</p>
+
+<h3 class="relative group">Perché non dargli tutto?
+    <div id="perché-non-dargli-tutto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#perch%c3%a9-non-dargli-tutto" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La tentazione è ovvia: se il modello vede solo quello che gli si dà, diamogli tutta la casa. Ho misurato cosa vuol dire a casa mia.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Cosa si dà al modello</th>
+					<th>Dimensione</th>
+					<th>Token (circa)</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Tutti gli stati, con i loro attributi (<code>/api/states</code>)</td>
+					<td>2,37 MB</td>
+					<td><strong>922.000</strong></td>
+			</tr>
+			<tr>
+					<td>Solo l&rsquo;identificativo, il nome e lo stato di ogni entità</td>
+					<td>574 KB</td>
+					<td>183.000</td>
+			</tr>
+			<tr>
+					<td>Una risposta di ricerca di hass-mcp (10 risultati)</td>
+					<td>da 2 a 3 KB</td>
+					<td><strong>da 700 a 1.000</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Un <strong>token</strong> è l&rsquo;unità in cui un modello legge il testo: grosso modo un pezzo di parola. Si paga a token, e la finestra di contesto ha un limite, spesso 200.000. La tabella completa quindi non ci sta. Anche la versione ridotta all&rsquo;osso, senza nessun attributo, ne occuperebbe quasi tutto lo spazio, a ogni domanda.</p>
+<p>E anche quando ci sta, non funziona bene. Nel 2023 alcuni ricercatori di Stanford hanno mostrato che un modello a cui si danno 20 documenti, di cui uno solo contiene la risposta, trova la risposta il <strong>75,8%</strong> delle volte quando quel documento è il primo, e il <strong>53,8%</strong> quando è nel mezzo. È meno del 56,1% che ottiene senza nessun documento. L&rsquo;articolo si intitola, appunto, <em>Lost in the Middle</em>. Annegare il modello di informazioni è quindi peggio che non dargli niente.</p>
+<p>Da qui il principio che guida tutta la serie: <strong>dare poco, ma giusto.</strong> Circa 1.000 token invece di 920.000, a patto che le righe giuste ci siano.</p>
+
+<h3 class="relative group">Perché è difficile in una casa
+    <div id="perché-è-difficile-in-una-casa" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#perch%c3%a9-%c3%a8-difficile-in-una-casa" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Trovare «la luce del soggiorno» sembra banale. Tre cose lo rendono difficile.</p>
+<p><strong>I nomi non sono i tuoi.</strong> Li scrivono le integrazioni, spesso in inglese, spesso a partire dal modello del dispositivo. Il mio sensore di umidità della cantina si chiama <code>sensor.temperature_sensor_cave_humidity</code>. E casa mia mescola francese e inglese: <em>cave</em> è la cantina, <em>salon</em> il soggiorno, <em>volets</em> le tapparelle.</p>
+<p><strong>Le parole della domanda non sono quelle del nome.</strong> Chiedi «la luce», il nome dice <code>light</code>. Chiedi «i faretti», il nome dice <code>salon_spot_01</code>. Chiedi «le tapparelle del soggiorno», il nome dice <code>cover.volets_salon</code>. Chiedi «dove fa freddo fuori», e la risposta giusta si chiama <code>binary_sensor.freezing_outside</code>: nessuna parola in comune.</p>
+<p><strong>La stanza non è dove la cerchi.</strong> In Home Assistant la stanza di un&rsquo;entità è quasi sempre registrata sul suo <strong>dispositivo</strong>. A casa mia 1.896 entità hanno una stanza. Per 1.880 di loro la stanza viene dal dispositivo, e solo 16 l&rsquo;hanno ricevuta direttamente. Uno strumento che guarda solo l&rsquo;entità e il suo stato non sa quasi mai dove si trova.</p>
+
+<h2 class="relative group">Sotto il cofano
+    <div id="sotto-il-cofano" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#sotto-il-cofano" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Cosa fa la ricerca più semplice
+    <div id="cosa-fa-la-ricerca-più-semplice" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-fa-la-ricerca-pi%c3%b9-semplice" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La maggior parte dei server MCP per Home Assistant offre una ricerca per <strong>sottostringa</strong>: si tengono le entità il cui identificativo o nome contiene il testo richiesto. È veloce (meno di un millisecondo) e perfettamente prevedibile. Se chiedi <code>salon</code>, avrai tutto quello che contiene <code>salon</code>.</p>
+<p>Ma un modello non chiede <code>salon</code>. Fa la domanda che gli è stata fatta, o una riformulazione: «luce del soggiorno». Nessun nome contiene questa stringa esatta, e la ricerca restituisce una lista vuota. Il modello può riprovare con altre parole, e lo fa spesso: <code>soggiorno</code>, poi <code>salon</code>, poi <code>light salon</code>. Ogni tentativo è un&rsquo;andata e ritorno, e ognuno costa tempo e token. E quando alla fine chiede <code>salon</code>, riceve 243 entità (casse, tapparelle, sensori, automazioni) senza sapere quale sia la luce.</p>
+
+<h3 class="relative group">Misurare invece di indovinare
+    <div id="misurare-invece-di-indovinare" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#misurare-invece-di-indovinare" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Per sapere se una ricerca è migliore di un&rsquo;altra servono domande e risposte giuste note in anticipo. Ho quindi costruito un <strong>banco di prova</strong> su una copia congelata di casa mia (presa il 12 dicembre 2026: 4 piani, 30 stanze, 598 dispositivi, 3.105 entità indicizzabili).</p>
+<ul>
+<li><strong>60 domande</strong>, in cinque famiglie: 10 <strong>nomi esatti</strong> («prise cave à vin», la presa della cantinetta), 14 <strong>stanza e tipo</strong> («humidité de la cave», umidità della cantina), 12 <strong>altre lingue</strong> (in inglese e in italiano, su una casa con nomi in francese e in inglese), 14 <strong>parafrasi</strong> («il bucato è asciutto?») e 10 <strong>comandi</strong> («spegni i faretti del soggiorno»). La maggior parte è in francese, la lingua in cui la mia famiglia parla alla casa.</li>
+<li><strong>Le risposte giuste</strong> sono state scelte leggendo i registri di Home Assistant, non guardando cosa trovava un motore. Poi, come nelle campagne di valutazione TREC, ho messo insieme i primi cinque risultati di ogni motore e riletto quelli che non erano nella lista. Questa rilettura ha aggiunto 36 risposte giuste che avevo dimenticato (le tre luci della cucina, per esempio), su 16 domande. Senza, un motore sarebbe stato penalizzato per aver trovato una risposta giusta che io non avevo visto.</li>
+<li><strong>Le misure</strong>: il primo risultato è giusto (<em>hit@1</em>)? C&rsquo;è una risposta giusta tra i primi cinque (<em>hit@5</em>)? E il <strong>MRR</strong> (<em>Mean Reciprocal Rank</em>): una domanda vale 1 se la prima risposta giusta è in testa, 1/2 se è seconda, 1/3 se è terza, 0 se non viene trovata, e si fa la media. Per un assistente che prende spesso il primo risultato, è la misura che conta.</li>
+<li><strong>I margini di errore</strong>: 60 domande sono poche. Ogni numero della serie ha un intervallo di confidenza al 95%, calcolato con il <em>bootstrap</em> (si estraggono a caso 60 domande tra le 60, con reinserimento, 10.000 volte, e si guarda quanto varia il risultato). Quando due motori sono a meno di 0,05 l&rsquo;uno dall&rsquo;altro, dirò che non so quale sia migliore.</li>
+</ul>
+
+<h2 class="relative group">I numeri
+    <div id="i-numeri" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#i-numeri" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il primo motore del banco è la ricerca per sottostringa.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Famiglia di domande</th>
+					<th>MRR della sottostringa</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Nomi esatti</td>
+					<td>1,00</td>
+			</tr>
+			<tr>
+					<td>Stanza e tipo</td>
+					<td>0,00</td>
+			</tr>
+			<tr>
+					<td>Altre lingue</td>
+					<td>0,00</td>
+			</tr>
+			<tr>
+					<td>Parafrasi</td>
+					<td>0,00</td>
+			</tr>
+			<tr>
+					<td>Comandi</td>
+					<td>0,00</td>
+			</tr>
+			<tr>
+					<td><strong>Le 60 domande</strong></td>
+					<td><strong>0,17</strong> (intervallo da 0,08 a 0,27)</td>
+			</tr>
+	</tbody>
+</table>
+<p>È netto: <strong>la sottostringa trova quello che nomini esattamente, e nient&rsquo;altro.</strong> Una domanda su sei. Le dieci che azzecca sono quelle in cui ho ricopiato un pezzo del nome. Appena la domanda somiglia a una vera frase, fallisce.</p>
+<p>All&rsquo;altro estremo, il motore attuale di hass-mcp (parole, un grafo della casa, un vocabolario multilingue e, come opzione, i vettori) ottiene un MRR di <strong>0,78</strong> sulle stesse domande, con la risposta giusta in testa tre volte su quattro. Per circa 1.000 token a risposta, e circa 190 millisecondi a ricerca sul mio portatile.</p>
+<p>I prossimi tre articoli smontano questo divario, pezzo per pezzo. Con una sorpresa: il pezzo che rende di più non è quello che ci si aspetta.</p>
+
+<h2 class="relative group">Da ricordare
+    <div id="da-ricordare" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#da-ricordare" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>Un LLM conosce di casa tua solo quello che uno strumento gli restituisce. <strong>La qualità della ricerca fissa il tetto della risposta.</strong></li>
+<li>Dargli tutto non funziona: 922.000 token a casa mia, e un modello che legge peggio il centro di un testo lungo.</li>
+<li>In Home Assistant i nomi li scrivono le macchine, e la stanza è quasi sempre sul dispositivo. Una ricerca che guarda solo il nome dell&rsquo;entità si perde quasi tutto.</li>
+<li>La ricerca per sottostringa risponde giusto a una domanda su sei. Si può misurare meglio di «sembra funzionare»: 60 domande, risposte verificate, e margini di errore.</li>
+</ul>
+<p><strong>Prossimo articolo, giovedì:</strong> una casa è un grafo. Cos&rsquo;è un&rsquo;ontologia, spiegata con piani, stanze e lampadine, e quanto rende in numeri.</p>
+
+<h2 class="relative group">Come è stato fatto
+    <div id="come-è-stato-fatto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#come-%c3%a8-stato-fatto" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Le dimensioni vengono da una lettura di <code>/api/states</code> su casa mia, il 12 dicembre 2026. I token sono contati con il tokenizer <code>o200k_base</code> di tiktoken. Quello di Claude è diverso, ma l&rsquo;ordine di grandezza è lo stesso. Il banco di prova è uno script Python che chiama il codice di hass-mcp 1.1.3 su una copia congelata dei registri, su un MacBook con chip M4. Le domande e le risposte giuste le ha scritte Claude a partire dai registri, e le ho rilette io. Il testo è stato scritto con Claude Code, e ogni numero viene da una misura fatta quel giorno.</p>
+
+<h2 class="relative group">Fonti
+    <div id="fonti" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#fonti" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>N. F. Liu et al., <a href="https://arxiv.org/abs/2307.03172"  target="_blank" rel="noreferrer"><em>Lost in the Middle: How Language Models Use Long Contexts</em></a>, TACL 12, 2024. Le cifre citate vengono dall&rsquo;esperimento a 20 documenti con GPT-3.5-Turbo.</li>
+<li>P. Lewis et al., <a href="https://arxiv.org/abs/2005.11401"  target="_blank" rel="noreferrer"><em>Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks</em></a>, NeurIPS 2020.</li>
+<li>Anthropic, <a href="https://www.anthropic.com/news/model-context-protocol"  target="_blank" rel="noreferrer"><em>Introducing the Model Context Protocol</em></a>, 25 novembre 2024.</li>
+<li>E. M. Voorhees, <a href="https://trec.nist.gov/pubs/trec8/papers/qa_report.pdf"  target="_blank" rel="noreferrer"><em>The TREC-8 Question Answering Track Report</em></a>, TREC-8, 1999 (definizione del MRR).</li>
+<li>B. Efron, R. J. Tibshirani, <em>An Introduction to the Bootstrap</em>, Chapman &amp; Hall, 1993.</li>
+<li>Home Assistant, <a href="https://www.home-assistant.io/blog/2024/04/03/release-20244/"  target="_blank" rel="noreferrer">i registri di entità, dispositivi, stanze e piani</a> (piani ed etichette dalla 2024.4).</li>
+<li><a href="https://github.com/mmornati/hass-mcp"  target="_blank" rel="noreferrer">hass-mcp</a> e la sua <a href="https://mmornati.github.io/hass-mcp/home-search/"  target="_blank" rel="noreferrer">documentazione sulla ricerca</a>.</li>
+</ul>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/it/perche-un-llm-non-trova-la-luce-del-soggiorno/cover.jpg"/></item><item><title>Come il RAG può tagliare dell'80% i costi dell'IA per programmare</title><link>https://blog.mornati.net/it/come-il-rag-puo-tagliare-dell80-i-costi-dellia-per-programmare/</link><pubDate>Sat, 17 Jan 2026 16:30:08 +0000</pubDate><guid>https://blog.mornati.net/it/come-il-rag-puo-tagliare-dell80-i-costi-dellia-per-programmare/</guid><category domain="https://blog.mornati.net/it/categories/ai-coding-agents/">IA e Agenti di Codice IA</category><description/><content:encoded><![CDATA[
+<h2 class="relative group">Il costo nascosto degli assistenti di programmazione
+    <div id="il-costo-nascosto-degli-assistenti-di-programmazione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-costo-nascosto-degli-assistenti-di-programmazione" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Se usate assistenti come GitHub Copilot, Cursor o Claude, forse non vi rendete conto di quanto spendete in contesto. Ogni volta che la vostra IA deve capire il vostro codice, consuma <strong>token</strong>: la moneta dei grandi modelli linguistici (LLM).</p>
+<p><strong>Ma cosa sono, esattamente, i token?</strong></p>
+<p>Pensate ai token come alle &ldquo;parole&rdquo; che i modelli capiscono. Non sono proprio parole, ma pezzi di testo:</p>
+<ul>
+<li><code>&quot;Hello, world!&quot;</code> = 4 token</li>
+<li>Un file Python di 500 righe ≈ 2.000-4.000 token</li>
+<li>Tutto il vostro codice? Potenzialmente centinaia di migliaia di token</li>
+</ul>
+<p>E qui arriva il bello: <strong>pagate per ogni token</strong>. Con GPT-4o sono 2,50 $ per milione di token in input e 10 $ per milione in output. Il conto sale in fretta.</p>
+<hr>
+
+<h2 class="relative group">Il problema: il contesto tradizionale costa caro
+    <div id="il-problema-il-contesto-tradizionale-costa-caro" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-problema-il-contesto-tradizionale-costa-caro" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Quando un assistente deve capire il vostro codice, di solito fa una di queste cose:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Metodo</th>
+					<th>Costo in token</th>
+					<th>Problema</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Leggere file interi</td>
+					<td>1.000-10.000+ token/file</td>
+					<td>La maggior parte del contenuto non serve</td>
+			</tr>
+			<tr>
+					<td>Cercare con grep</td>
+					<td>Variabile</td>
+					<td>Nessuna comprensione semantica</td>
+			</tr>
+			<tr>
+					<td>Incollare il codice a mano</td>
+					<td>Lavoro per l&rsquo;utente</td>
+					<td>Soggetto a errori, incompleto</td>
+			</tr>
+			<tr>
+					<td>Caricare tutto il codice</td>
+					<td>50.000-500.000+ token</td>
+					<td>Supera quasi tutte le finestre di contesto</td>
+			</tr>
+	</tbody>
+</table>
+<p><strong>Un esempio reale</strong>: per capire come funziona una funzione di ricerca in un progetto, un&rsquo;IA potrebbe dover leggere:</p>
+<ul>
+<li><code>server.py</code> (1.405 righe → <strong>10.270 token</strong>)</li>
+<li><code>database.py</code> (554 righe → <strong>3.514 token</strong>)</li>
+</ul>
+<p>Sono <strong>13.784 token</strong> solo per trovare qualche funzione pertinente.</p>
+<hr>
+
+<h2 class="relative group">La soluzione: il RAG (Retrieval-Augmented Generation)
+    <div id="la-soluzione-il-rag-retrieval-augmented-generation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-soluzione-il-rag-retrieval-augmented-generation" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il RAG è una tecnica che recupera solo le informazioni pertinenti prima di inviarle all&rsquo;IA. Invece di rovesciare file interi nel contesto, il RAG:</p>
+<ol>
+<li><strong>Indicizza in anticipo</strong> il vostro codice in blocchi semantici, i <em>chunk</em> (funzioni, classi, sezioni di documentazione)</li>
+<li><strong>Cerca</strong> i blocchi più pertinenti con la similarità tra vettori</li>
+<li><strong>Restituisce solo quello che serve</strong> (di solito 500-2.000 caratteri per risultato)</li>
+</ol>
+<p><strong>Lo stesso esempio con il RAG</strong>:</p>
+<ul>
+<li>Ricerca di &ldquo;search semantic similarity&rdquo; → restituisce 5 blocchi mirati</li>
+<li>Costo: <strong>1.679 token</strong> (contro 13.784)</li>
+<li><strong>Risparmio: 87,8%</strong></li>
+</ul>
+<hr>
+
+<h2 class="relative group">Risultati reali del benchmark
+    <div id="risultati-reali-del-benchmark" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#risultati-reali-del-benchmark" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ho scritto uno <a href="https://github.com/mmornati/nexus-dev/blob/main/scripts/benchmark_rag_efficiency.py"  target="_blank" rel="noreferrer">script di benchmark</a> per misurare il risparmio di token con <strong>vere ricerche RAG</strong> su un codice indicizzato.</p>
+
+<h3 class="relative group">Risultati verificati (vere ricerche RAG)
+    <div id="risultati-verificati-vere-ricerche-rag" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#risultati-verificati-vere-ricerche-rag" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Questi risultati vengono da <strong>vere ricerche semantiche</strong> nel database indicizzato del progetto nexus-dev:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Caso di prova</th>
+					<th>Senza RAG</th>
+					<th>Con RAG</th>
+					<th>Risparmio</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Trovare la funzione di embedding</td>
+					<td>3.883 token</td>
+					<td>575 token</td>
+					<td><strong>85,2%</strong></td>
+			</tr>
+			<tr>
+					<td>Capire il flusso di ricerca</td>
+					<td>13.784 token</td>
+					<td>1.679 token</td>
+					<td><strong>87,8%</strong></td>
+			</tr>
+			<tr>
+					<td>Come funziona la suddivisione in blocchi</td>
+					<td>2.264 token</td>
+					<td>551 token</td>
+					<td><strong>75,7%</strong></td>
+			</tr>
+			<tr>
+					<td>Instradamento del gateway MCP</td>
+					<td>5.064 token</td>
+					<td>2.958 token</td>
+					<td><strong>41,6%</strong></td>
+			</tr>
+			<tr>
+					<td>Sistema di registrazione delle lezioni</td>
+					<td>13.784 token</td>
+					<td>1.664 token</td>
+					<td><strong>87,9%</strong></td>
+			</tr>
+			<tr>
+					<td><strong>Totale</strong></td>
+					<td><strong>38.779 token</strong></td>
+					<td><strong>7.427 token</strong></td>
+					<td><strong>80,8%</strong></td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p><strong>Nota</strong>: il caso &ldquo;instradamento del gateway MCP&rdquo; mostra un risparmio più basso (41,6%) perché la ricerca RAG ha restituito un unico blocco grande (2.174 token). L&rsquo;efficacia del RAG dipende quindi da come viene suddiviso il codice: funzioni più piccole e mirate fanno risparmiare di più.</p>
+</blockquote>
+<h3 class="relative group">Cosa restituisce davvero la ricerca RAG
+    <div id="cosa-restituisce-davvero-la-ricerca-rag" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cosa-restituisce-davvero-la-ricerca-rag" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Per &ldquo;Trovare la funzione di embedding&rdquo;, invece delle 585 righe di <code>embeddings.py</code>, il RAG restituisce:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">🔍 embed: 55 token          (funzione di embedding principale)
+</span></span><span class="line"><span class="cl">🔍 embed_batch: 207 token   (elaborazione in blocco)  
+</span></span><span class="line"><span class="cl">🔍 embed: 59 token          (implementazione alternativa)
+</span></span><span class="line"><span class="cl">🔍 _get_embedder: 92 token  (funzione factory)
+</span></span><span class="line"><span class="cl">🔍 embed: 162 token         (un&#39;altra variante)
+</span></span><span class="line"><span class="cl">─────────────────────────────
+</span></span><span class="line"><span class="cl">Totale: 575 token (contro 3.883 per il file intero)</span></span></code></pre></div></div>
+
+<h3 class="relative group">Impatto sui costi
+    <div id="impatto-sui-costi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#impatto-sui-costi" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Con i prezzi di GPT-4o (2,50 $/1M token in input):</p>
+<table>
+	<thead>
+			<tr>
+					<th>Metrica</th>
+					<th>Senza RAG</th>
+					<th>Con RAG</th>
+					<th>Risparmio mensile*</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Per attività (media dei 5 casi di prova)</td>
+					<td>7.756 token</td>
+					<td>1.485 token</td>
+					<td>—</td>
+			</tr>
+			<tr>
+					<td>Per sessione (10 attività)</td>
+					<td>~78K token</td>
+					<td>~15K token</td>
+					<td>—</td>
+			</tr>
+			<tr>
+					<td>200 sessioni/mese</td>
+					<td>15,5M token</td>
+					<td>3,0M token</td>
+					<td>—</td>
+			</tr>
+			<tr>
+					<td><strong>Costo mensile</strong></td>
+					<td><strong>39 $</strong></td>
+					<td><strong>7 $</strong></td>
+					<td><strong>31 $/mese</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>*Ipotizzando 200 sessioni di sviluppo al mese, con 10 recuperi di contesto ciascuna</p>
+<p><em>Correzione del 31 dicembre 2026: una prima versione di questa tabella contava il totale dei cinque casi di prova come una sola attività, e annunciava 157 $ al mese.</em></p>
+<hr>
+
+<h2 class="relative group">Come funziona il RAG (per i non esperti)
+    <div id="come-funziona-il-rag-per-i-non-esperti" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#come-funziona-il-rag-per-i-non-esperti" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ecco il RAG spiegato senza gergo:</p>
+
+<h3 class="relative group">Passo 1: l&rsquo;indicizzazione (una volta sola)
+    <div id="passo-1-lindicizzazione-una-volta-sola" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-1-lindicizzazione-una-volta-sola" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Il vostro codice            Database vettoriale
+</span></span><span class="line"><span class="cl">┌─────────────────┐         ┌─────────────────┐
+</span></span><span class="line"><span class="cl">│ def login():    │         │ [0.12, 0.45...] │ ← &#34;funzione di login&#34;
+</span></span><span class="line"><span class="cl">│   check_auth()  │   →     │ [0.33, 0.21...] │ ← &#34;autenticazione&#34;
+</span></span><span class="line"><span class="cl">│   ...           │         │ [0.67, 0.89...] │ ← &#34;sessione utente&#34;
+</span></span><span class="line"><span class="cl">└─────────────────┘         └─────────────────┘</span></span></code></pre></div></div>
+<p>Ogni funzione, classe e sezione di documentazione viene convertita in un <strong>vettore</strong>: una lista di numeri che ne rappresenta il significato. Concetti simili hanno vettori simili.</p>
+
+<h3 class="relative group">Passo 2: la ricerca (a ogni domanda)
+    <div id="passo-2-la-ricerca-a-ogni-domanda" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-2-la-ricerca-a-ogni-domanda" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Quando chiedete &ldquo;come funziona l&rsquo;autenticazione?&rdquo;, il RAG:</p>
+<ol>
+<li>Converte la domanda in un vettore</li>
+<li>Trova nel database i vettori più simili</li>
+<li>Restituisce i blocchi di codice corrispondenti</li>
+</ol>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Domanda: &#34;autenticazione&#34;
+</span></span><span class="line"><span class="cl">   ↓
+</span></span><span class="line"><span class="cl">Vettore: [0.35, 0.22, ...]
+</span></span><span class="line"><span class="cl">   ↓
+</span></span><span class="line"><span class="cl">Corrispondenza: funzione login() (similarità: 0.92)
+</span></span><span class="line"><span class="cl">   ↓
+</span></span><span class="line"><span class="cl">Risultato: solo le 50 righe pertinenti, non il file intero</span></span></code></pre></div></div>
+
+<h3 class="relative group">Passo 3: la risposta dell&rsquo;IA
+    <div id="passo-3-la-risposta-dellia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-3-la-risposta-dellia" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;IA riceve solo i blocchi pertinenti, risponde alla domanda, e voi risparmiate token.</p>
+<hr>
+
+<h2 class="relative group">Strumenti per misurare i vostri token
+    <div id="strumenti-per-misurare-i-vostri-token" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#strumenti-per-misurare-i-vostri-token" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">LiteLLM (gratuito, open source)
+    <div id="litellm-gratuito-open-source" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#litellm-gratuito-open-source" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p><a href="https://github.com/BerriAI/litellm"  target="_blank" rel="noreferrer">LiteLLM</a> è un proxy open source che registra ogni richiesta agli LLM, con il numero di token e il costo.</p>
+<p><strong>Configurazione rapida:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Installazione</span>
+</span></span><span class="line"><span class="cl">pip install litellm
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Avvio come proxy</span>
+</span></span><span class="line"><span class="cl">litellm --model openai/gpt-4o --port <span class="m">4000</span></span></span></code></pre></div></div>
+<p>Poi fate puntare i vostri strumenti IA a <code>http://localhost:4000</code> invece che direttamente all&rsquo;API di OpenAI. LiteLLM registra:</p>
+<ul>
+<li>Numero di token in input e in output</li>
+<li>Costo per richiesta</li>
+<li>Latenza</li>
+</ul>
+<p><strong>Vedere la dashboard:</strong></p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">litellm --config config.yaml --detailed_debug
+</span></span><span class="line"><span class="cl"><span class="c1"># Dashboard: http://localhost:4000/ui</span></span></span></code></pre></div></div>
+
+<h3 class="relative group">La dashboard di OpenAI
+    <div id="la-dashboard-di-openai" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-dashboard-di-openai" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Se usate direttamente OpenAI, nella vostra <a href="https://platform.openai.com/usage"  target="_blank" rel="noreferrer">dashboard di utilizzo</a> trovate il consumo giornaliero di token.</p>
+<hr>
+
+<h2 class="relative group">Mettere in pratica il RAG sul vostro codice
+    <div id="mettere-in-pratica-il-rag-sul-vostro-codice" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#mettere-in-pratica-il-rag-sul-vostro-codice" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Opzione 1: Nexus-Dev (server MCP)
+    <div id="opzione-1-nexus-dev-server-mcp" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#opzione-1-nexus-dev-server-mcp" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p><a href="https://github.com/mmornati/nexus-dev"  target="_blank" rel="noreferrer">Nexus-Dev</a> è un progetto open source che offre il RAG come server MCP (Model Context Protocol). Funziona con Cursor, Copilot, Antigravity e altri strumenti compatibili con MCP.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Installazione</span>
+</span></span><span class="line"><span class="cl">pip install nexus-dev
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Inizializzazione del progetto</span>
+</span></span><span class="line"><span class="cl"><span class="nb">cd</span> your-project
+</span></span><span class="line"><span class="cl">nexus-init --project-name <span class="s2">&#34;my-project&#34;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Indicizzazione del codice</span>
+</span></span><span class="line"><span class="cl">nexus-index src/ docs/ -r</span></span></code></pre></div></div>
+<p>Ora il vostro assistente può usare la ricerca semantica invece di leggere file interi.</p>
+
+<h3 class="relative group">Opzione 2: LangChain + database vettoriale
+    <div id="opzione-2-langchain--database-vettoriale" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#opzione-2-langchain--database-vettoriale" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Per un&rsquo;implementazione su misura, usate LangChain con un database vettoriale come LanceDB, Pinecone o ChromaDB:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="kn">from</span> <span class="nn">langchain.embeddings</span> <span class="kn">import</span> <span class="n">OpenAIEmbeddings</span>
+</span></span><span class="line"><span class="cl"><span class="kn">from</span> <span class="nn">langchain.vectorstores</span> <span class="kn">import</span> <span class="n">LanceDB</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Indicizzazione del codice</span>
+</span></span><span class="line"><span class="cl"><span class="n">embeddings</span> <span class="o">=</span> <span class="n">OpenAIEmbeddings</span><span class="p">()</span>
+</span></span><span class="line"><span class="cl"><span class="n">vectorstore</span> <span class="o">=</span> <span class="n">LanceDB</span><span class="o">.</span><span class="n">from_documents</span><span class="p">(</span><span class="n">documents</span><span class="p">,</span> <span class="n">embeddings</span><span class="p">)</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Ricerca</span>
+</span></span><span class="line"><span class="cl"><span class="n">results</span> <span class="o">=</span> <span class="n">vectorstore</span><span class="o">.</span><span class="n">similarity_search</span><span class="p">(</span><span class="s2">&#34;funzione di autenticazione&#34;</span><span class="p">,</span> <span class="n">k</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span></span></span></code></pre></div></div>
+<hr>
+
+<h2 class="relative group">Quando NON usare il RAG
+    <div id="quando-non-usare-il-rag" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#quando-non-usare-il-rag" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il RAG non è sempre la scelta migliore:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Situazione</th>
+					<th>Approccio migliore</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>File piccoli (&lt;100 righe)</td>
+					<td>Leggere direttamente il file</td>
+			</tr>
+			<tr>
+					<td>Serve tutto il contesto (refactoring)</td>
+					<td>Leggere il file intero</td>
+			</tr>
+			<tr>
+					<td>Domande una tantum</td>
+					<td>Va bene il copia e incolla</td>
+			</tr>
+			<tr>
+					<td>Nessuna similarità semantica (file di configurazione)</td>
+					<td>Grep/find funzionano meglio</td>
+			</tr>
+	</tbody>
+</table>
+<p>Il RAG dà il meglio quando:</p>
+<ul>
+<li>✅ Avete un codice di grandi dimensioni (&gt;10K righe)</li>
+<li>✅ Fate spesso domande sullo stesso codice</li>
+<li>✅ Vi servono conoscenze comuni a più progetti</li>
+<li>✅ Volete ridurre i costi ricorrenti</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Un gateway MCP per raggruppare gli strumenti
+    <div id="un-gateway-mcp-per-raggruppare-gli-strumenti" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#un-gateway-mcp-per-raggruppare-gli-strumenti" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Oltre al RAG per la ricerca nel codice, c&rsquo;è un altro modo per risparmiare token: <strong>raggruppare gli strumenti</strong>.</p>
+
+<h3 class="relative group">Il problema: le definizioni degli strumenti costano
+    <div id="il-problema-le-definizioni-degli-strumenti-costano" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-problema-le-definizioni-degli-strumenti-costano" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Ogni strumento MCP esposto a un&rsquo;IA consuma token nel prompt di sistema. Ogni definizione contiene:</p>
+<ul>
+<li>Nome e descrizione (~20-50 token)</li>
+<li>Schemi dei parametri con tipi e descrizioni (~50-150 token)</li>
+</ul>
+<p>Con più server MCP, il conto sale in fretta:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Server</th>
+					<th>Strumenti</th>
+					<th>Token nel prompt di sistema</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Solo GitHub</td>
+					<td>10</td>
+					<td>1.508</td>
+			</tr>
+			<tr>
+					<td>+ Home Assistant</td>
+					<td>18</td>
+					<td>2.278</td>
+			</tr>
+			<tr>
+					<td>+ Filesystem</td>
+					<td>26</td>
+					<td>2.892</td>
+			</tr>
+			<tr>
+					<td>+ Database + Slack</td>
+					<td>36</td>
+					<td><strong>3.678</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>E c&rsquo;è un limite rigido: <strong>VS Code e OpenAI accettano al massimo 128 strumenti per richiesta</strong>.</p>
+
+<h3 class="relative group">La soluzione: tutto dietro un gateway
+    <div id="la-soluzione-tutto-dietro-un-gateway" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-soluzione-tutto-dietro-un-gateway" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Invece di esporre direttamente tutti i 36 strumenti, il gateway di nexus-dev espone solo <strong>3 meta-strumenti</strong>:</p>
+<ol>
+<li><code>search_tools</code> - Trova gli strumenti da una descrizione in linguaggio naturale</li>
+<li><code>get_tool_schema</code> - Restituisce i dettagli completi dei parametri di uno strumento</li>
+<li><code>invoke_tool</code> - Esegue qualsiasi strumento dei server collegati</li>
+</ol>
+
+<h3 class="relative group">Risultati del benchmark
+    <div id="risultati-del-benchmark" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#risultati-del-benchmark" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<table>
+	<thead>
+			<tr>
+					<th>Metrica</th>
+					<th>Esposizione diretta</th>
+					<th>Gateway</th>
+					<th>Riduzione</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Strumenti nel prompt</td>
+					<td>36</td>
+					<td>3</td>
+					<td>33 in meno</td>
+			</tr>
+			<tr>
+					<td>Token per richiesta</td>
+					<td>3.678</td>
+					<td>486</td>
+					<td><strong>86,8%</strong></td>
+			</tr>
+	</tbody>
+</table>
+
+<h3 class="relative group">Il compromesso
+    <div id="il-compromesso" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-compromesso" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Il gateway non è gratis: serve una chiamata in più per scoprire gli strumenti:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Tradizionale: [Richiesta con 36 strumenti] → Risposta
+</span></span><span class="line"><span class="cl">Gateway:      [Richiesta con 3 strumenti] → search_tools → invoke_tool → Risposta</span></span></code></pre></div></div>
+<p><strong>Quando conviene il gateway?</strong></p>
+<ul>
+<li>✅ Più di ~10 strumenti in totale (punto di pareggio)</li>
+<li>✅ Strumenti che non usate a ogni richiesta</li>
+<li>✅ Vi avvicinate al limite di 128 strumenti</li>
+<li>❌ Solo 2-3 strumenti usati spesso (l&rsquo;esposizione diretta è più semplice)</li>
+</ul>
+
+<h3 class="relative group">Eseguire il benchmark
+    <div id="eseguire-il-benchmark" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#eseguire-il-benchmark" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">python scripts/benchmark_gateway_tools.py --servers github,homeassistant,filesystem</span></span></code></pre></div></div>
+
+<h2 class="relative group">L&rsquo;impatto in numeri
+    <div id="limpatto-in-numeri" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#limpatto-in-numeri" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Risparmio per richiesta
+    <div id="risparmio-per-richiesta" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#risparmio-per-richiesta" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li><strong>3.192 token risparmiati</strong> per richiesta</li>
+<li>A 2,50 $/1M token (input di GPT-4o): <strong>0,00798 $</strong> per richiesta</li>
+</ul>
+
+<h3 class="relative group">Risparmio per sessione (100 richieste/sessione)
+    <div id="risparmio-per-sessione-100-richiestesessione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#risparmio-per-sessione-100-richiestesessione" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Token risparmiati: 319.200</li>
+<li>Costo risparmiato: 0,798 $</li>
+</ul>
+
+<h3 class="relative group">Risparmio mensile (1000 sessioni × 100 richieste)
+    <div id="risparmio-mensile-1000-sessioni--100-richieste" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#risparmio-mensile-1000-sessioni--100-richieste" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>Token risparmiati: 319.200.000</li>
+<li>Costo risparmiato: 798 $</li>
+</ul>
+<hr>
+
+<h2 class="relative group">Da ricordare
+    <div id="da-ricordare" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#da-ricordare" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li><strong>Il costo dei token sale in fretta</strong>: leggere direttamente i file può consumare fino a 8 volte più token del necessario</li>
+<li><strong>Il RAG riduce il costo del contesto di oltre l'80%</strong>: restituisce solo i blocchi pertinenti</li>
+<li><strong>Le definizioni degli strumenti sono costi nascosti</strong>: 36 strumenti esposti = 3.678 token a ogni richiesta</li>
+<li><strong>Il gateway fa risparmiare l'86%</strong>: da 36 strumenti a 3 meta-strumenti = un risparmio enorme</li>
+<li><strong>Misurate prima di ottimizzare</strong>: usate gli script di benchmark sulla vostra configurazione reale</li>
+<li><strong>Ci sono dei compromessi</strong>: il gateway aggiunge chiamate di scoperta, ma alleggerisce ogni richiesta</li>
+</ol>
+<hr>
+
+<h2 class="relative group">Provate voi stessi
+    <div id="provate-voi-stessi" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#provate-voi-stessi" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li>
+<p><strong>Clonate lo script di benchmark</strong>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">git clone https://github.com/mmornati/nexus-dev.git
+</span></span><span class="line"><span class="cl"><span class="nb">cd</span> nexus-dev
+</span></span><span class="line"><span class="cl">pip install tiktoken
+</span></span><span class="line"><span class="cl">python scripts/benchmark_rag_efficiency.py --project-dir .</span></span></code></pre></div></div>
+</li>
+<li>
+<p><strong>Configurate LiteLLM</strong> per seguire il vostro consumo attuale di token</p>
+</li>
+<li>
+<p><strong>Mettete in pratica il RAG</strong> con Nexus-Dev o con lo stack che preferite</p>
+</li>
+<li>
+<p><strong>Confrontate i costi prima e dopo</strong> nell&rsquo;arco di un mese</p>
+</li>
+</ol>
+<hr>
+
+<h2 class="relative group">Risorse
+    <div id="risorse" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#risorse" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li><a href="https://github.com/mmornati/nexus-dev"  target="_blank" rel="noreferrer">Nexus-Dev su GitHub</a> - RAG open source per gli assistenti di programmazione</li>
+<li><a href="https://github.com/BerriAI/litellm"  target="_blank" rel="noreferrer">LiteLLM</a> - Proxy LLM open source con monitoraggio dei costi</li>
+<li><a href="https://platform.openai.com/tokenizer"  target="_blank" rel="noreferrer">OpenAI Tokenizer</a> - Contatore visuale di token</li>
+<li><a href="https://github.com/openai/tiktoken"  target="_blank" rel="noreferrer">Tiktoken</a> - Libreria Python per contare i token</li>
+</ul>
+<hr>
+<p><em>Avete domande o volete condividere i risultati dei vostri benchmark? Aprite una issue su</em> <a href="https://github.com/mmornati/nexus-dev/issues"  target="_blank" rel="noreferrer"><em>GitHub</em></a> <em>o scrivetemi su</em> <a href="https://mastodon.social/@mmornati"  target="_blank" rel="noreferrer"><em>Mastodon</em></a><em>.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/how-rag-can-cut-your-ai-coding-costs-by-80/cover.jpg"/></item><item><title>Basta ripetersi con l'IA: come ho costruito un RAG locale per gli assistenti di programmazione</title><link>https://blog.mornati.net/it/basta-ripetersi-con-lia-un-rag-locale-per-gli-assistenti-di-programmazione/</link><pubDate>Sun, 11 Jan 2026 21:40:36 +0000</pubDate><guid>https://blog.mornati.net/it/basta-ripetersi-con-lia-un-rag-locale-per-gli-assistenti-di-programmazione/</guid><category domain="https://blog.mornati.net/it/categories/ai-coding-agents/">IA e Agenti di Codice IA</category><description/><content:encoded><![CDATA[<p>Se mi seguite, sapete che sono un grande fan degli assistenti di programmazione con l&rsquo;IA. Li uso ogni giorno (GitHub Copilot, Cursor, Claude) e hanno davvero trasformato il mio modo di scrivere codice. Ma c&rsquo;è una cosa che mi frustra da mesi: <strong>questi assistenti non hanno memoria</strong>.</p>
+<p>Ogni volta che inizio una nuova sessione, il mio assistente deve imparare di nuovo il mio codice. Legge i file, mi fa le stesse domande e brucia token solo per capire un contesto che ieri conosceva già. È come lavorare con un collega brillante che ogni notte perde la memoria.</p>
+<p>Così ho costruito <a href="https://github.com/mmornati/nexus-dev"  target="_blank" rel="noreferrer">Nexus-Dev</a>, un sistema RAG locale e open source che dà agli agenti IA una memoria persistente.</p>
+
+<h2 class="relative group">Cos&rsquo;è il RAG? (per chi è nuovo nell&rsquo;IA)
+    <div id="cosè-il-rag-per-chi-è-nuovo-nellia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cos%c3%a8-il-rag-per-chi-%c3%a8-nuovo-nellia" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Prima di cominciare, chiariamo qualche termine:</p>
+<p>Il <strong>RAG (Retrieval-Augmented Generation)</strong> è una tecnica in cui, invece di dare in pasto all&rsquo;IA un documento intero, conservate le informazioni in un database consultabile e recuperate solo i pezzi pertinenti quando servono. È come dare all&rsquo;IA un indice intelligente del vostro codice, invece di farle leggere tutto.</p>
+<p>L&rsquo;<strong>MCP (Model Context Protocol)</strong> è uno standard aperto introdotto da Anthropic che permette agli agenti IA di collegarsi a strumenti e fonti di dati esterne. Se avete usato GitHub Copilot, Cursor o Claude con dei plugin, state già usando MCP.</p>
+<p>Gli <strong>embedding</strong> sono rappresentazioni numeriche del testo che ne catturano il significato. Testi simili hanno embedding simili, e questo permette la ricerca semantica: trovare contenuti dal significato, non solo dalle parole chiave.</p>
+
+<h2 class="relative group">Il problema: gli agenti IA soffrono di amnesia
+    <div id="il-problema-gli-agenti-ia-soffrono-di-amnesia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-problema-gli-agenti-ia-soffrono-di-amnesia" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Nessuna memoria tra una sessione e l&rsquo;altra
+    <div id="nessuna-memoria-tra-una-sessione-e-laltra" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#nessuna-memoria-tra-una-sessione-e-laltra" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Quando chiudete l&rsquo;IDE e lo riaprite il giorno dopo, il vostro assistente ha dimenticato tutto. Non ricorda le decisioni di architettura che avete preso, i bug che avete corretto insieme, le convenzioni del vostro codice.</p>
+
+<h3 class="relative group">Il consumo di token si accumula
+    <div id="il-consumo-di-token-si-accumula" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-consumo-di-token-si-accumula" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>A ogni sessione, l&rsquo;IA deve &ldquo;scaldarsi&rdquo; rileggendo il vostro codice. Questo consuma token, e i token costano. Le ricerche mostrano che dare <em>più</em> contesto agli agenti IA può addirittura <em>peggiorarne</em> i risultati: la precisione può scendere parecchio (dall'87% al 54%) per il sovraccarico di contesto.</p>
+
+<h3 class="relative group">Le soluzioni esistenti sono nel cloud
+    <div id="le-soluzioni-esistenti-sono-nel-cloud" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#le-soluzioni-esistenti-sono-nel-cloud" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Diverse soluzioni affrontano questo problema:</p>
+<ul>
+<li><a href="https://qodo.ai"  target="_blank" rel="noreferrer"><strong>Qodo</strong></a>: analisi del codice basata su RAG (proprietaria)</li>
+<li><a href="https://getzep.com"  target="_blank" rel="noreferrer"><strong>Zep</strong></a> e <a href="https://pieces.app"  target="_blank" rel="noreferrer"><strong>Pieces</strong></a>: piattaforme di memoria per agenti (nel cloud)</li>
+</ul>
+<p>Ma io volevo qualcosa di <strong>locale</strong> (il mio codice non lascia mai la mia macchina), di <strong>open source</strong> (controllo io lo stack) e di <strong>comune a tutti i progetti</strong> (quello che si impara in un progetto aiuta gli altri).</p>
+
+<h2 class="relative group">La soluzione: come funziona Nexus-Dev
+    <div id="la-soluzione-come-funziona-nexus-dev" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-soluzione-come-funziona-nexus-dev" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Indicizzazione: il codice passa dal chunker e dagli embedding fino a LanceDB. Ricerca: la domanda diventa un embedding e LanceDB restituisce i risultati pertinenti"
+    src="https://blog.mornati.net/images/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/00-f7da345c-9802-4c97-b9ce-ff21a30218e3.png"
+    ></figure>
+<p>Il diagramma mostra i due flussi principali:</p>
+<ul>
+<li><strong>Indicizzazione (flusso in alto)</strong>: codice sorgente → chunker → embedding → LanceDB</li>
+<li><strong>Ricerca (flusso in basso)</strong>: domanda → embedding → LanceDB → risultati pertinenti</li>
+</ul>
+
+<h3 class="relative group">Passo 1: una suddivisione che capisce il linguaggio
+    <div id="passo-1-una-suddivisione-che-capisce-il-linguaggio" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-1-una-suddivisione-che-capisce-il-linguaggio" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La prima intuizione è che <strong>dividere il testo in modo ingenuo non funziona con il codice</strong>. Tagliare una funzione a metà ne distrugge il significato.</p>
+<p>Nexus-Dev usa invece <a href="https://tree-sitter.github.io/tree-sitter/"  target="_blank" rel="noreferrer">tree-sitter</a> per trasformare il codice in un albero sintattico astratto (AST) ed estrarne le unità semantiche: funzioni, classi e metodi.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="c1"># Ogni chunk contiene metadati ricchi per una ricerca migliore</span>
+</span></span><span class="line"><span class="cl"><span class="nd">@dataclass</span>
+</span></span><span class="line"><span class="cl"><span class="k">class</span> <span class="nc">CodeChunk</span><span class="p">:</span>
+</span></span><span class="line"><span class="cl">    <span class="n">content</span><span class="p">:</span> <span class="nb">str</span>           <span class="c1"># Il codice vero e proprio</span>
+</span></span><span class="line"><span class="cl">    <span class="n">chunk_type</span><span class="p">:</span> <span class="n">ChunkType</span>  <span class="c1"># function, class, method</span>
+</span></span><span class="line"><span class="cl">    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span>              <span class="c1"># es. &#34;authenticate_user&#34;</span>
+</span></span><span class="line"><span class="cl">    <span class="n">docstring</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>  <span class="c1"># La documentazione aiuta la ricerca!</span>
+</span></span><span class="line"><span class="cl">    <span class="n">signature</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>  <span class="c1"># Firma della funzione</span>
+</span></span><span class="line"><span class="cl">    <span class="n">start_line</span><span class="p">:</span> <span class="nb">int</span>        <span class="c1"># Posizione precisa</span>
+</span></span><span class="line"><span class="cl">    <span class="n">end_line</span><span class="p">:</span> <span class="nb">int</span></span></span></code></pre></div></div>
+<p>Linguaggi supportati: Python, JavaScript/TypeScript, Java e Markdown/RST per la documentazione.</p>
+
+<h3 class="relative group">Passo 2: embedding di più fornitori
+    <div id="passo-2-embedding-di-più-fornitori" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-2-embedding-di-pi%c3%b9-fornitori" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Gli embedding convertono i pezzi di codice in vettori che ne catturano il significato. Nexus-Dev supporta diversi fornitori:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Fornitore</th>
+					<th>Ideale per</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><strong>OpenAI</strong></td>
+					<td>Configurazione facile, uso generico</td>
+			</tr>
+			<tr>
+					<td><strong>Ollama</strong></td>
+					<td>Privacy, uso offline, gratuito</td>
+			</tr>
+			<tr>
+					<td><strong>Google/AWS</strong></td>
+					<td>Ambienti aziendali</td>
+			</tr>
+			<tr>
+					<td><strong>Voyage AI</strong></td>
+					<td>La migliore qualità per il RAG</td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p>⚠️ <strong>Importante</strong>: gli embedding non si possono trasferire da un fornitore all&rsquo;altro. Se cambiate, bisogna indicizzare tutto di nuovo.</p>
+</blockquote><p>Per i team attenti alla privacy, Ollama funziona interamente in locale:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;embedding_provider&#34;</span><span class="p">:</span> <span class="s2">&#34;ollama&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;embedding_model&#34;</span><span class="p">:</span> <span class="s2">&#34;nomic-embed-text&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+
+<h3 class="relative group">Passo 3: l&rsquo;archivio vettoriale con LanceDB
+    <div id="passo-3-larchivio-vettoriale-con-lancedb" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-3-larchivio-vettoriale-con-lancedb" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p><a href="https://lancedb.github.io/lancedb/"  target="_blank" rel="noreferrer">LanceDB</a> è un database vettoriale locale: nessun server da avviare, solo un file sul disco.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="c1"># La ricerca semantica trova il codice dal significato, non dalle parole chiave</span>
+</span></span><span class="line"><span class="cl"><span class="n">results</span> <span class="o">=</span> <span class="n">database</span><span class="o">.</span><span class="n">search</span><span class="p">(</span>
+</span></span><span class="line"><span class="cl">    <span class="n">query</span><span class="o">=</span><span class="s2">&#34;authentication middleware&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="n">doc_type</span><span class="o">=</span><span class="n">DocumentType</span><span class="o">.</span><span class="n">CODE</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="n">limit</span><span class="o">=</span><span class="mi">5</span>
+</span></span><span class="line"><span class="cl"><span class="p">)</span>
+</span></span><span class="line"><span class="cl"><span class="c1"># Restituisce le funzioni/classi più pertinenti</span></span></span></code></pre></div></div>
+
+<h3 class="relative group">Passo 4: l&rsquo;arma segreta, le lezioni imparate
+    <div id="passo-4-larma-segreta-le-lezioni-imparate" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#passo-4-larma-segreta-le-lezioni-imparate" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Dopo aver corretto un bug difficile, registratelo:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-python" data-lang="python"><span class="line"><span class="cl"><span class="n">record_lesson</span><span class="p">(</span>
+</span></span><span class="line"><span class="cl">    <span class="n">problem</span><span class="o">=</span><span class="s2">&#34;JWT validation fails with special characters&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="n">solution</span><span class="o">=</span><span class="s2">&#34;Use base64url decode instead of base64&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">    <span class="n">code_snippet</span><span class="o">=</span><span class="s2">&#34;claims = base64url.decode(token.split(&#39;.&#39;)[1])&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="p">)</span></span></span></code></pre></div></div>
+<p>La prossima volta che incontrerete un problema simile, l&rsquo;IA troverà la soluzione da sola. Si crea così una <strong>memoria collettiva</strong> che sopravvive ai cambiamenti del team.</p>
+
+<h2 class="relative group">Per cominciare
+    <div id="per-cominciare" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#per-cominciare" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Installazione</span>
+</span></span><span class="line"><span class="cl">pip install nexus-dev
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Inizializzazione</span>
+</span></span><span class="line"><span class="cl"><span class="nb">cd</span> your-project
+</span></span><span class="line"><span class="cl">nexus-init --project-name <span class="s2">&#34;my-project&#34;</span> --embedding-provider openai
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Chiave API</span>
+</span></span><span class="line"><span class="cl"><span class="nb">export</span> <span class="nv">OPENAI_API_KEY</span><span class="o">=</span><span class="s2">&#34;sk-...&#34;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Indicizzazione del codice</span>
+</span></span><span class="line"><span class="cl">nexus-index src/ docs/ -r
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="c1"># Verifica</span>
+</span></span><span class="line"><span class="cl">nexus-status</span></span></code></pre></div></div>
+<p>Aggiungete questo alla configurazione MCP del vostro IDE:</p>
+<p><strong>Per Cursor</strong> (<code>.cursor/mcp.json</code>):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;mcpServers&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;nexus-dev&#34;</span><span class="p">:</span> <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;nexus-dev&#34;</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p><strong>Per VS Code</strong> (<code>.vscode/mcp.json</code>):</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;mcpServers&#34;</span><span class="p">:</span> <span class="p">{</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&#34;nexus-dev&#34;</span><span class="p">:</span> <span class="p">{</span> <span class="nt">&#34;command&#34;</span><span class="p">:</span> <span class="s2">&#34;nexus-dev&#34;</span> <span class="p">}</span>
+</span></span><span class="line"><span class="cl">  <span class="p">}</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+
+<h2 class="relative group">I 7 strumenti a disposizione della vostra IA
+    <div id="i-7-strumenti-a-disposizione-della-vostra-ia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#i-7-strumenti-a-disposizione-della-vostra-ia" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Strumento</th>
+					<th>Cosa fa</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>search_code</code></td>
+					<td>Trova funzioni e classi dal significato</td>
+			</tr>
+			<tr>
+					<td><code>search_docs</code></td>
+					<td>Cerca nella documentazione</td>
+			</tr>
+			<tr>
+					<td><code>search_lessons</code></td>
+					<td>Trova soluzioni passate</td>
+			</tr>
+			<tr>
+					<td><code>search_knowledge</code></td>
+					<td>Cerca ovunque</td>
+			</tr>
+			<tr>
+					<td><code>index_file</code></td>
+					<td>Aggiunge file alla base di conoscenza</td>
+			</tr>
+			<tr>
+					<td><code>record_lesson</code></td>
+					<td>Salva quello che si è imparato durante il debug</td>
+			</tr>
+			<tr>
+					<td><code>get_project_context</code></td>
+					<td>Mostra le statistiche del progetto</td>
+			</tr>
+	</tbody>
+</table>
+
+<h2 class="relative group">Un esempio concreto
+    <div id="un-esempio-concreto" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#un-esempio-concreto" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Voi: &#34;Devo aggiungere l&#39;autenticazione all&#39;API&#34;
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">IA: Cerco nel codice...
+</span></span><span class="line"><span class="cl">    [Chiama search_code(&#34;authentication middleware&#34;)]
+</span></span><span class="line"><span class="cl">    
+</span></span><span class="line"><span class="cl">    Trovati 3 risultati pertinenti:
+</span></span><span class="line"><span class="cl">    1. auth_middleware.py:15-45 - classe JWTAuthMiddleware
+</span></span><span class="line"><span class="cl">    2. user_service.py:23-67 - funzione authenticate_user</span></span></code></pre></div></div>
+<p>Basta leggere file interi. L&rsquo;IA trova esattamente quello che serve.</p>
+
+<h2 class="relative group">Risultati
+    <div id="risultati" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#risultati" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Da quando uso Nexus-Dev:</p>
+<ul>
+<li><strong>Le sessioni partono più in fretta</strong>: l&rsquo;IA ha subito il contesto</li>
+<li><strong>Meno token</strong>: si recupera solo quello che serve</li>
+<li><strong>Quello che si impara è condiviso</strong>: le lezioni di un progetto aiutano gli altri</li>
+<li><strong>Tutto in locale</strong>: niente cloud, nessun costo di API per l&rsquo;archiviazione</li>
+</ul>
+<hr>
+<p><strong>Nexus-Dev è open source:</strong> <a href="https://github.com/mmornati/nexus-dev"  target="_blank" rel="noreferrer"><strong>github.com/mmornati/nexus-dev</strong></a></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/stop-repeating-yourself-to-ai-how-i-built-a-local-rag-system-for-coding-assistants/cover.jpg"/></item></channel></rss>

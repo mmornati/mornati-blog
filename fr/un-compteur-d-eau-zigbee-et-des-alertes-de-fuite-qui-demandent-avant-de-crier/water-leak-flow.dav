@@ -1,0 +1,65 @@
+dav 1
+title "Eau : d'une impulsion sur le tuyau à une alerte, ou au silence"
+
+node hall "Capteur Hall" [icon: device, sub: "~490 impulsions par litre"]
+node c6 "ESP32-C6" [icon: device, sub: "compte, garde le total"]
+node z2m "Zigbee2MQTT" [icon: hub, sub: "convertisseur fourni"]
+
+group ha "Home Assistant" [color: blue] {
+  node rules "Règles de fuite" [icon: logic, sub: "nuit, débit, jour, vacances"]
+  node jev "Jev" [icon: ai, sub: "est-ce normal ?"]
+}
+
+node phone "Téléphone" [icon: mobile, sub: "seulement quand ça compte"]
+
+hall --> c6 : "impulsions"
+c6 --> z2m : "débit, total"
+z2m --> rules : "L/min, L"
+rules --> jev : "question"
+jev --> rules : "verdict"
+rules --> phone : "alerte"
+
+step "L'eau coule : comptée en matériel" {
+  desc "La turbine tourne, le capteur Hall envoie des impulsions, le compteur de l'ESP32-C6 compte chaque front tout seul. Le débit part toutes les quelques secondes tant que l'eau coule."
+  state c6 [badge: "9 L/min", color: blue]
+  animate hall --> c6 : "impulsions" [color: blue, desc: "Pas d'interruption par impulsion : rien de perdu pendant que la radio parle"]
+  animate c6 --> z2m : "débit 9 L/min" [color: blue, desc: "Par le maillage Zigbee, sans WiFi"]
+  animate z2m --> rules : "9 L/min" [color: blue, desc: "Une douche, très probablement"]
+}
+
+step "Une douche : le modèle dit normal, personne n'est dérangé" {
+  desc "Le débit est élevé, mais l'humidité de la salle de bain monte en même temps. À la question « est-ce normal ? », Jev répond oui avec confiance : aucune alerte ne part."
+  state jev [badge: "normal", color: green]
+  animate rules --> jev : "est-ce normal ?" [color: green, desc: "Débit, 3 dernières heures, humidité, appareils, présence"]
+  animate jev --> rules : "normal (douche)" [color: green, desc: "Le silence n'est permis que pour un normal sûr de lui"]
+}
+
+step "Deux heures d'écoulement régulier : l'alerte part" {
+  desc "0,8 L/min pendant deux heures, sans changement d'humidité, tout le monde dort. Jev dit suspect, et l'alerte part avec la cause probable."
+  state jev [badge: "suspect", color: red]
+  state phone [badge: "1 alerte", color: red]
+  animate rules --> jev : "2 h à 0,8 L/min" [color: red, desc: "Une fuite, c'est un petit débit régulier sans que rien d'autre ne bouge"]
+  animate jev --> rules : "suspect" [color: red, desc: "Sans doute une chasse d'eau qui coule, à voir aujourd'hui"]
+  animate rules --> phone : "fuite possible" [icon: mail, color: red, desc: "Avec le débit, les litres du jour et quoi vérifier"] {
+    code text "Un exemple d'alerte" ```
+      Fuite possible : l'eau coule depuis 2 heures
+      (0,8 L/min maintenant, 96 L jusqu'ici).
+      Probable : une chasse d'eau qui coule.
+      À regarder aujourd'hui.
+    ```
+  }
+}
+
+step "6 h : le contrôle de nuit n'a pas besoin de modèle" {
+  desc "À 1 h le total a été noté, à 6 h il est comparé. Dix nuits de suite : 0,0 L. Plus de 2 L alerterait directement, sans poser de question."
+  state rules [badge: "0,0 L cette nuit", color: green]
+  animate c6 --> z2m : "total" [desc: "Le même total qu'à 1 h"]
+  animate z2m --> rules : "0,0 L depuis 1 h" [color: green, desc: "Une maison qui dort ne consomme pas d'eau"]
+}
+
+step "Coupure de courant : le compteur continue de compter" {
+  desc "Plus d'alimentation USB : la 18650 prend le relais, le compteur continue de compter et le total est sauvegardé en flash. Au retour du réseau, Home Assistant rattrape tout seul."
+  state c6 [badge: "sur batterie", color: orange]
+  animate c6 --> z2m : "total, au retour" [color: orange, desc: "Aucun litre perdu pendant que Home Assistant était tombé"]
+  animate rules --> phone : "compteur sur batterie" [icon: mail, color: orange, desc: "Une alerte technique, pas une fuite"]
+}

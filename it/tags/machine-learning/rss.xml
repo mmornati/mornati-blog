@@ -1,0 +1,949 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Machine-Learning on Mornati Blog</title><link>https://blog.mornati.net/it/tags/machine-learning/</link><description>Recent content in Machine-Learning on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>it-IT</language><copyright>© 2027 Marco Mornati</copyright><lastBuildDate>Sun, 30 Aug 2026 09:00:00 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/it/tags/machine-learning/rss.xml" rel="self" type="application/rss+xml"/><item><title>Cercare in Proton Photos come su Google Photos: come ho costruito proton-faces</title><link>https://blog.mornati.net/it/proton-faces-search-proton-photos/</link><pubDate>Sun, 30 Aug 2026 09:00:00 +0000</pubDate><guid>https://blog.mornati.net/it/proton-faces-search-proton-photos/</guid><category domain="https://blog.mornati.net/it/categories/programming/">Programmazione e Ingegneria del Software</category><description>La cifratura end-to-end fa sì che Proton non possa indicizzare le mie foto. Ho quindi costruito un motore di ricerca in due container che lo fa localmente, sul mio hardware, senza mai scrivere nulla su Proton.</description><content:encoded><![CDATA[<p>Poche settimane fa ho scritto della <a href="https://blog.mornati.net/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/" >migrazione di 354 GB di Google Photos verso Proton</a>. La migrazione ha funzionato, la mia libreria è al sicuro, gli album sono intatti. Ma mentre mi sistemavo in Proton Photos, un&rsquo;assenza discreta continuava a rosicchiarmi: <strong>la ricerca</strong>.</p>
+<p>Non la ricerca &ldquo;ordina per data&rdquo;. Quella di Google. Scrivi &ldquo;cane&rdquo; e ottieni ogni foto con un cane. Scrivi &ldquo;spiaggia&rdquo; e rivivi ogni spiaggia dove sei stato. Tocca un volto e guarda tutte le foto di quella persona allinearsi. Quella magia non è una funzionalità di Proton, e non lo sarà mai — per una ragione molto valida.</p>
+<p>Così l&rsquo;ho costruita io. Ecco <a href="https://github.com/mmornati/proton-faces"  target="_blank" rel="noreferrer">proton-faces</a>: un motore di ricerca auto-ospitato e privato per Proton Photos. Persone, oggetti e luoghi, interamente sul mio hardware, in sola lettura verso Proton, con zero telemetria.</p>
+
+<h2 class="relative group">Il punto dolente
+    <div id="il-punto-dolente" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-punto-dolente" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Proton Photos è cifrato end-to-end. Ogni foto che carichi viene cifrata lato client con una chiave che Proton non possiede. È tutto il senso del servizio — ma ha una conseguenza che la maggior parte delle persone non immagina:</p>
+<blockquote><p><strong>Proton non può letteralmente cercare le tue foto, perché Proton non può vedere le tue foto.</strong></p>
+</blockquote><p>La barra di ricerca di Google Photos funziona perché il tuo servizio &ldquo;gratuito&rdquo; è costruito sulla scansione di ogni pixel di ogni foto sui server di Google. Nel momento in cui migri a un provider cifrato end-to-end, quella funzionalità deve vivere da un&rsquo;altra parte. L&rsquo;unico posto dove può vivere è il tuo hardware.</p>
+<p>Il requisito era quindi chiaro: una ricerca inversa auto-ospitata sulla mia libreria Proton. Con vincoli severi:</p>
+<ul>
+<li><strong>Sola lettura verso Proton.</strong> Nulla viene mai caricato, modificato o cancellato. La mia libreria cifrata resta intatta.</li>
+<li><strong>Nessun download completo della libreria.</strong> Non ho intenzione di scaricare 354 GB in locale solo per indicizzarli.</li>
+<li><strong>Privato.</strong> Niente API cloud, niente telemetria. Le uniche chiamate di rete devono andare ai server di Proton.</li>
+<li><strong>Una vera UI di ricerca.</strong> Non uno script che stampa nomi di file.</li>
+</ul>
+
+<h2 class="relative group">L&rsquo;architettura: due container, una regola
+    <div id="larchitettura-due-container-una-regola" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#larchitettura-due-container-una-regola" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il design è stato dettato dalla cifratura di Proton e dal suo SDK. La regola che plasma tutto:</p>
+<blockquote><p><strong>Un solo componente parla con Proton.</strong></p>
+</blockquote><p>Ho diviso il sistema in due container. <code>proton-bridge</code> è l&rsquo;unico a conoscere le tue credenziali Proton e a parlare con l&rsquo;API di Proton. <code>app</code> fa tutto il machine learning, l&rsquo;indicizzazione, la ricerca e l&rsquo;interfaccia web — e parla solo con il bridge, via HTTP su una rete Docker privata chiamata <code>internal</code>.</p>
+<pre class="not-prose mermaid">flowchart LR
+    subgraph proton["Proton (cloud)"]
+        API[("photos-api.proton.me<br/>(cifrato end-to-end)")]
+    end
+
+    subgraph host["Il tuo server — Docker"]
+        direction TB
+        subgraph bridge["proton-bridge (Bun)"]
+            BSDK["SDK Proton Drive<br/>init() · auth · crypto · cache"]
+        end
+        subgraph app["app (Python · FastAPI)"]
+            ASQL[("SQLite<br/>photos · people · faces · clips")]
+            ACLIP["CLIP ViT-B-32<br/>(ONNX, CPU)"]
+            AINS["InsightFace buffalo_l<br/>(RetinaFace + ArcFace)"]
+            AUI["Web UI (vanilla JS)"]
+        end
+        DATA[("DATA_DIR/<br/>thumbs · index.sqlite3")]
+    end
+
+    USER(["Tu · browser"]) -->|HTTP :8080| AUI
+    AUI -. "ricerca / volti" .-> ACLIP
+    AUI -. "persone" .-> AINS
+    ACLIP --> ASQL
+    AINS --> ASQL
+    ASQL --> DATA
+    BSDK <-->|"miniatura / piena ris.<br/>(chunk, no Content-Length)"| API
+    bridge -. "HTTP :8090<br/>(NDJSON)" .-> app
+    app -->|"POST /thumbnails<br/>scrive DATA_DIR/work"| bridge
+    app -->|"GET /photo/uid/full"| bridge</pre><table>
+	<thead>
+			<tr>
+					<th>Container</th>
+					<th>Runtime</th>
+					<th>Ruolo</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>proton-bridge</code></td>
+					<td>Bun + SDK Proton Drive (nel repo)</td>
+					<td>L&rsquo;<strong>unico</strong> componente che parla con Proton (auth, miniature)</td>
+			</tr>
+			<tr>
+					<td><code>app</code></td>
+					<td>Python 3.11 + FastAPI</td>
+					<td>Tutto il ML, l&rsquo;indicizzazione, l&rsquo;API di ricerca, la web UI</td>
+			</tr>
+	</tbody>
+</table>
+<p>Il bridge è deliberatamente stupido. Si autentica con la tua sessione Proton esistente, fa un diff della tua timeline foto, scarica miniature da 512px e diffonde le foto in piena risoluzione on demand. Nient&rsquo;altro. Tutta l&rsquo;intelligenza vive sul lato Python, che non vede mai una credenziale Proton.</p>
+
+<h2 class="relative group">Approccio: perché il bridge è compilato nel repository di Proton stesso
+    <div id="approccio-perché-il-bridge-è-compilato-nel-repository-di-proton-stesso" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#approccio-perch%c3%a9-il-bridge-%c3%a8-compilato-nel-repository-di-proton-stesso" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ecco la prima tana del coniglio. Il pacchetto npm pubblicato <code>@protontech/drive-sdk</code> incapsula l&rsquo;API cifrata di Proton — ma <strong>non può funzionare da solo</strong>, perché il suo modulo di autenticazione non è pubblicato su npm. Ottieni la crittografia, non il login.</p>
+<p>Il CLI di Proton Drive (dal monorepo <a href="https://github.com/ProtonDriveApps/sdk"  target="_blank" rel="noreferrer">ProtonDriveApps/sdk</a>) possiede quella meccanica. Il bridge fa quindi qualcosa di leggermente insolito: invece di dipendere dal pacchetto npm, viene <strong>costruito dentro il monorepo dell&rsquo;SDK al momento della build dell&rsquo;immagine</strong>, ancorato al tag git <code>cli/v0.8.0</code>, e compilato in un binario autonomo con <code>bun build --compile</code>. L&rsquo;unico file che scrivo è <code>bridge/src/bridge.ts</code> — 278 righe di endpoint HTTP che riusano i meccanismi <code>init()</code>, di autenticazione e crittografici del CLI. Il commento in cima al file espone l&rsquo;intento:</p>
+<blockquote><p><em>&ldquo;Compiled as the entry point of the Proton Drive CLI repository, so it reuses the CLI&rsquo;s own <code>init()</code> machinery (auth, crypto, cache, feature flags).&rdquo;</em></p>
+</blockquote><p>In concreto, il bridge chiama <code>init({ clientUidPrefix: 'sdk-js-cli', appVersion: 'cli-drive@0.8.0', sdkVersion: 'js@0.21.0', enablePersistedEvents: false, enableMetrics: false, flags: { DriveCryptoEncryptBlocksWithPgpAead: true, DriveSmallFileUpload: true } })</code>. Nota il <code>enableMetrics: false</code>: anche la telemetria dell&rsquo;SDK di Proton è disattivata. La tua sessione viene caricata da <code>data/auth-session.json</code> tramite la variabile d&rsquo;ambiente <code>PROTON_DRIVE_CREDENTIALS_STORE=unsafe_file</code> (il CLI normalmente la tiene nel keyring di sistema / store <code>pass</code>; qui montiamo direttamente il file). All&rsquo;avvio il bridge chiama <code>ctx.auth.isLoggedIn()</code> e lo espone nel body di <code>/health</code>.</p>
+<p>Il risultato: un singolo binario statico che si autentica, decifra e diffonde — costruito dal codice stesso di Proton, quindi non reimplemento la loro crittografia, e stabile rispetto ai cambiamenti dell&rsquo;API. Espone una piccola API HTTP deliberata:</p>
+<ul>
+<li><code>GET /health</code> — <code>{ ok, loggedIn }</code></li>
+<li><code>GET /timeline</code> — flusso NDJSON di <strong>nodi foto completi</strong> (uid, name, captureTime, sha1, mediaType, albums)</li>
+<li><code>GET /timeline/ids</code> — flusso NDJSON di <strong>uid + captureTime solo</strong> (il diff economico usato dall&rsquo;indicizzatore)</li>
+<li><code>POST /nodes</code> — flusso NDJSON dei metadati completi per un lotto di uid</li>
+<li><code>POST /thumbnails</code> — body <code>{&quot;uids&quot;: [...]}</code> → scarica a lotti miniature WebP <code>Type1</code> da 512px in <code>DATA_DIR/work/&lt;uid&gt;.webp</code></li>
+<li><code>GET /photo/{uid}/full</code> — diffonde la foto in <strong>piena risoluzione, decifrata</strong>, on demand</li>
+</ul>
+
+<h3 class="relative group">Il trucco NDJSON
+    <div id="il-trucco-ndjson" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-trucco-ndjson" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La timeline di una libreria da 100.000 foto può richiedere molto tempo per la paginazione — e le chiavi dei nodi anche per essere decifrate. Il server HTTP di Bun chiude le connessioni inattive a 255 secondi; se mettessi in buffer l&rsquo;intera libreria prima di rispondere, i client vedrebbero &ldquo;server disconnesso&rdquo; ben prima del primo byte. Il bridge diffonde quindi la timeline come <strong>NDJSON (JSON delimitato da a capo)</strong>, una foto per riga. Per tenere viva la connessione mentre viene recuperata la pagina successiva, emette righe di commento <code>#</code> ogni 15 secondi con un contatore di avanzamento — il client tratta le righe <code>#</code> come progresso, non come dati. Le paginazioni lunghe vengono trasmesse indefinitamente, e il lato Python inizia il diff prima ancora che il bridge finisca di elencare.</p>
+
+<h3 class="relative group">La stranezza dello streaming in piena risoluzione
+    <div id="la-stranezza-dello-streaming-in-piena-risoluzione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-stranezza-dello-streaming-in-piena-risoluzione" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Diffondere la foto in piena risoluzione è più difficile di quanto sembri. La <code>getSeekableStream()</code> dell&rsquo;SDK restituisce un <code>BufferedSeekableStream</code> il cui costruttore si auto-blocca immediatamente (si prende il reader nel costruttore), quindi non può essere passata a <code>Response</code> / <code>Bun.serve()</code>. Riuso invece il pattern <code>downloadToPath</code> del CLI: <code>downloader.downloadToStream(writable)</code> in un adattatore <code>WritableStream</code> che spinge i chunk in un <code>ReadableStream</code> nuovo, poi <code>await dlController.completion()</code> e si chiude il controller.</p>
+<p>Una seconda decisione sottile: <strong>la risposta omette deliberatamente <code>Content-Length</code></strong>. L&rsquo;SDK espone <code>getClaimedSizeInBytes()</code> — ma quel valore può differire dal numero di byte realmente decifrati (a causa dell&rsquo;involucro crittografico), e un <code>Content-Length</code> che non corrisponde fa credere al client che il flusso sia stato troncato. Il chunked transfer encoding aggira del tutto il problema. Gli header della risposta sono semplicemente <code>Content-Type: application/octet-stream</code>, <code>Cache-Control: no-store</code> e <code>X-Photo-Uid: &lt;uid&gt;</code>.</p>
+
+<h3 class="relative group">Ripristinabilità anche lato bridge
+    <div id="ripristinabilità-anche-lato-bridge" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#ripristinabilit%c3%a0-anche-lato-bridge" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;endpoint <code>thumbnails</code> salta qualsiasi uid il cui <code>DATA_DIR/work/&lt;uid&gt;.webp</code> esiste già (un semplice <code>Bun.file(dest).exists()</code>). Quindi se l&rsquo;indicizzatore riparte a metà di un lotto, il bridge non riscarica ciò che l&rsquo;esecuzione precedente aveva già scritto.</p>
+
+<h2 class="relative group">La pipeline: cinque loop e una macchina a stati
+    <div id="la-pipeline-cinque-loop-e-una-macchina-a-stati" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#la-pipeline-cinque-loop-e-una-macchina-a-stati" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Tutto gira in loop di background dentro il processo FastAPI, ciascuno con il proprio timer. La macchina a stati vive in SQLite (modalità WAL, <code>foreign_keys=ON</code>), una riga per foto, con gli stati persistiti <code>new</code>, <code>downloading</code>, <code>done</code>, <code>error</code>, <code>deleted</code>. Il passo di riconoscimento in sé è <em>transitorio</em> — un <code>threading.Lock</code> Python custodisce la transizione <code>downloading → done</code>; nulla nel DB dice mai <code>processing</code>. Poiché l&rsquo;avanzamento è persistito in SQLite, il tutto è <strong>completamente riprendibile</strong> — riavvia il container e riparte esattamente da dove si era fermato, incluse eventuali foto la cui riga <code>downloading</code> non ha più il file di lavoro (il worker lo riscarica e basta).</p>
+<pre class="not-prose mermaid">sequenceDiagram
+    autonumber
+    participant Sync as loop sync (300s)
+    participant DL as downloader
+    participant W as worker (×WORKERS)
+    participant Cl as loop cluster (1800s)
+    participant GPS as loop gps (21600s)
+    participant Br as proton-bridge
+    participant DB as SQLite
+
+    Sync->>Br: GET /timeline/ids (NDJSON, solo ids)
+    Br-->>Sync: {uid, captureTime} × N
+    Sync->>DB: diff remoto vs memorizzato
+    Sync->>Br: POST /nodes {uids: new}
+    Br-->>Sync: NDJSON nodi (uid, name, sha1, albums, ...)
+    Sync->>DB: UPSERT photos (status='new') · mark_deleted(assenti)
+    Note over Sync,DB: reset anche status='error' → 'new' (ripristina errori transitori)
+
+    DL->>DB: claim_photo_for_download(uid) [new → downloading]
+    DL->>Br: POST /thumbnails {uids: 30}
+    Br-->>DL: {results: [...]}
+    DL->>DL: scrive DATA_DIR/work/<uid>.webp (oppure 'no image preview' → done per i video)
+    DL->>W: enqueue uid (coda in-process)
+
+    W->>DB: claim_photo_for_processing(uid) [downloading → done]
+    W->>W: PIL apre WebP 512px → BGR
+    W->>W: InsightFace.detect_faces (ArcFace 512-d)
+    W->>W: CLIP.embed_pil (ViT-B/32 512-d)
+    W->>DB: INSERT faces / INSERT clip
+    W->>DL: work.replace(DATA_DIR/thumbs/<uid>.webp) (sposta atomico)
+    W->>DB: set_photo_done(uid, gps?, place?)
+
+    Cl->>DB: HDBSCAN sugli embedding di volti non assegnati
+    Cl->>DB: INSERT people (cluster incrementali)
+
+    GPS->>GPS: sha1 Takeout locale → cache (gps_sha1_cache.json)
+    GPS->>DB: UPDATE photos SET gps_lat, gps_lng WHERE sha1=...
+    GPS->>GPS: reverse_geocode_many (GeoNames offline)
+    GPS->>DB: UPDATE photos SET place=... WHERE gps IS NOT NULL AND place IS NULL</pre><p>I cinque loop:</p>
+<ol>
+<li><strong>Loop di sincronizzazione</strong> (ogni 300 s): interroga <code>/timeline/ids</code> (il listing economico di uid), fa il diff con <code>SELECT uid FROM photos</code>, marca le foto scomparse come <code>deleted</code>, poi recupera i metadati completi solo per i nuovi uid via <code>POST /nodes</code>. Come auto-riparazione per gli errori transitori, ripristina anche ogni riga <code>status='error'</code> a <code>status='new'</code> a ogni ciclo.</li>
+<li><strong>Loop di download</strong>: reclama le foto in <code>new</code> (un <code>UPDATE … WHERE status='new'</code> atomico), chiede al bridge le miniature in <strong>lotti da 30</strong> — è il limite di dimensione pagina dell&rsquo;API Proton — e le scrive come WebP in <code>DATA_DIR/work/</code>. Se il bridge restituisce <code>&quot;no image preview&quot;</code> (i video non hanno anteprima), la foto viene marcata <code>done</code> con miniatura vuota; abbiamo fatto del nostro meglio, e non c&rsquo;è nulla da indicizzare su un video.</li>
+<li><strong>Worker di riconoscimento</strong> (<code>WORKERS=2</code> di default): ciascuno estrae un uid da una <code>queue.Queue</code> interna. All&rsquo;avvio, o quando la coda è vuota, un worker raccoglie anche eventuali foto <code>'downloading'</code> rimaste da un&rsquo;esecuzione precedente — ecco come funziona il ripristino senza uno strato di persistenza della coda. Per ogni foto: si apre il file di lavoro con PIL, si converte in RGB (InsightFace vuole BGR, quindi <code>arr[:, :, ::-1]</code>), si lancia <code>embed_pil(rgb)</code> per CLIP e <code>detect_faces(bgr)</code> per InsightFace, si inseriscono i volti e il vettore CLIP, poi <strong><code>work.replace(final)</code></strong> — una rinominazione atomica nella cache permanente <code>DATA_DIR/thumbs/</code> — e <code>set_photo_done</code>. La foto originale non viene mai conservata.</li>
+<li><strong>Loop di clustering</strong> (ogni 1800 s): HDBSCAN (<code>sklearn.cluster</code>, metrica coseno, <code>min_cluster_size=2</code>) sugli embedding di volti non assegnati, creando righe <code>people</code> in modo incrementale.</li>
+<li><strong>Loop GPS</strong> (ogni 21600 s): <code>backfill_gps()</code> costruisce una mappa <code>sha1 → (lat,lng)</code> dai sidecar del tuo export Google Takeout locale (messa in cache in <code>DATA_DIR/gps_sha1_cache.json</code> — costoso da costruire una volta, economico dopo) e la applica alle foto indicizzate; poi <code>enrich_places()</code> fa il reverse-geocode di ogni foto che ha GPS ma non ancora un luogo.</li>
+</ol>
+<p>Un secondo geocode, inline, avviene anche dentro il worker: se la foto ha già <code>gps_lat/gps_lng</code> (perché un loop GPS precedente li ha popolati), il worker chiama <code>reverse_geocode(lat, lng)</code> e memorizza il luogo insieme ai volti / al CLIP, quindi la scheda Luoghi si riempie man mano che le foto vengono elaborate — non solo sul loop da 6 ore.</p>
+<p>Il punto di design cruciale: <strong>ogni foto viene elaborata una sola volta</strong>. Miniatura scaricata → riconosciuta → messa in cache → file di lavoro cancellato. Dopo di che, sfogliare i risultati non tocca mai più Proton.</p>
+
+<h2 class="relative group">Lo schema SQLite
+    <div id="lo-schema-sqlite" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lo-schema-sqlite" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>L&rsquo;intero indice sta in un singolo <code>index.sqlite3</code> (con i file accessori WAL e SHM). Quattro tabelle, nessun ORM:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-sql" data-lang="sql"><span class="line"><span class="cl"><span class="n">photos</span><span class="w"> </span><span class="p">(</span><span class="n">uid</span><span class="w"> </span><span class="n">PK</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">media_type</span><span class="p">,</span><span class="w"> </span><span class="n">capture_time</span><span class="p">,</span><span class="w"> </span><span class="n">sha1</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">albums</span><span class="w"> </span><span class="n">JSON</span><span class="p">,</span><span class="w"> </span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="n">thumb_path</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">gps_lat</span><span class="p">,</span><span class="w"> </span><span class="n">gps_lng</span><span class="p">,</span><span class="w"> </span><span class="n">place</span><span class="p">,</span><span class="w"> </span><span class="n">processed_at</span><span class="p">,</span><span class="w"> </span><span class="n">error</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="n">people</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="w"> </span><span class="n">PK</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">cover_uid</span><span class="p">,</span><span class="w"> </span><span class="n">cover_face_id</span><span class="p">,</span><span class="w"> </span><span class="n">created</span><span class="p">)</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="n">faces</span><span class="w">  </span><span class="p">(</span><span class="n">id</span><span class="w"> </span><span class="n">PK</span><span class="p">,</span><span class="w"> </span><span class="n">photo_uid</span><span class="w"> </span><span class="n">FK</span><span class="err">→</span><span class="n">photos</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">CASCADE</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">person_id</span><span class="w"> </span><span class="n">FK</span><span class="err">→</span><span class="n">people</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">confidence</span><span class="p">,</span><span class="w"> </span><span class="n">bbox</span><span class="w"> </span><span class="n">JSON</span><span class="w"> </span><span class="p">[</span><span class="n">x</span><span class="p">,</span><span class="n">y</span><span class="p">,</span><span class="n">w</span><span class="p">,</span><span class="n">h</span><span class="p">]</span><span class="w"> </span><span class="n">normalizzato</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">embedding</span><span class="w"> </span><span class="nb">BLOB</span><span class="w"> </span><span class="n">float32</span><span class="p">[</span><span class="mi">512</span><span class="p">])</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="n">clips</span><span class="w">  </span><span class="p">(</span><span class="n">photo_uid</span><span class="w"> </span><span class="n">PK</span><span class="w"> </span><span class="n">FK</span><span class="err">→</span><span class="n">photos</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">DELETE</span><span class="w"> </span><span class="k">CASCADE</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="n">embedding</span><span class="w"> </span><span class="nb">BLOB</span><span class="w"> </span><span class="n">float32</span><span class="p">[</span><span class="mi">512</span><span class="p">])</span></span></span></code></pre></div></div>
+<p>Gli embedding di volti e CLIP sono memorizzati come BLOB <code>float32[512]</code> grezzi (~2 KB ciascuno). <code>bbox</code> è <code>[x, y, w, h]</code> normalizzato a <code>[0..1]</code> della miniatura da 512px — l&rsquo;API lo usa sia per disegnare le sovrapposizioni nella vista dettagliata sia per ritagliare copertine in puro volto (con un fattore di padding <code>pad = 0.25</code> per il contesto, JPEG qualità 90). Indici su <code>photos(status)</code>, <code>photos(place)</code>, <code>photos(capture_time)</code>, <code>faces(person_id)</code>, <code>faces(photo_uid)</code> mantengono i loop economici.</p>
+
+<h2 class="relative group">I modelli: CLIP e InsightFace, su CPU, in Docker
+    <div id="i-modelli-clip-e-insightface-su-cpu-in-docker" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#i-modelli-clip-e-insightface-su-cpu-in-docker" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Per la ricerca di oggetti e scene uso <strong>CLIP ViT-B-32</strong> (pesi OpenAI, <code>openai/clip-vit-base-patch32</code>). CLIP immerge immagini e testi nello stesso spazio vettoriale, quindi una query in inglese banale come &ldquo;dog&rdquo; può essere trasformata in un vettore e confrontata con i vettori delle immagini — zero-shot, nessun addestramento necessario.</p>
+<p>La decisione interessante è stata come eseguirlo. Ho iniziato con PyTorch, poi <strong>ho abbandonato PyTorch a favore di ONNX</strong> sul provider di esecuzione CPU di <code>onnxruntime</code>. I pesi del modello sono identici (un export ONNX Xenova del checkpoint OpenAI), ma il runtime ONNX è drasticamente più leggero: niente albero di dipendenze torch, immagine più piccola, avvio più rapido e, onestamente, più veloce su CPU. Gli encoder di visione e di testo (<code>vision_model.onnx</code>, <code>text_model.onnx</code>) e il tokenizer (<code>tokenizer.json</code>) sono <strong>integrati nell&rsquo;immagine del container al momento della build</strong>, quindi il container <strong>non ha alcun passaggio di download a runtime</strong> — si avvia completamente offline.</p>
+<p>Per i volti uso <strong>InsightFace</strong> <code>buffalo_l</code>: RetinaFace per il rilevamento, ArcFace per il riconoscimento, producendo un embedding normalizzato L2 a 512 dimensioni per volto. InsightFace 0.7.3 ha un vincolo divertente che ha inchiodato l&rsquo;intera mia stack: si basa sugli alias <code>np.bool</code> / <code>np.float</code> rimossi in numpy 1.24+, quindi l&rsquo;app gira su <strong>Python 3.11 con <code>numpy&lt;1.24</code></strong> — non le versioni più recenti, ma una combinazione perfettamente stabile.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Riquadri RetinaFace disegnati su una foto nella lightbox; clicca su un riquadro per nominare la persona"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/02-face-detection.png"
+    ></figure>
+<p>La ricerca è una semplice <strong>similarità coseno a forza bruta su array numpy</strong>: si impilano tutti gli embedding CLIP in una matrice <code>X</code>, si calcola <code>X @ query_vec</code> (un solo matmul — gli embedding sono normalizzati L2 quindi il prodotto scalare è uguale al coseno), <code>np.argsort(-sims)[:limit]</code>. Nessun database vettoriale. Per decine di migliaia di foto sono poche centinaia di millisecondi — un database vettoriale sarebbe puramente cerimoniale a questa scala, e un servizio in meno da gestire.</p>
+<p>Per le persone, <strong>HDBSCAN</strong> (metrica coseno, <code>min_cluster_size=2</code>) raggruppa in modo incrementale gli embedding di volti non assegnati in persone. Una volta nominata una persona, una passata di propagazione della similarità scansiona tutti i volti non assegnati la cui similarità coseno con un volto di quella persona è <code>&gt;= FACE_SIM_THRESHOLD</code> (predefinito <code>0.45</code>) e li etichetta automaticamente — limitata a 500 sosia per assegnazione manuale, così un clic non può silenziosamente ri-assegnare l&rsquo;intera libreria.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La scheda Non assegnate: ogni volto rilevato che aspetta ancora un nome"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/03-unassigned-faces.jpg"
+    ></figure>
+
+<h2 class="relative group">Capacità di ricerca
+    <div id="capacità-di-ricerca" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#capacit%c3%a0-di-ricerca" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<table>
+	<thead>
+			<tr>
+					<th>Cosa scrivi / fai</th>
+					<th>Basato su</th>
+					<th>Note</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>&ldquo;Torino&rdquo;, &ldquo;Parigi&rdquo;</td>
+					<td>Reverse-geocoding GPS</td>
+					<td>Solo per foto con metadati GPS</td>
+			</tr>
+			<tr>
+					<td>&ldquo;cane&rdquo;, &ldquo;macchina&rdquo;, &ldquo;spiaggia&rdquo;</td>
+					<td>Similarità CLIP testo–immagine</td>
+					<td>Zero-shot, nessun addestramento</td>
+			</tr>
+			<tr>
+					<td>Una foto di volto (upload)</td>
+					<td>Embedding ArcFace</td>
+					<td>Restituisce le foto della stessa persona</td>
+			</tr>
+			<tr>
+					<td>Un nome (scheda Persone)</td>
+					<td>Cluster HDBSCAN + tue etichette</td>
+					<td>Cluster costruiti in modo incrementale</td>
+			</tr>
+	</tbody>
+</table>
+<p>L&rsquo;interfaccia web è una single-page vanilla-JS a tema scuro: una barra di ricerca, schede <strong>Foto / Persone / Luoghi / Non assegnate</strong>, un campo di upload per la ricerca per volto, una lightbox per la visualizzazione e riquadri sovrapposti sui volti nella vista dettagliata. Clicca su un risultato e la foto in piena risoluzione viene trasmessa da Proton <strong>solo in quel momento</strong> — non viene mai salvata localmente.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La home di proton-faces: barra di ricerca, schede e griglia di miniature trasmesse"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/01-home.jpg"
+    ></figure>
+
+<h2 class="relative group">Il problema GPS: Proton non espone la posizione
+    <div id="il-problema-gps-proton-non-espone-la-posizione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-problema-gps-proton-non-espone-la-posizione" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Ecco un limite duro dell&rsquo;API di Proton: <strong>non espone affatto i dati GPS o di posizione.</strong> Allora come funziona la ricerca per luogo?</p>
+<p>Dal tuo export Google Takeout. Ogni foto di un export Takeout ha un sidecar <code>*.supplemental-metadata.json</code> contenente le coordinate GPS originali. Se hai ancora quell&rsquo;export su disco (ce l&rsquo;hai — è la tua unica copia dei metadati), punta <code>PHOTOS_MOUNT</code> lì. L&rsquo;app:</p>
+<ol>
+<li><strong>Calcola lo sha1 dei tuoi file foto Takeout locali</strong> e li abbina alla timeline Proton <strong>per hash del contenuto</strong> — quindi non è mai necessario un download in piena risoluzione per ritrovarli.</li>
+<li><strong>Reverse-geocodifica</strong> ogni foto che ha GPS ma non ancora un nome di luogo, usando il pacchetto <code>reverse_geocoder</code> — che include il database GeoNames <code>cities1000</code>, quindi la geocodifica è <strong>completamente offline</strong>, senza chiamate di rete.</li>
+</ol>
+<p>La prima passata di hash su ~136.000 file è costosa (un SHA-1 Python mono-processo legge alla velocità del disco), quindi la mappa hash → GPS vive in <code>DATA_DIR/gps_sha1_cache.json</code>; le passate successive sono economiche. Puoi anche attivarla manualmente:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker compose <span class="nb">exec</span> app python main.py --backfill-gps
+</span></span><span class="line"><span class="cl">docker compose <span class="nb">exec</span> app python main.py --backfill-gps --rebuild-cache</span></span></code></pre></div></div>
+<p>Una riserva onesta: le foto aggiunte direttamente a Proton dopo la migrazione (senza un export Takeout dietro) non hanno sidecar né GPS esposto dall&rsquo;API, quindi restano senza etichetta di luogo. È un limite dell&rsquo;API di Proton, non una scelta di design.</p>
+<p>Una seconda riserva onesta, dalla mia installazione live: il loop GPS dorme <code>GPS_INTERVAL</code> secondi (predefinito <strong>6 ore</strong>) prima della prima esecuzione, e il geocode inline si attiva solo per le foto che hanno già <code>gps_lat/gps_lng</code>. Finché quel primo loop non è completato, la scheda Luoghi è vuota anche se il tuo Takeout è montato — pazienza.</p>
+<p>Una volta che il geocoder ha fatto il suo lavoro, la scheda Luoghi dipinge tutto su una mappa. L&rsquo;interfaccia web usa <strong>Leaflet</strong> (1.9.4) più <strong>leaflet.markercluster</strong> (1.5.3) per i marcatori, e <strong>OpenStreetMap</strong> per le tile — <em>non</em> Google Maps. Un tema di tile scuro si abbina al resto dell&rsquo;interfaccia, e i marcatori che si sovrappongono <strong>si raggruppano automaticamente</strong> quando si fa zoom out. I marcatori vengono da una singola query SQL <code>GROUP BY place</code> sulle foto <code>done</code> con GPS+place (<code>AVG(lat/lng)</code> per la posizione, conteggio foto, e la miniatura in cache della foto più recente come copertura del gruppo); ogni popup mostra la <strong>miniatura cachata da 512px</strong>, la città, il conteggio, e un pulsante &ldquo;View photos&rdquo; che apre la griglia filtrata per luogo.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="La scheda Luoghi: ogni luogo arricchito appuntato e raggruppato su una mappa OpenStreetMap"
+    src="https://blog.mornati.net/images/proton-faces-search-proton-photos/04-places.jpg"
+    ></figure>
+<p>Una nota di trasparenza su quella mappa: aprire la scheda Luoghi fa sì che il tuo <strong>browser</strong> recuperi Leaflet dal CDN jsDelivr e le tile cartografiche da <code>tile.openstreetmap.org</code>. <strong>Nessun dato foto viene inviato</strong> — entrano solo le tile, come per qualsiasi sito web con una mappa integrata — ma significa che la promessa lato server &ldquo;le uniche chiamate di rete vanno a Proton&rdquo; si applica ai container, non alla scheda Luoghi stessa.</p>
+
+<h2 class="relative group">Disco, RAM e CPU: numeri reali dalla mia installazione
+    <div id="disco-ram-e-cpu-numeri-reali-dalla-mia-installazione" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#disco-ram-e-cpu-numeri-reali-dalla-mia-installazione" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Faccio girare proton-faces su un mini-PC N100 con un disco da 11 TB, 16 GB di RAM e 4 core. Ecco come appare una libreria di circa 79.000 foto in stato stazionario e durante l&rsquo;indicizzazione. I numeri sotto vengono dall&rsquo;installazione live su questa macchina — <code>du</code>, <code>docker stats</code> e l&rsquo;indice <code>sqlite3</code>.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Componente</th>
+					<th>Dimensione su disco (live)</th>
+					<th>Note</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>DATA_DIR</code> totale</td>
+					<td><strong>~3,8 GB</strong></td>
+					<td>durante l&rsquo;indicizzazione (molto <code>work/</code>) ; si riduce una volta svuotata la coda</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/thumbs/</code> (permanente)</td>
+					<td>114 MB / 2.876 file</td>
+					<td>media <strong>~38 KB / foto</strong> (WebP 512px), in linea con la stima 30–60 KB del README</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/work/</code> (coda transitoria)</td>
+					<td><strong>2,7 GB</strong> / 70.700 file</td>
+					<td>i worker di riconoscimento sono il collo di bottiglia (<code>WORKERS=2</code>), quindi il downloader riempie più velocemente di quanto i worker svuotino</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/index.sqlite3</code></td>
+					<td><strong>~95 MB</strong></td>
+					<td><code>journal_mode=WAL</code>, 4 tabelle, BLOB per entrambi gli embedding a 512-d (volti e CLIP, ~2 KB ciascuno)</td>
+			</tr>
+			<tr>
+					<td><code>DATA_DIR/index.sqlite3-wal</code></td>
+					<td>~4,5 MB</td>
+					<td>file WAL</td>
+			</tr>
+			<tr>
+					<td>Cache SDK del bridge (in <code>/data</code> del bridge)</td>
+					<td><strong>~910 MB</strong> totale</td>
+					<td><code>cache-crypto.sqlite</code> (~344 MB, chiavi nodo/share) + <code>cache-entities.sqlite</code> (~565 MB, metadati volume/share/foto) — sono le cache dell&rsquo;SDK di Proton, rigenerate alla prima decifratura</td>
+			</tr>
+			<tr>
+					<td><code>auth-session.json</code> del bridge</td>
+					<td>292 B</td>
+					<td>minuscolo; solo i tuoi token di sessione</td>
+			</tr>
+			<tr>
+					<td>Immagini Docker (scaricate, su disco)</td>
+					<td><strong>app 2,59 GB · bridge 190 MB</strong></td>
+					<td>l&rsquo;app è grande perché InsightFace <code>buffalo_l</code> + i due modelli ONNX CLIP sono integrati al build</td>
+			</tr>
+	</tbody>
+</table>
+<p>Memoria e CPU a runtime (<code>docker stats</code> live, l&rsquo;indicizzatore è nel mezzo del lavoro):</p>
+<table>
+	<thead>
+			<tr>
+					<th>Container</th>
+					<th>CPU</th>
+					<th>RAM (RSS)</th>
+					<th>Note</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td><code>proton-faces-app-1</code></td>
+					<td>~340 % (≈3,4 core)</td>
+					<td><strong>~2,2 GB</strong></td>
+					<td>picco a ~5,3 GB al primo caricamento (warm-up ONNX); limite del container 15,4 GB</td>
+			</tr>
+			<tr>
+					<td><code>proton-faces-proton-bridge-1</code></td>
+					<td>~0 % (inattivo)</td>
+					<td><strong>~1,4 GB</strong></td>
+					<td>principalmente i due SQLite di cache dell&rsquo;SDK mappati in memoria</td>
+			</tr>
+	</tbody>
+</table>
+<p>Regola semplice per il dimensionamento:</p>
+<ul>
+<li><strong>Disco in stato stazionario</strong> (post-indicizzazione): <code>~38 KB × numero di foto</code> per le miniature + ~100 MB fissi per l&rsquo;indice SQLite + ~1 GB per le cache SDK del bridge. La mia <strong>libreria di 79.000 foto dovrebbe assestarsi a circa 3–4 GB totali</strong> una volta finita l&rsquo;indicizzazione.</li>
+<li><strong>RAM in stato stazionario</strong>: ~2,5 GB per l&rsquo;app + ~1,5 GB per il bridge = <strong>~4 GB minimi</strong>, comodamente sotto i miei 16 GB.</li>
+<li><strong>CPU durante l&rsquo;indicizzazione</strong>: il riconoscimento è il collo di bottiglia; con <code>WORKERS=2</code> vedo ~3,4 core occupati. Più <code>WORKERS</code> = indicizzazione più veloce, nessun cambiamento a regime. I <strong>1–2 s/foto</strong> e <strong>~1 giorno per 100.000 foto</strong> del README si confermano; le mie 79.000 dovrebbero finire entro ~24 h dall&rsquo;avvio a freddo.</li>
+<li><strong>Il downloader è raramente il collo di bottiglia</strong> — riempie <code>work/</code> molto più velocemente di quanto i worker lo svuotino. Pianifica che <code>work/</code> raggiunga circa <strong>2× la cache delle miniature</strong> durante un&rsquo;indicizzazione a freddo, per poi scendere man mano che i worker recuperano.</li>
+</ul>
+
+<h2 class="relative group">Prestazioni e deploy
+    <div id="prestazioni-e-deploy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#prestazioni-e-deploy" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il deploy è un semplice <code>docker compose</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker compose pull <span class="o">&amp;&amp;</span> docker compose up -d</span></span></code></pre></div></div>
+<p>Immagini precompilate sono pubblicate su GitHub Container Registry (<code>ghcr.io/mmornati/proton-faces-{bridge,app}</code>) da un workflow GitHub Actions, quindi il server non compila mai nulla. La configurazione unica consiste nell&rsquo;esportare la tua sessione CLI Proton esistente dal tuo store <code>pass</code> in <code>data/auth-session.json</code> (<code>scripts/export-session.sh</code> lo fa). Il backup è altrettanto noioso: <code>scripts/backup.sh</code> copia l&rsquo;indice SQLite; le miniature possono sempre essere rigenerate da Proton.</p>
+
+<h2 class="relative group">Privacy
+    <div id="privacy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#privacy" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>La storia della privacy è tutto il senso, quindi sii esplicito:</p>
+<ul>
+<li><strong>Niente telemetria, niente API cloud.</strong> I <strong>container server</strong> parlano solo con Proton — e l&rsquo;unico componente che parla con Proton è il bridge, rigorosamente in sola lettura. Le metriche dell&rsquo;SDK di Proton stesso sono disattivate (<code>enableMetrics: false</code>) per giunta. La scheda Luoghi è l&rsquo;unica eccezione: aprirla fa sì che il tuo browser recuperi Leaflet da un CDN (jsDelivr) e le tile cartografiche da <strong>OpenStreetMap</strong>, come qualsiasi mappa web integrata — nessun dato foto viene inviato.</li>
+<li><strong>Nulla viene mai riscritto.</strong> Niente upload, niente scritture, niente cancellazioni. Proton vede un paio di letture per foto, una volta.</li>
+<li><strong>Tutto il ML gira in locale.</strong> CPU, ONNX + InsightFace, modelli integrati nell&rsquo;immagine.</li>
+<li><strong>Gli unici file conservati</strong> sono le miniature e l&rsquo;indice SQLite in <code>DATA_DIR</code>. Gli originali restano cifrati su Proton.</li>
+</ul>
+<p>Ottieni la barra di ricerca di Google Photos — &ldquo;trova la mamma&rdquo;, &ldquo;spiaggia in Corsica&rdquo;, &ldquo;tutte le foto di quel cane&rdquo; — con la garanzia che nulla di tutto ciò lasci mai la tua casa.</p>
+
+<h2 class="relative group">Lezioni imparate
+    <div id="lezioni-imparate" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lezioni-imparate" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li><strong>La cifratura end-to-end ha un prezzo, ed è la ricerca.</strong> Proton non può indicizzare le tue foto perché Proton non può vederle. Qualsiasi servizio foto cifrato spingerà quella funzionalità verso il tuo hardware. Prevedilo.</li>
+<li><strong>L&rsquo;SDK di Proton non è una dipendenza chiavi in mano.</strong> Il pacchetto npm pubblicato non può autenticarsi da solo. Costruire il bridge dentro il monorepo dell&rsquo;SDK di Proton stesso — riusando l&rsquo;autenticazione e la crittografia del loro CLI — era più duraturo che reimplementare la loro crittografia.</li>
+<li><strong>Streaming in NDJSON con righe di commento keep-alive</strong> è il modo più semplice per servire una paginazione lunga su un server HTTP con timeout di inattività. Cinque righe di codice, e funziona.</li>
+<li><strong>Fai attenzione al <code>Content-Length</code> su flussi decifrati.</strong> Quando la dimensione dichiarata può divergere dalla dimensione realmente decifrata, il chunked transfer encoding ti salva da bug di tipo &ldquo;flusso troncato&rdquo;.</li>
+<li><strong>ONNX batte PyTorch per l&rsquo;inferenza CPU auto-ospitata.</strong> Stessi pesi, una frazione dell&rsquo;impronta, nessun download a runtime. Se il tuo modello si esporta in ONNX, di solito è la scelta giusta per un carico Docker.</li>
+<li><strong>Non aggiungere un database vettoriale finché non serve.</strong> La similarità coseno a forza bruta in numpy su vettori a 512 dimensioni è abbastanza veloce a scala di libreria, ed è un servizio in meno da gestire.</li>
+<li><strong>Le macchine a stati battono gli script.</strong> Persistere lo stato delle foto in SQLite rende l&rsquo;intera pipeline riprendibile, riavviabile e osservabile gratis.</li>
+<li><strong>I metadati sono il vero asset della migrazione.</strong> Il tuo export Takeout non è solo foto — è l&rsquo;unico posto dove vivono i tuoi dati GPS. Conservalo.</li>
+</ol>
+<p>Il codice è su <a href="https://github.com/mmornati/proton-faces"  target="_blank" rel="noreferrer">github.com/mmornati/proton-faces</a>, licenza MIT. Se hai fatto la <a href="https://blog.mornati.net/how-i-built-gphoto2proton-to-migrate-354gb-of-google-photos-to-proton/" >migrazione</a> e la barra di ricerca ti manca, questo progetto colma il divario. Le tue foto restano cifrate, la tua ricerca resta locale, e &ldquo;dov&rsquo;è quella foto del cane&rdquo; ha di nuovo una risposta.</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/it/proton-faces-search-proton-photos/cover.jpg"/></item><item><title>Il vostro agente IA merita un harness, non un Far West</title><link>https://blog.mornati.net/it/il-vostro-agente-ia-merita-un-harness-non-un-far-west/</link><pubDate>Sun, 31 May 2026 16:47:18 +0000</pubDate><guid>https://blog.mornati.net/it/il-vostro-agente-ia-merita-un-harness-non-un-far-west/</guid><category domain="https://blog.mornati.net/it/categories/ai-coding-agents/">IA e Agenti di Codice IA</category><description/><content:encoded><![CDATA[<p>Abbiamo cominciato come fanno tutti: dare all&rsquo;LLM accesso a tutto e sperare che se la cavi. Collegare l&rsquo;MCP di GitHub, quello di Jira, quello dell&rsquo;API di prodotto interna, aggiungere uno o due schemi di database e lasciare il modello libero di girare.</p>
+<p>Ha funzionato, più o meno. Il modello sapeva rispondere alle domande. Sapeva eseguire azioni. Ma ogni sessione era imprevedibile. Chiamava lo strumento sbagliato, passava da un&rsquo;API inutile all&rsquo;altra, inventava parametri degli endpoint e bruciava token per dati di cui non aveva mai avuto bisogno.</p>
+<p>Qualche settimana fa abbiamo cominciato a costruire qualcosa di diverso: un harness, cioè un&rsquo;imbracatura intorno al modello. Non semplicemente più strumenti, ma un ecosistema curato, con un proxy che osserva tutto, un motore di benchmark che misura quello che conta e un ciclo di apprendimento che trasforma le catture grezze in miglioramenti misurabili.</p>
+<p>I primi risultati sono già interessanti, e siamo solo all&rsquo;inizio.</p>
+<hr>
+
+<h2 class="relative group">Principio 1: un MCP sopra un&rsquo;API di prodotto non è una UX
+    <div id="principio-1-un-mcp-sopra-unapi-di-prodotto-non-è-una-ux" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principio-1-un-mcp-sopra-unapi-di-prodotto-non-%c3%a8-una-ux" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Niente di più facile che avvolgere un&rsquo;API interna in un server MCP e considerare il lavoro finito. Generate una specifica OpenAPI, ci collegate uno strumento e l&rsquo;LLM ha accesso a 47 endpoint.</p>
+<p>Serve? Poco. Il modello vede firme di funzioni invece di percorsi REST. Ma deve ancora capire quale endpoint chiamare, in che ordine, con quali parametri e cosa fare quando qualcosa va storto.</p>
+<p>Un MCP non è un&rsquo;interfaccia utente. <strong>Un MCP è uno strato di trasporto.</strong> Il valore non viene dall&rsquo;esporre più endpoint, viene dal progettare operazioni che corrispondono a quello che l&rsquo;LLM vuole davvero ottenere.</p>
+
+<h3 class="relative group">Esempio reale: il carrello di un e-commerce
+    <div id="esempio-reale-il-carrello-di-un-e-commerce" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#esempio-reale-il-carrello-di-un-e-commerce" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>La vostra API di prodotto ha:</p>
+<ul>
+<li><code>POST /cart/items</code>: aggiungere un articolo</li>
+<li><code>PUT /cart/items/{id}</code>: aggiornare la quantità</li>
+<li><code>DELETE /cart/items/{id}</code>: togliere un articolo</li>
+<li><code>POST /cart/checkout</code>: iniziare l&rsquo;ordine</li>
+<li><code>GET /cart/delivery-options</code>: spedizioni disponibili</li>
+<li><code>POST /cart/delivery-option</code>: scegliere la spedizione</li>
+<li><code>POST /cart/payment</code>: inviare il pagamento</li>
+<li><code>GET /cart/order-confirmation</code>: ottenere la ricevuta</li>
+</ul>
+<p>L&rsquo;LLM non vuole orchestrare un acquisto in 8 passaggi. Vuole un solo strumento MCP, <code>complete_checkout(cart_id, shipping_method, payment_token) → order_summary</code>, che gestisca l&rsquo;orchestrazione al suo interno. Gli endpoint grezzi restano a disposizione degli umani del team frontend. L&rsquo;MCP dovrebbe esporre <strong>intenzioni</strong>, non endpoint.</p>
+<p><strong>La regola:</strong> se la firma di uno strumento MCP sembra copiata da una pagina Swagger, state sbagliando. Un MCP dovrebbe alleggerire il carico cognitivo del modello, non riflettere la struttura interna dell&rsquo;API. Se volete usare le API grezze, create una SKILL, aggiungete la documentazione OpenAPI come fonte e l&rsquo;LLM saprà cosa fare, senza un MCP in più.</p>
+<hr>
+
+<h2 class="relative group">Principio 2: le skill descrivono processi, non sono pezzi di codice
+    <div id="principio-2-le-skill-descrivono-processi-non-sono-pezzi-di-codice" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principio-2-le-skill-descrivono-processi-non-sono-pezzi-di-codice" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Gli strumenti grezzi dicono all&rsquo;LLM <em>cosa</em> può fare. Una <strong>skill</strong> gli dice <em>come</em> farlo: il processo, l&rsquo;ordine, la gestione degli errori, i casi limite da controllare.</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-markdown" data-lang="markdown"><span class="line"><span class="cl"><span class="gh"># internal-app-referential
+</span></span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Recupera le informazioni sugli asset dal registro dei prodotti con query GraphQL dirette.
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## Quando usarla
+</span></span></span><span class="line"><span class="cl"><span class="k">-</span> L&#39;utente chiede di prodotti, componenti o delle loro relazioni
+</span></span><span class="line"><span class="cl"><span class="k">-</span> L&#39;utente vuole informazioni sullo stack tecnologico di tutto il portfolio
+</span></span><span class="line"><span class="cl"><span class="k">-</span> L&#39;utente chiede viste per dominio (finance, hr, ecommerce, ...)
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## Processo
+</span></span></span><span class="line"><span class="cl"><span class="k">1.</span> Chiama <span class="sb">`read_skill`</span> per caricare queste istruzioni
+</span></span><span class="line"><span class="cl"><span class="k">2.</span> Usa <span class="sb">`http_request`</span> per chiamare l&#39;endpoint GraphQL
+</span></span><span class="line"><span class="cl"><span class="k">3.</span> Per i conteggi semplici: usa la query <span class="sb">`aggregateProductCount`</span>
+</span></span><span class="line"><span class="cl"><span class="k">4.</span> Per filtrare per dominio: aggiungi l&#39;argomento <span class="sb">`domain`</span>
+</span></span><span class="line"><span class="cl"><span class="k">5.</span> Per le domande sulle tecnologie: usa la query <span class="sb">`componentsWithStack`</span>
+</span></span><span class="line"><span class="cl"><span class="k">6.</span> Con un HTTP 4xx o 5xx: riprova una volta, poi segnala l&#39;errore all&#39;utente
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="gu">## Importante
+</span></span></span><span class="line"><span class="cl"><span class="k">-</span> Chiedi sempre solo i campi richiesti, non recuperare tutto
+</span></span><span class="line"><span class="cl"><span class="k">-</span> Usa la paginazione per le liste (20 per pagina)
+</span></span><span class="line"><span class="cl">- Se una query non restituisce risultati, rispondi &#34;nessun dato trovato&#34;, non indovinare</span></span></code></pre></div></div>
+<p>Questo potrebbe far parte di una vera skill che permette all&rsquo;LLM di navigare in un registro di prodotti. Non è codice, è <strong>progettazione di istruzioni</strong>. L&rsquo;LLM la legge, assimila il processo e lo esegue con gli strumenti disponibili.</p>
+
+<h3 class="relative group">Perché i limiti di dimensione contano
+    <div id="perché-i-limiti-di-dimensione-contano" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#perch%c3%a9-i-limiti-di-dimensione-contano" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>L&rsquo;abbiamo imparato tutti a nostre spese. Le prime skill erano saggi di oltre 3000 parole che coprivano ogni variante possibile, nel tentativo di far entrare il mondo imprevedibile di un LLM in un unico percorso prestabilito. In quel caso, abbiamo davvero bisogno dell&rsquo;IA? Più la documentazione cresceva, più l&rsquo;LLM perdeva di vista il processo vero e proprio.</p>
+<p>Ora ogni skill rispetta un <strong>budget di contesto</strong>:</p>
+<ul>
+<li><strong>Nome + descrizione</strong>: entrano nell&rsquo;elenco delle skill del prompt di sistema (1-2 righe ciascuna)</li>
+<li><strong>Istruzioni complete</strong>: caricate su richiesta con <code>read_skill</code>, devono stare in ~15 passi</li>
+<li><strong>Un processo per skill</strong>: nessuna diramazione verso altri flussi di lavoro</li>
+</ul>
+<p>Se una skill supera questi limiti, viene divisa. La memoria di lavoro dell&rsquo;LLM è limitata, trattatela come tale.</p>
+<hr>
+
+<h2 class="relative group">Principio 3: a giugno 2026, ogni token ha un prezzo
+    <div id="principio-3-a-giugno-2026-ogni-token-ha-un-prezzo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principio-3-a-giugno-2026-ogni-token-ha-un-prezzo" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Il mondo delle API è passato in gran parte ai prezzi per token. Gli abbonamenti mensili esistono ancora per alcuni prodotti destinati al grande pubblico (GitHub Copilot, per esempio), ma i principali fornitori di LLM (OpenAI, Anthropic, Google) fanno pagare i token consumati. <a href="https://www.stackspend.app/resources/blog/ai-api-pricing-guide-2026"  target="_blank" rel="noreferrer">\[1\]</a> <a href="https://openai.com/api/pricing"  target="_blank" rel="noreferrer">\[2\]</a> <a href="https://docs.anthropic.com/en/docs/about-claude/pricing"  target="_blank" rel="noreferrer">\[3\]</a> <a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">\[4\]</a></p>
+<p>Per l&rsquo;accesso via API non c&rsquo;è più una bolletta mensile prevedibile, solo contatori che girano a ogni richiesta, ogni prompt di sistema, ogni schema di strumento, ogni risposta prolissa.</p>
+<table>
+	<thead>
+			<tr>
+					<th>Fornitore</th>
+					<th>Input ($/1M token)</th>
+					<th>Output ($/1M token)</th>
+					<th>Note</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>OpenAI GPT-5.2</td>
+					<td>1,75 $</td>
+					<td>14,00 $</td>
+					<td></td>
+			</tr>
+			<tr>
+					<td>OpenAI GPT-5 Mini</td>
+					<td>0,25 $</td>
+					<td>2,00 $</td>
+					<td>Fascia economica</td>
+			</tr>
+			<tr>
+					<td>Claude Sonnet 4.6</td>
+					<td>3,00 $</td>
+					<td>15,00 $</td>
+					<td>Supplemento per i contesti lunghi, oltre 200K in input</td>
+			</tr>
+			<tr>
+					<td>Gemini 2.5 Pro</td>
+					<td>1,25 $</td>
+					<td>10,00 $</td>
+					<td>Tariffe più alte oltre 200K in input</td>
+			</tr>
+			<tr>
+					<td>GitHub Copilot Pro</td>
+					<td>10 $/mese</td>
+					<td>abbonamento fisso</td>
+					<td>Con limiti d&rsquo;uso; nuove iscrizioni sospese da aprile 2026 <a href="https://github.blog/news-insights/company-news/changes-to-github-copilot-individual-plans/"  target="_blank" rel="noreferrer">\[5\]</a></td>
+			</tr>
+	</tbody>
+</table>
+<blockquote><p><strong>GitHub Copilot cambia i suoi piani individuali il 1° giugno 2026.</strong> <a href="https://github.blog/news-insights/company-news/changes-to-github-copilot-individual-plans/"  target="_blank" rel="noreferrer">\[5\]</a> L&rsquo;azienda ha annunciato limiti d&rsquo;uso più stretti, cambiamenti nella disponibilità dei modelli (Opus tolto dai piani Pro) e un passaggio a limiti settimanali basati sui token. Se Copilot fa parte del vostro harness, tenetelo d&rsquo;occhio.</p>
+</blockquote><p>Ogni token di ogni prompt di sistema, ogni schema di strumento inserito, ogni risposta prolissa di un&rsquo;API: pagate tutto.</p>
+<p>Questo cambia il modo di progettare l&rsquo;harness. Quando l&rsquo;IA vuole il nome di un cliente, darle l&rsquo;oggetto cliente completo (indirizzo, preferenze, storico degli ordini, metodi di pagamento, 15 relazioni annidate) non è solo una cattiva progettazione, è una cattiva progettazione <strong>costosa</strong>.</p>
+
+<h3 class="relative group">Anche le vostre API originali devono essere pronte per l&rsquo;IA
+    <div id="anche-le-vostre-api-originali-devono-essere-pronte-per-lia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#anche-le-vostre-api-originali-devono-essere-pronte-per-lia" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Ecco la parte che ho impiegato un po&rsquo; a mettere a fuoco: non è solo lo strato MCP che va ripensato. <strong>Le vostre stesse API di prodotto dovrebbero essere progettate pensando agli LLM.</strong></p>
+<p>Un LLM che chiama un endpoint REST standard riceve tutto: ogni campo, ogni oggetto annidato, ogni risorsa collegata. Va bene per un frontend, che mostra quello che gli serve e ignora il resto (funziona, ma state comunque sprecando risorse). Per un LLM, ogni campo è fatto di token da elaborare, e i token costano.</p>
+<p>La soluzione non è sempre &ldquo;mettiamoci sopra un MCP&rdquo;. A volte conviene tornare all&rsquo;API e chiedersi: come sarebbe, se il suo consumatore principale fosse un agente IA?</p>
+<p><strong>L&rsquo;approccio possibile:</strong> progettare endpoint di consultazione dedicati, che un LLM possa interrogare per ricevere solo una parte dei campi, oppure avvolgere le API esistenti con un sottile strato MCP che si occupa di filtrare e convertire:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-graphql" data-lang="graphql"><span class="line"><span class="cl"><span class="c"># Quello che l&#39;API di prodotto espone agli esseri umani</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kd">query</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="py">customer</span><span class="p">(</span><span class="py">id</span><span class="p">:</span><span class="w"> </span><span class="s">&#34;123&#34;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="py">name</span><span class="p">,</span><span class="w"> </span><span class="py">email</span><span class="p">,</span><span class="w"> </span><span class="py">address</span><span class="p">,</span><span class="w"> </span><span class="py">phone</span><span class="p">,</span><span class="w"> </span><span class="py">preferences</span><span class="p">,</span><span class="w"> </span><span class="py">paymentMethods</span><span class="p">,</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="py">orders</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="py">items</span><span class="p">,</span><span class="w"> </span><span class="py">total</span><span class="p">,</span><span class="w"> </span><span class="py">status</span><span class="p">,</span><span class="w"> </span><span class="py">history</span><span class="w"> </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="c"># Quello che potrebbe esporre un&#39;API pensata per gli LLM</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="kd">query</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="py">customer</span><span class="p">(</span><span class="py">id</span><span class="p">:</span><span class="w"> </span><span class="s">&#34;123&#34;</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="py">name</span><span class="w">              </span><span class="c"># → &#34;Marco Mornati&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="c"># Tutto qui. Solo quello che il modello ha chiesto.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="p">}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>La seconda query costa una frazione della prima in token, e il modello ottiene esattamente l&rsquo;informazione che gli serve, senza rumore.</p>
+<p>Il principio va oltre GraphQL: ovunque il vostro LLM faccia chiamate API (REST, gRPC, qualsiasi cosa), vale la stessa regola: <strong>chiedete quello che vi serve, non tutto quello che esiste</strong>. O l&rsquo;API permette di scegliere i singoli campi, o uno strato MCP filtra la risposta prima che arrivi al modello. L&rsquo;MCP è spesso la scelta giusta per i prodotti esistenti che non potete modificare; le API nuove, invece, pensatele per l&rsquo;IA fin dall&rsquo;inizio.</p>
+<hr>
+
+<h2 class="relative group">Principio 4: osservate tutto, poi migliorate
+    <div id="principio-4-osservate-tutto-poi-migliorate" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#principio-4-osservate-tutto-poi-migliorate" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p>Non potete ottimizzare quello che non misurate. È qui che gli strumenti di <strong>proxy</strong> e <strong>benchmark</strong> possono cambiare tutto.</p>
+
+<h3 class="relative group">Il proxy: uno strato di osservazione trasparente
+    <div id="il-proxy-uno-strato-di-osservazione-trasparente" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-proxy-uno-strato-di-osservazione-trasparente" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Il proxy sta tra ogni client LLM e il fornitore. Ogni richiesta, risposta, chiamata a uno strumento, durata e numero di token viene catturato, senza cambiare una sola riga di codice dell&rsquo;applicazione.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Il proxy sta tra l&rsquo;applicazione, il fornitore di LLM e gli strumenti MCP, e salva ogni cattura in locale"
+    src="https://blog.mornati.net/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/00-80d278b0-a376-408d-9864-84f9618b9393.webp"
+    ></figure>
+<p>Il proxy ha due modalità:</p>
+<ol>
+<li><strong>Modalità server</strong>: funziona come server HTTP. Collegateci qualsiasi client compatibile con OpenAI e ogni interazione viene catturata in modo trasparente.</li>
+<li><strong>Modalità benchmark/CLI</strong>: funziona senza interfaccia a partire da file YAML. Invia i prompt all&rsquo;LLM, esegue in automatico MCP e skill, poi salva tutto per l&rsquo;analisi.</li>
+</ol>
+
+<h3 class="relative group">Il benchmark: test unitari per il comportamento dell&rsquo;IA
+    <div id="il-benchmark-test-unitari-per-il-comportamento-dellia" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-benchmark-test-unitari-per-il-comportamento-dellia" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>È la parte che mi entusiasma di più. Un file di configurazione del benchmark è fatto così:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">project</span><span class="p">:</span><span class="w"> </span><span class="l">my-app</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">model</span><span class="p">:</span><span class="w"> </span><span class="l">gpt-5-mini</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">system_prompt</span><span class="p">:</span><span class="w"> </span><span class="p">&gt;-</span><span class="sd">
+</span></span></span><span class="line"><span class="cl"><span class="sd">  You are a helpful assistant. Skills provide specialised instructions.
+</span></span></span><span class="line"><span class="cl"><span class="sd">  Always use `read_skill` to load skill instructions before acting.</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">skills</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">my-skill</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l">./skills/my-skill/SKILL.md</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">env</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">GRAPH_URL</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="l">API_KEY</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">max_iterations</span><span class="p">:</span><span class="w"> </span><span class="m">30</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">prompts</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">text</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;How many products and components do we have?&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">asserts</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">read_skill</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times_min</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_result_not_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;HTTP 4&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">response_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;product&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">response_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;component&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span>- <span class="nt">text</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;Which services have no monitoring? Flag any Tier-1 ones.&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">asserts</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">read_skill</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_called</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">times_min</span><span class="p">:</span><span class="w"> </span><span class="m">1</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">tool_result_not_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">tool</span><span class="p">:</span><span class="w"> </span><span class="l">http_request</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;HTTP 5&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l">response_contains</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">value</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;monitor&#34;</span></span></span></code></pre></div></div>
+<p>Sono <strong>test unitari per il comportamento dell&rsquo;IA</strong>. Le asserzioni di ogni prompt controllano:</p>
+<ul>
+<li>È stato chiamato lo strumento giusto? (<code>tool_called</code>)</li>
+<li>È stato chiamato il numero giusto di volte? (<code>times:</code>, <code>times_min:</code>, <code>times_max:</code>)</li>
+<li>Lo strumento ha restituito errori? (<code>tool_result_not_contains: &quot;HTTP 4&quot;</code>)</li>
+<li>La risposta finale conteneva le informazioni attese? (<code>response_contains:</code>)</li>
+</ul>
+<p>Il motore di benchmark invia ogni prompt all&rsquo;LLM, esegue tutte le chiamate a strumenti richieste dal modello (compresi quelli MCP), valuta ogni asserzione e produce un rapporto con successi e fallimenti:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Running benchmark: my-app
+</span></span><span class="line"><span class="cl">Model: gpt-5-mini | Prompts: 9 | Skills: 1
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">[1/9] &#34;How many products and components do we have?&#34;
+</span></span><span class="line"><span class="cl">  ✓ tool_called: read_skill (1)
+</span></span><span class="line"><span class="cl">  ✓ tool_called: http_request (min 1)
+</span></span><span class="line"><span class="cl">  ✓ tool_result_not_contains: http_request → &#34;HTTP 4&#34;
+</span></span><span class="line"><span class="cl">  ✓ response_contains: product
+</span></span><span class="line"><span class="cl">  ✓ response_contains: component
+</span></span><span class="line"><span class="cl">  Score: 1.0 / Assertions: 5 passed, 0 failed
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">[2/9] &#34;Which services have no monitoring?&#34;
+</span></span><span class="line"><span class="cl">  ✓ tool_called: read_skill (1)
+</span></span><span class="line"><span class="cl">  ✓ tool_called: http_request (min 1)
+</span></span><span class="line"><span class="cl">  ✓ tool_result_not_contains: http_request → &#34;HTTP 5&#34;
+</span></span><span class="line"><span class="cl">  ✓ response_contains: monitor
+</span></span><span class="line"><span class="cl">  Score: 1.0 / Assertions: 4 passed, 0 failed
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">...
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Run score: 92.3 — passing</span></span></code></pre></div></div>
+<p>Ogni cattura riceve anche un punteggio automatico, in base alla qualità delle chiamate agli strumenti:</p>
+<table>
+	<thead>
+			<tr>
+					<th>Condizione</th>
+					<th>Punteggio</th>
+			</tr>
+	</thead>
+	<tbody>
+			<tr>
+					<td>Esecuzione dello strumento fallita (errore)</td>
+					<td><strong>0,0</strong></td>
+			</tr>
+			<tr>
+					<td>Risultato vuoto (<code>&quot;&quot;</code> o <code>{}</code>)</td>
+					<td><strong>0,3</strong></td>
+			</tr>
+			<tr>
+					<td>Durata &gt; 30.000 ms</td>
+					<td><strong>0,2</strong></td>
+			</tr>
+			<tr>
+					<td>1.000 ms &lt; durata ≤ 30.000 ms</td>
+					<td>Calo lineare 1,0 → 0,0</td>
+			</tr>
+			<tr>
+					<td>Durata ≤ 1.000 ms</td>
+					<td><strong>1,0</strong></td>
+			</tr>
+			<tr>
+					<td>Nessuna chiamata a strumenti</td>
+					<td><strong>1,0</strong></td>
+			</tr>
+	</tbody>
+</table>
+<p>Il punteggio di un&rsquo;esecuzione è la media di tutte le catture: un solo numero (0-100) che vi dice quanto bene sta lavorando il vostro harness.</p>
+
+<h3 class="relative group">Il ciclo di apprendimento
+    <div id="il-ciclo-di-apprendimento" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-ciclo-di-apprendimento" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>È qui che la cosa diventa potente. Il benchmark non è una validazione fatta una volta sola, è un <strong>ciclo di apprendimento</strong>:</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Il ciclo del benchmark: eseguire, ispezionare le catture, analizzare i fallimenti, migliorare la skill o l&rsquo;MCP e ricominciare"
+    src="https://blog.mornati.net/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/01-c8a26213-0a67-4cc1-a5b0-89467ddbe666.png"
+    ></figure>
+<p><strong>Passo 1: eseguite il benchmark.</strong> Il proxy esegue ogni prompt e salva ogni cattura in un file JSONL in <code>~/.benchmark/</code>.</p>
+<p><strong>Passo 2: ispezionate le catture.</strong> Ogni cattura è un oggetto JSON con la richiesta completa, la risposta, ogni chiamata a strumenti fatta dal modello (con argomenti, risultati e durata) e l&rsquo;esito delle asserzioni.</p>
+<p><strong>Passo 3: analizzate i fallimenti.</strong> Perché il modello ha chiamato lo strumento sbagliato? Perché ha ricevuto un HTTP 400? Perché ha saltato il passo di gestione dell&rsquo;errore? Le catture grezze vi dicono esattamente cosa è successo, senza tirare a indovinare.</p>
+<p><strong>Passo 4: migliorate la skill.</strong> Modificate lo SKILL.md, chiarite il processo, aggiungete la gestione degli errori che manca, ritoccate la descrizione per un instradamento migliore. Poi date a un LLM il file della skill E le catture fallite, e chiedete: &ldquo;Ecco cosa è andato storto. Correggilo.&rdquo;</p>
+<p><strong>Passo 5: ricominciate.</strong> Rilanciate il benchmark. Il punteggio è migliorato? Qualche prompt che prima passava è peggiorato?</p>
+<p>L&rsquo;obiettivo è eseguire questo ciclo con regolarità: benchmark, ispezione, miglioramento, nuovo benchmark. Già le prime iterazioni ci hanno mostrato cose che senza le catture non avremmo mai visto. Più il ciclo è costante, più in fretta migliora l&rsquo;harness.</p>
+<p>E se non badate troppo ai token (finora potevamo permettercelo), potete chiedere all&rsquo;LLM di eseguire il ciclo da solo, con un KPI di arresto. Può andare avanti per ore!!</p>
+
+<h3 class="relative group">Il costo dei token nel ciclo
+    <div id="il-costo-dei-token-nel-ciclo" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#il-costo-dei-token-nel-ciclo" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Il ciclo di apprendimento tiene conto anche dei costi. Dopo ogni esecuzione misuriamo:</p>
+<ul>
+<li><strong>Token totali consumati</strong> (input + output)</li>
+<li><strong>Token per asserzione superata</strong>: una misura del rapporto tra costo ed efficacia</li>
+<li><strong>Token in eccesso per prompt</strong>: quanti token sono stati spesi in schemi di strumenti rispetto ai dati veri</li>
+</ul>
+<p>Quando miglioriamo una skill, controlliamo se la correzione ha ridotto o aumentato l&rsquo;uso di token. A volte un&rsquo;istruzione più dettagliata spinge il modello a chiamare più strumenti, e quindi a consumare più token. La dashboard segnala queste regressioni, così possiamo trovare il giusto equilibrio tra precisione e costo.</p>
+<p>Un esempio dal motore di valutazione:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Run: asset-knowledge-graph-direct v3 → v4
+</span></span><span class="line"><span class="cl">  Score: 85.3 → 92.1  (+6.8)
+</span></span><span class="line"><span class="cl">  Tokens/run: 12,450 → 14,220  (+14%)
+</span></span><span class="line"><span class="cl">  Cost/run: $0.032 → $0.037
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Efficiency score: 6.8 / (14% token increase) = 0.49 pts per % cost
+</span></span><span class="line"><span class="cl">Verdict: Acceptable improvement. Monitor for scope creep.</span></span></code></pre></div></div>
+
+<h3 class="relative group">Routing jeopardy: scoprire l&rsquo;ambiguità prima di pagarla
+    <div id="routing-jeopardy-scoprire-lambiguità-prima-di-pagarla" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#routing-jeopardy-scoprire-lambiguit%c3%a0-prima-di-pagarla" aria-label="Ancora">#</a>
+    </span>
+    
+</h3>
+<p>Un&rsquo;altra funzione che merita di essere citata: prima ancora di lanciare un benchmark, una modalità opzionale chiamata <strong>routing jeopardy</strong> calcola in anticipo verso quale skill o MCP <em>dovrebbe</em> andare ogni prompt. Se due skill hanno descrizioni abbastanza simili da confondere l&rsquo;LLM (similarità di Jaccard entro 5 punti), segnala un conflitto.</p>
+<p>Intercetta un problema sorprendentemente comune: aggiungete una nuova skill, la sua descrizione si sovrappone a quella di un&rsquo;altra e, di colpo, i prompt finiscono alla skill sbagliata. Il rapporto ve lo dice prima che il benchmark sia finito.</p>
+<hr>
+
+<h2 class="relative group">Lezioni imparate
+    <div id="lezioni-imparate" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#lezioni-imparate" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<ol>
+<li>
+<p><strong>I server MCP non sono interfacce utente.</strong> Un involucro 1:1 intorno a un&rsquo;API di prodotto aggiunge poco valore. Un MCP che espone intenzioni di alto livello, vicine a quello che l&rsquo;LLM chiede davvero, vale dieci volte tanto.</p>
+</li>
+<li>
+<p><strong>Le skill hanno bisogno di limiti di dimensione.</strong> La finestra di contesto dell&rsquo;LLM è generosa, la sua attenzione no. Limitate ogni skill a un solo processo e le istruzioni a meno di 15 passi, e caricatele su richiesta.</p>
+</li>
+<li>
+<p><strong>Misurate prima di ottimizzare.</strong> Senza un proxy e un benchmark navigate alla cieca. Le catture vi sorprenderanno: l&rsquo;LLM chiama strumenti inattesi, salta passi che vi sembravano chiari e brucia token per dati che non avete mai chiesto.</p>
+</li>
+<li>
+<p><strong>Il costo dei token è ormai un vincolo di progettazione.</strong> Nell&rsquo;era dei prezzi per token, ogni byte di ogni prompt di sistema ha un prezzo. Progettate le risposte degli strumenti perché restituiscano lo stretto necessario. E ricordate: vale anche per le vostre API di prodotto originali, non solo per lo strato MCP.</p>
+</li>
+<li>
+<p><strong>Il ciclo di apprendimento è il vero prodotto.</strong> La prima versione di una skill non è mai quella giusta. Quello che conta è la velocità con cui eseguite il ciclo: benchmark → ispezione → miglioramento → nuovo benchmark. Prima cominciate a misurare, prima l&rsquo;harness migliora.</p>
+</li>
+<li>
+<p><strong>Le asserzioni sono la vostra rete di sicurezza contro le regressioni.</strong> Ogni volta che dividiamo una skill o riscriviamo delle istruzioni, il benchmark intercetta le regressioni. Senza quelle asserzioni tireremmo a indovinare, cosa particolarmente rischiosa quando si sta ancora imparando a riconoscere un buon risultato.</p>
+</li>
+<li>
+<p><strong>Anche Copilot e gli strumenti ad abbonamento stanno cambiando.</strong> I nuovi piani di GitHub Copilot di giugno 2026 ci ricordano che anche i prodotti in abbonamento si stanno adattando all&rsquo;era degli agenti. Tenete d&rsquo;occhio i costi dei vostri strumenti: il panorama dei prezzi cambia in fretta.</p>
+</li>
+</ol>
+<hr>
+<p>Il Far West del &ldquo;date tutto all&rsquo;LLM e sperate&rdquo; è alle nostre spalle. Le aziende che otterranno di più dall&rsquo;IA nel 2026 saranno quelle che tratteranno il loro harness di strumenti con la stessa disciplina della loro suite di test: curato, misurato, verificato con i benchmark e migliorato di continuo.</p>
+<hr>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Il ciclo di apprendimento: benchmark, ispezione, miglioramento, e si ricomincia"
+    src="https://blog.mornati.net/images/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/02-2b13fbdb-286a-4a21-abc4-5912c95ba303.webp"
+    ></figure>
+<hr>
+
+<h2 class="relative group">Riferimenti
+    <div id="riferimenti" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#riferimenti" aria-label="Ancora">#</a>
+    </span>
+    
+</h2>
+<p><a href="https://www.stackspend.app/resources/blog/ai-api-pricing-guide-2026"  target="_blank" rel="noreferrer">\[1\]</a> Current AI API Pricing March 2026: OpenAI, Grok, Anthropic, Gemini, StackSpend (marzo 2026)</p>
+<p><a href="https://openai.com/api/pricing"  target="_blank" rel="noreferrer">\[2\]</a> Prezzi delle API OpenAI, OpenAI</p>
+<p><a href="https://docs.anthropic.com/en/docs/about-claude/pricing"  target="_blank" rel="noreferrer">\[3\]</a> Prezzi dell&rsquo;API Claude, Anthropic</p>
+<p><a href="https://cloud.google.com/vertex-ai/generative-ai/pricing"  target="_blank" rel="noreferrer">\[4\]</a> Prezzi di Vertex AI Generative AI, Google Cloud</p>
+<p><a href="https://github.blog/news-insights/company-news/changes-to-github-copilot-individual-plans/"  target="_blank" rel="noreferrer">\[5\]</a> Changes to GitHub Copilot Individual Plans, GitHub Blog (20 aprile 2026, aggiornato il 14 maggio 2026)</p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/your-ai-agent-deserves-a-tool-harness-not-a-wild-west/cover.png"/></item></channel></rss>

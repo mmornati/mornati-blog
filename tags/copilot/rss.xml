@@ -1,0 +1,677 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Copilot on Mornati Blog</title><link>https://blog.mornati.net/tags/copilot/</link><description>Recent content in Copilot on Mornati Blog</description><generator>Hugo -- gohugo.io</generator><language>en-US</language><copyright>© 2027 Marco Mornati</copyright><lastBuildDate>Mon, 15 Jun 2026 20:18:59 +0000</lastBuildDate><atom:link href="https://blog.mornati.net/tags/copilot/rss.xml" rel="self" type="application/rss+xml"/><item><title>Lifting the Lid on Copilot's Black Box: Observability for LLM Code Generation</title><link>https://blog.mornati.net/lifting-the-lid-on-copilot-s-black-box-observability-for-llm-code-generation/</link><pubDate>Mon, 15 Jun 2026 20:18:59 +0000</pubDate><guid>https://blog.mornati.net/lifting-the-lid-on-copilot-s-black-box-observability-for-llm-code-generation/</guid><category domain="https://blog.mornati.net/categories/ai-coding-agents/">AI &amp; AI Coding Agents</category><description/><content:encoded><![CDATA[
+<h2 class="relative group">Introduction: The Black Box of AI Code Generation
+    <div id="introduction-the-black-box-of-ai-code-generation" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#introduction-the-black-box-of-ai-code-generation" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>When you ask GitHub Copilot to write a function, refactor a module, or explain a complex piece of code, the response you get is the output of a probabilistic model. Unlike a traditional deterministic program—where the same input always produces the same output—an LLM (Large Language Model) generates each token based on a probability distribution over its vocabulary. The same prompt can yield different completions across invocations, and the internal reasoning that led to a particular choice of tool or sequence of steps is opaque.</p>
+<p>This black‑box nature poses a fundamental challenge for developers who need to trust, debug, or audit Copilot’s behaviour. How do you know which tools the LLM actually invoked? How was the prompt assembled from your context and your question? Did the agent follow the intended chain of thought, or did it take a shortcut that could lead to an incorrect deployment or a security risk?</p>
+<p>Observability offers a way to lift the lid on that black box. By capturing structured telemetry—traces, spans, and attributes—we can see exactly what the LLM did: which tools were called, in what order, with what parameters, and how the final response was constructed. This article presents two practical approaches to gaining that visibility: the built‑in debug tools in VS Code and a full‑fledged OpenTelemetry (OTEL) pipeline. Both are accessible to senior developers and can be set up with minimal overhead.</p>
+
+<h2 class="relative group">Understanding LLM &ldquo;Thinking&rdquo; vs. Observability
+    <div id="understanding-llm-thinking-vs-observability" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#understanding-llm-thinking-vs-observability" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">What &ldquo;Thinking&rdquo; Means for a Probabilistic Model
+    <div id="what-thinking-means-for-a-probabilistic-model" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-thinking-means-for-a-probabilistic-model" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>It is tempting to anthropomorphize LLMs and talk about them “thinking” or “reasoning.” In reality, an LLM does not reason in the human sense; it generates token sequences by repeatedly sampling from a probability distribution conditioned on the input prompt and the tokens generated so far. The “thinking” we can observe is not the internal token‑by‑token process (which remains hidden unless we explicitly capture the raw prompt and response text), but rather the high‑level decisions the model makes about which tools to invoke, in what order, and how to assemble context.</p>
+<p>For example, when a user asks “Deploy to production,” the LLM might decide to call a <code>bash</code> tool to run a deployment script, then call a <code>read_bash</code> tool to check the output, and finally invoke an enterprise skill that enforces a deployment approval workflow. Each of these steps is a discrete action that can be recorded in a trace. The chain‑of‑thought prompting that sometimes appears in the response (e.g., “First, I will check the current branch…”) is part of the generated text; it is not directly visible as a separate span unless you have enabled content capture and the LLM includes it in the response.</p>
+
+<h3 class="relative group">What Observability Reveals (and What It Doesn&rsquo;t)
+    <div id="what-observability-reveals-and-what-it-doesnt" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-observability-reveals-and-what-it-doesnt" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p><strong>Visible:</strong></p>
+<ul>
+<li>
+<p>Which tools were called, in what order, and with what parameters (e.g., the command string passed to <code>bash</code>).</p>
+</li>
+<li>
+<p>How the prompt was constructed from the user’s input, the current editor context, and any retrieved files or snippets.</p>
+</li>
+<li>
+<p>Agent invocations: which agent was used and the operation type (<code>invoke_agent</code>, <code>chat</code>, <code>execute_tool</code>).</p>
+</li>
+<li>
+<p>Timing information: how long each tool call or agent step took.</p>
+</li>
+</ul>
+<p><strong>Not visible:</strong></p>
+<ul>
+<li>
+<p>The internal token‑by‑token generation process (unless content capture is enabled, which records the full prompt and response text).</p>
+</li>
+<li>
+<p>Why the LLM chose one tool over another—only the outcome is recorded. For instance, you can see that <code>bash</code> was called, but not that it was selected because the LLM “thought” it was the most appropriate tool.</p>
+</li>
+<li>
+<p>The probability distribution or confidence scores for each token. Those are not exposed in the current Copilot instrumentation.</p>
+</li>
+</ul>
+<p>Understanding these boundaries is critical: observability gives you a detailed log of what happened, but it does not explain the model’s internal reasoning. It is a diagnostic tool, not a mind‑reading device.</p>
+
+<h2 class="relative group">Method 1: VS Code&rsquo;s Built-in LLM Debug Tools
+    <div id="method-1-vs-codes-built-in-llm-debug-tools" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#method-1-vs-codes-built-in-llm-debug-tools" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p>VS Code has <a href="https://code.visualstudio.com/docs/copilot/chat/chat-debug-view"  target="_blank" rel="noreferrer">two debug views</a> that let you inspect a chat session and see how your prompts and context were processed. Open the Command Palette (<code>Ctrl+Shift+P</code> or <code>Cmd+Shift+P</code>), then run one of these commands:</p>
+<ul>
+<li>
+<p><strong>“Developer: Open Agent Debug Logs”</strong> shows the events of a session in chronological order: model requests, tool calls, their inputs and outputs. It also has a flow chart of the agents, and can export the session to an OpenTelemetry JSON file.</p>
+</li>
+<li>
+<p><strong>“Developer: Show Chat Debug View”</strong> shows the details of each request to the model: system prompt, user prompt, context, tool definitions, response and tool responses.</p>
+</li>
+</ul>
+<p>These views are very useful when you want to see exactly what context was included, or verify that a particular instruction was followed. They also have limits:</p>
+<ul>
+<li>
+<p>They work on one session at a time, on your machine.</p>
+</li>
+<li>
+<p>They do not aggregate metrics across sessions or users, and there is no history to query.</p>
+</li>
+<li>
+<p>They exist only in VS Code, not in the Copilot desktop app or other editors.</p>
+</li>
+</ul>
+<p>When to use this approach: when you need a fast check without any dependency, for example to confirm that the LLM sees the correct file contents, or to find out why a prompt was misinterpreted. To compare sessions and keep the data, you need the full observability pipeline.</p>
+
+<h2 class="relative group">Method 2: Full Observability with OpenTelemetry (Deep Dive)
+    <div id="method-2-full-observability-with-opentelemetry-deep-dive" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#method-2-full-observability-with-opentelemetry-deep-dive" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Architecture Overview
+    <div id="architecture-overview" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#architecture-overview" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The recommended architecture for capturing Copilot telemetry is:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-plaintext" data-lang="plaintext"><span class="line"><span class="cl">Copilot (VS Code or Desktop App)
+</span></span><span class="line"><span class="cl">    → OTLP Exporter (gRPC or HTTP)
+</span></span><span class="line"><span class="cl">    → OpenTelemetry Collector
+</span></span><span class="line"><span class="cl">    → Aspire Dashboard (or other backend)</span></span></code></pre></div></div>
+<p>Copilot, when configured to export OpenTelemetry data, sends traces and spans to an OTLP endpoint. The OpenTelemetry Collector receives these traces, processes them (batch, filter, enrich), and forwards them to a visualization backend. For local development, the Aspire Dashboard (part of .NET Aspire) provides a simple, self‑contained UI that displays traces, spans, and metrics.</p>
+<p>Key environment variables control this pipeline:</p>
+<ul>
+<li>
+<p><code>COPILOT_OTEL_ENABLED</code>: set to <code>true</code> to enable OpenTelemetry export.</p>
+</li>
+<li>
+<p><code>OTEL_EXPORTER_OTLP_ENDPOINT</code>: the URL of the OTLP receiver (e.g., <code>http://localhost:4318</code>). The default protocol is HTTP; for gRPC, set <code>COPILOT_OTEL_PROTOCOL</code> to <code>grpc</code> and use port <code>4317</code>.</p>
+</li>
+<li>
+<p><code>COPILOT_OTEL_CAPTURE_CONTENT</code>: set to <code>true</code> to include the full prompt and response text in span attributes. <strong>Use with caution</strong>—this can generate very large traces and may expose sensitive code.</p>
+</li>
+</ul>
+<blockquote><p><strong>Note:</strong> These options move fast: check them against the official VS Code page, <a href="https://code.visualstudio.com/docs/copilot/guides/monitoring-agents"  target="_blank" rel="noreferrer">Monitor agent usage with OpenTelemetry</a>. In December 2026 it documents two families of settings. <code>github.copilot.chat.otel.*</code>, used here, covers the local and extension‑hosted sessions; the local ones are deprecated, with removal announced for February 2027. <code>chat.agentHost.otel.*</code>, still experimental, covers the new Agent Host sessions, with the same <code>enabled</code>, <code>exporterType</code>, <code>otlpEndpoint</code> and <code>captureContent</code> keys.</p>
+</blockquote>
+<h3 class="relative group">Configuration: VS Code
+    <div id="configuration-vs-code" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuration-vs-code" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>In VS Code, you configure OpenTelemetry through the <code>settings.json</code> file. Add the following keys under <code>github.copilot.chat.otel.*</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-json" data-lang="json"><span class="line"><span class="cl"><span class="p">{</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;github.copilot.chat.otel.enabled&#34;</span><span class="p">:</span> <span class="kc">true</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;github.copilot.chat.otel.exporterType&#34;</span><span class="p">:</span> <span class="s2">&#34;otlp-http&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;github.copilot.chat.otel.otlpEndpoint&#34;</span><span class="p">:</span> <span class="s2">&#34;http://localhost:4318&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="nt">&#34;github.copilot.chat.otel.captureContent&#34;</span><span class="p">:</span> <span class="kc">true</span>
+</span></span><span class="line"><span class="cl"><span class="p">}</span></span></span></code></pre></div></div>
+<p>Replace the endpoint with your collector’s address. To use gRPC, set <code>exporterType</code> to <code>otlp-grpc</code> and change the port to <code>4317</code>. Leave <code>captureContent</code> to <code>false</code> if you do not want prompts and code in your traces.</p>
+<p>If no trace arrives after a chat request, run “Developer: Reload Window” and try again.</p>
+
+<h3 class="relative group">Configuration: Copilot Desktop App (macOS)
+    <div id="configuration-copilot-desktop-app-macos" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#configuration-copilot-desktop-app-macos" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>For the Copilot desktop app, I found no official page about OpenTelemetry. What follows gives it the same environment variables as VS Code, with a LaunchAgent plist file. This is a macOS‑specific approach; Windows and Linux users should refer to the platform alternatives (see the Practical Considerations section).</p>
+<p><strong>Step‑by‑step plist creation:</strong></p>
+<ol>
+<li>Create a plist file at <code>~/Library/LaunchAgents/com.github.copilot.otel.plist</code> with the following content:</li>
+</ol>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-xml" data-lang="xml"><span class="line"><span class="cl"><span class="cp">&lt;?xml version=&#34;1.0&#34; encoding=&#34;UTF-8&#34;?&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="cp">&lt;!DOCTYPE plist PUBLIC &#34;-//Apple//DTD PLIST 1.0//EN&#34; &#34;http://www.apple.com/DTDs/PropertyList-1.0.dtd&#34;&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;plist</span> <span class="na">version=</span><span class="s">&#34;1.0&#34;</span><span class="nt">&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;dict&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;key&gt;</span>Label<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;string&gt;</span>com.github.copilot.otel<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;key&gt;</span>ProgramArguments<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;array&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;string&gt;</span>/usr/bin/open<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;string&gt;</span>/Applications/GitHub Copilot.app<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;/array&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;key&gt;</span>EnvironmentVariables<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;dict&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;key&gt;</span>COPILOT_OTEL_ENABLED<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;string&gt;</span>true<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;key&gt;</span>OTEL_EXPORTER_OTLP_ENDPOINT<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;string&gt;</span>http://localhost:4318<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;key&gt;</span>COPILOT_OTEL_CAPTURE_CONTENT<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">        <span class="nt">&lt;string&gt;</span>false<span class="nt">&lt;/string&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;/dict&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;key&gt;</span>RunAtLoad<span class="nt">&lt;/key&gt;</span>
+</span></span><span class="line"><span class="cl">    <span class="nt">&lt;true/&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;/dict&gt;</span>
+</span></span><span class="line"><span class="cl"><span class="nt">&lt;/plist&gt;</span></span></span></code></pre></div></div>
+<ol start="2">
+<li>
+<p>Quit the Copilot desktop app, then load the LaunchAgent:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">launchctl load ~/Library/LaunchAgents/com.github.copilot.otel.plist</span></span></code></pre></div></div>
+<p><code>RunAtLoad</code> opens the app with the variables.</p>
+</li>
+</ol>
+<p>The variables only reach the app when the LaunchAgent starts it, so quit the app before loading the file. To check that they are set, look at the environment of the process with <code>ps eww $(pgrep -f &quot;GitHub Copilot&quot;)</code>.</p>
+<p><strong>Note:</strong> This method only works on macOS. For Windows, set system‑wide environment variables via “System Properties → Environment Variables” or use a startup script. For Linux, use a systemd service override or a shell wrapper that exports the variables before launching the app.</p>
+
+<h3 class="relative group">Local Collector Setup with Docker
+    <div id="local-collector-setup-with-docker" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#local-collector-setup-with-docker" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>To collect and visualize traces locally, you need an OpenTelemetry Collector and a dashboard. The simplest setup uses Docker Compose with the OpenTelemetry Collector Contrib distribution and the Aspire Dashboard.</p>
+<p>Create a <code>docker-compose.yml</code> file:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">services</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">otel-collector</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">otel/opentelemetry-collector-contrib:latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">command</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&#34;--config=/etc/otel-collector-config.yaml&#34;</span><span class="p">]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">./otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;127.0.0.1:4317:4317&#34;</span><span class="w">   </span><span class="c"># gRPC</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;127.0.0.1:4318:4318&#34;</span><span class="w">   </span><span class="c"># HTTP</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">depends_on</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="l">aspire-dashboard</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">aspire-dashboard</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l">mcr.microsoft.com/aspire/dashboard:latest</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">ports</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="s2">&#34;127.0.0.1:18888:18888&#34;</span><span class="w">   </span><span class="c"># Dashboard UI</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">environment</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="c"># No login: fine on localhost only</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;true&#34;</span></span></span></code></pre></div></div>
+<p>Now create the collector configuration file <code>otel-collector-config.yaml</code>:</p>
+<div class="highlight-wrapper"><div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="nt">receivers</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">otlp</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">protocols</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">grpc</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">endpoint</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;0.0.0.0:4317&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">http</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">endpoint</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;0.0.0.0:4318&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">processors</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">batch</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l">1s</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">send_batch_size</span><span class="p">:</span><span class="w"> </span><span class="m">1024</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">connectors</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">span_metrics</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">dimensions</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">gen_ai.operation.name</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">default</span><span class="p">:</span><span class="w"> </span><span class="l">unknown</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">gen_ai.tool.name</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">default</span><span class="p">:</span><span class="w"> </span><span class="l">unknown</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span>- <span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l">github.copilot.tool.parameters.skill_name</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">default</span><span class="p">:</span><span class="w"> </span><span class="l">unknown</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">exporters</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">otlp/aspire</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">endpoint</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;aspire-dashboard:18889&#34;</span><span class="w">   </span><span class="c"># OTLP gRPC port of the dashboard container</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">tls</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">insecure</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">debug</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">verbosity</span><span class="p">:</span><span class="w"> </span><span class="l">basic</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nt">service</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">  </span><span class="nt">pipelines</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">traces</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">receivers</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">otlp]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">processors</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">batch]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">exporters</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">otlp/aspire, span_metrics, debug]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">metrics</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">receivers</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">otlp, span_metrics]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">processors</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">batch]</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">exporters</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="l">otlp/aspire]</span></span></span></code></pre></div></div>
+<p>Key dimensions for LLM observability:</p>
+<ul>
+<li>
+<p><code>gen_ai.operation.name</code>: identifies the type of LLM operation (<code>invoke_agent</code>, <code>chat</code>, <code>execute_tool</code>).</p>
+</li>
+<li>
+<p><code>gen_ai.tool.name</code>: the name of the tool called (e.g., <code>read_file</code>, <code>file_search</code>, <code>bash</code>).</p>
+</li>
+<li>
+<p><code>github.copilot.tool.parameters.skill_name</code>: for enterprise skills, the name of the skill invoked.</p>
+</li>
+</ul>
+<p>The <a href="https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/connector/spanmetricsconnector/README.md"  target="_blank" rel="noreferrer"><code>span_metrics</code> connector</a> (called <code>spanmetrics</code> in older versions) generates metrics from trace data: it is an exporter of the traces pipeline and a receiver of the metrics pipeline. It lets you track tool usage frequency and operation types over time.</p>
+
+<h3 class="relative group">Starting and Verifying the Setup
+    <div id="starting-and-verifying-the-setup" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#starting-and-verifying-the-setup" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ol>
+<li>
+<p>Run <code>docker compose up</code> in the directory containing the <code>docker-compose.yml</code> file.</p>
+</li>
+<li>
+<p>Wait for the collector and dashboard to start (check logs for “Everything is ready”).</p>
+</li>
+<li>
+<p>Open the Aspire Dashboard at <code>http://localhost:18888</code>.</p>
+</li>
+<li>
+<p>In VS Code or the Copilot desktop app (with OTEL enabled), start a chat or use Copilot features. You should see traces appearing in the dashboard within a few seconds.</p>
+</li>
+</ol>
+<p>The dashboard will show a list of traces. Clicking on a trace reveals a waterfall view of spans, each with its attributes. In the example below, the root span <code>invoke_agent</code> has a child span for each model call (<code>chat</code>) and each tool call (<code>execute_tool</code>). The span attributes will include the parameters passed to the tool, the duration, and (if content capture is enabled) the full prompt and response text.</p>
+<figure><img
+    class="my-0 rounded-md"
+    loading="lazy"
+    decoding="async"
+    fetchpriority="low"
+    alt="Trace of one Copilot request in the Aspire dashboard: an invoke_agent span of 17 seconds with its embeddings, chat and execute_tool child spans"
+    src="https://blog.mornati.net/images/lifting-the-lid-on-copilot-s-black-box-observability-for-llm-code-generation/00-36dfb6ae-e059-4779-bfb3-bee7cd22f303.png"
+    ></figure>
+
+<h2 class="relative group">Understanding the Trace Data
+    <div id="understanding-the-trace-data" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#understanding-the-trace-data" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">What Each Span Represents
+    <div id="what-each-span-represents" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#what-each-span-represents" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>A typical Copilot trace contains the following span hierarchy:</p>
+<ul>
+<li>
+<p><strong>Root span</strong>, <code>invoke_agent &lt;agent&gt;</code>: one agent run. Its attributes include <code>gen_ai.operation.name</code> (<code>invoke_agent</code>), <code>gen_ai.agent.name</code> and <code>gen_ai.conversation.id</code>, the identifier of the session.</p>
+</li>
+<li>
+<p><strong>Child spans</strong>:</p>
+<ul>
+<li>
+<p><code>chat &lt;model&gt;</code>: one call to the model, with <code>gen_ai.request.model</code>, <code>gen_ai.usage.input_tokens</code> and <code>gen_ai.usage.output_tokens</code>.</p>
+</li>
+<li>
+<p><code>execute_tool &lt;tool&gt;</code>: one tool call, with <code>gen_ai.tool.name</code>. With content capture on, <code>gen_ai.tool.call.arguments</code> and <code>gen_ai.tool.call.result</code> hold the parameters and the result.</p>
+</li>
+<li>
+<p>For a skill, <code>github.copilot.tool.parameters.skill_name</code> holds its name.</p>
+</li>
+</ul>
+</li>
+<li>
+<p><strong>Subagents</strong>: a new <code>invoke_agent</code> span, under the <code>execute_tool</code> span that started it.</p>
+</li>
+<li>
+<p><strong>MCP tool calls</strong>: <code>execute_tool</code> spans too, with <code>github.copilot.tool.parameters.mcp_tool_name</code>.</p>
+</li>
+</ul>
+<blockquote><p><strong>Note:</strong> The attribute names may change with the Copilot version. For the up‑to‑date list, see the <a href="https://code.visualstudio.com/docs/copilot/guides/monitoring-agents"  target="_blank" rel="noreferrer">official page</a>.</p>
+</blockquote>
+<h3 class="relative group">Interpreting the &ldquo;Thinking&rdquo; Flow
+    <div id="interpreting-the-thinking-flow" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#interpreting-the-thinking-flow" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>By reading the sequence of spans in a trace, you can reconstruct the LLM’s decision path. Consider this example:</p>
+<ol>
+<li>
+<p>User asks: “Deploy to production.”</p>
+</li>
+<li>
+<p>Root span: <code>invoke_agent</code>.</p>
+</li>
+<li>
+<p>Child span: <code>execute_tool bash</code> with command <code>git status</code>.</p>
+</li>
+<li>
+<p>Child span: <code>execute_tool read_bash</code> with output “On branch main, clean working tree.”</p>
+</li>
+<li>
+<p>Child span: <code>execute_tool bash</code> with command <code>./deploy.sh</code>.</p>
+</li>
+<li>
+<p>Child span: <code>execute_tool</code> with the enterprise skill <code>deploy_approval</code>.</p>
+</li>
+</ol>
+<p>From this trace, you can see that the LLM first checked the current branch, then decided to run a deploy script, and finally invoked an approval skill. If content capture is enabled, the attributes also give you the exact commands and parameters, the prompt that led to each tool call and the response that generated the next step.</p>
+<p>This flow is not a record of the model’s internal “thoughts” but a precise log of the actions it took. It is invaluable for debugging unexpected behaviour, such as when the LLM calls a tool you did not intend or skips a critical validation step.</p>
+
+<h3 class="relative group">Metrics from Traces
+    <div id="metrics-from-traces" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#metrics-from-traces" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The <code>span_metrics</code> connector in the collector produces two metrics from the traces, <code>traces.span.metrics.calls</code> and <code>traces.span.metrics.duration</code>, split by the dimensions above. Copilot also sends its own metrics, such as <code>gen_ai.client.token.usage</code> and <code>copilot_chat.tool.call.count</code>. You can see them in the Aspire dashboard, or export them to Prometheus and Grafana. For example:</p>
+<ul>
+<li>
+<p><strong>Tool call count</strong> by <code>gen_ai.tool.name</code>: how often each tool was used.</p>
+</li>
+<li>
+<p><strong>Operation type distribution</strong> by <code>gen_ai.operation.name</code>: proportion of <code>chat</code>, <code>invoke_agent</code> and <code>execute_tool</code> spans.</p>
+</li>
+<li>
+<p><strong>Skill invocation frequency</strong> by <code>github.copilot.tool.parameters.skill_name</code>: which enterprise skills are most used.</p>
+</li>
+<li>
+<p><strong>Duration percentiles</strong> for tool calls and chat sessions.</p>
+</li>
+</ul>
+<p>These aggregated metrics help you understand usage patterns and identify performance bottlenecks or unexpected tool usage across your team.</p>
+
+<h2 class="relative group">Practical Considerations
+    <div id="practical-considerations" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#practical-considerations" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Performance Impact
+    <div id="performance-impact" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#performance-impact" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>Enabling OpenTelemetry export adds minimal overhead when content capture is off—the exporter batches spans and sends them asynchronously. However, enabling <code>COPILOT_OTEL_CAPTURE_CONTENT</code> can generate very large traces (prompts and responses can be thousands of tokens). This can increase memory usage in the collector and network bandwidth.</p>
+<p><strong>Recommendation:</strong> Enable content capture only during targeted debugging sessions, not continuously. Use the <code>batch</code> processor in the collector to reduce the number of outgoing requests. For production use, consider sampling traces (e.g., keep 1% of traces) to reduce volume.</p>
+
+<h3 class="relative group">Security and Privacy
+    <div id="security-and-privacy" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#security-and-privacy" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The Docker Compose file above publishes the ports on <code>127.0.0.1</code> only, and the dashboard has no login. This is acceptable for local development, but if you run the collector on a shared or production machine, you should:</p>
+<ul>
+<li>
+<p>Restrict network access, and remove <code>ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS</code> to get the login token back.</p>
+</li>
+<li>
+<p>Add TLS encryption and an API key for the OTLP receiver.</p>
+</li>
+<li>
+<p>Use authentication middleware in the collector.</p>
+</li>
+</ul>
+<p>Content capture includes potentially sensitive code, secrets, or proprietary information. Be mindful of data retention policies—consider setting a TTL on the collector’s memory or using a database that supports automatic deletion. Never leave content capture enabled in a shared environment without auditing what is being recorded.</p>
+
+<h3 class="relative group">Cross-Platform Limitations
+    <div id="cross-platform-limitations" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#cross-platform-limitations" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<ul>
+<li>
+<p><strong>VS Code configuration</strong> works identically on Windows, macOS, and Linux via <code>settings.json</code>.</p>
+</li>
+<li>
+<p><strong>Copilot desktop app</strong>: the LaunchAgent approach is macOS‑only. On Windows, set environment variables via System Properties → Environment Variables (system‑wide) or use a batch script that launches the app with <code>set COPILOT_OTEL_ENABLED=true</code>. On Linux, use a systemd service override with <code>Environment=</code> directives, or a shell wrapper that exports the variables before running the app.</p>
+</li>
+<li>
+<p><strong>Collector and dashboard</strong>: Docker Compose works on all platforms. If VS Code runs inside a dev container, <code>localhost</code> is the container itself: use <code>host.docker.internal</code> for the OTLP endpoint.</p>
+</li>
+</ul>
+
+<h2 class="relative group">Advanced Topics and Alternatives
+    <div id="advanced-topics-and-alternatives" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#advanced-topics-and-alternatives" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+
+<h3 class="relative group">Alternative Visualization Tools
+    <div id="alternative-visualization-tools" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#alternative-visualization-tools" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>The Aspire Dashboard is convenient for local development, but you can replace it with any OpenTelemetry‑compatible backend:</p>
+<ul>
+<li>
+<p><strong>Jaeger</strong>: a classic distributed tracing tool with powerful query capabilities and service dependency graphs. It receives OTLP directly, so keep the <code>otlp</code> exporter and change the endpoint.</p>
+</li>
+<li>
+<p><strong>Zipkin</strong>: similar to Jaeger, with a simpler UI.</p>
+</li>
+<li>
+<p><strong>Grafana Tempo</strong>: a scalable, cost‑efficient trace storage backend that integrates with Grafana for dashboards.</p>
+</li>
+</ul>
+<p>Trade‑offs: Aspire offers the simplest setup (single Docker image), while Jaeger and Tempo provide richer querying and aggregation features, especially for large trace volumes. For a team setting, consider using Grafana Tempo with the Grafana stack for unified metrics, logs, and traces.</p>
+
+<h3 class="relative group">Correlating Traces to Chat Sessions
+    <div id="correlating-traces-to-chat-sessions" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#correlating-traces-to-chat-sessions" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>To debug a specific user interaction, you need to map the trace to the chat session. The Copilot instrumentation puts a <code>gen_ai.conversation.id</code> on the spans, next to the trace ID. You can search for this ID in the dashboard or export traces to a log aggregation system. If your collector is configured to log span data, you can grep for the session ID in the collector’s output.</p>
+<p>For deeper correlation, add your own attributes with the <code>OTEL_RESOURCE_ATTRIBUTES</code> variable (a team or a machine name, for example).</p>
+
+<h3 class="relative group">Extending to Custom Agents and MCP Servers
+    <div id="extending-to-custom-agents-and-mcp-servers" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#extending-to-custom-agents-and-mcp-servers" aria-label="Anchor">#</a>
+    </span>
+    
+</h3>
+<p>If you have built custom agents or MCP servers that interact with Copilot, you can instrument them with OpenTelemetry to get end‑to‑end traces. For example:</p>
+<ul>
+<li>
+<p>Add span attributes to your MCP server’s tool handlers using the OpenTelemetry SDK for your language (Python, Node.js, Go, etc.).</p>
+</li>
+<li>
+<p>If the request reaches your server with a <code>traceparent</code> header (HTTP), use it as the parent of your spans.</p>
+</li>
+<li>
+<p>Send your spans to the same collector, and check that they appear under the Copilot trace.</p>
+</li>
+</ul>
+<p>This allows you to see the full journey: from the user’s question, through Copilot’s tool selection, to your custom logic and back.</p>
+
+<h2 class="relative group">Summary and Recommendations
+    <div id="summary-and-recommendations" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#summary-and-recommendations" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<p><strong>When to use VS Code built‑in debug tools:</strong></p>
+<ul>
+<li>
+<p>Quick, one‑off debugging of a single chat interaction.</p>
+</li>
+<li>
+<p>No external dependencies—works out of the box.</p>
+</li>
+<li>
+<p>Limited to one session at a time, without metrics or history.</p>
+</li>
+</ul>
+<p><strong>When to use the full OTEL setup:</strong></p>
+<ul>
+<li>
+<p>You want to keep the traces and compare the sequence of tool calls between sessions.</p>
+</li>
+<li>
+<p>You want to aggregate metrics across multiple sessions or users.</p>
+</li>
+<li>
+<p>You are debugging complex interactions involving enterprise skills or MCP tools.</p>
+</li>
+<li>
+<p>You are building custom agents and need end‑to‑end trace correlation.</p>
+</li>
+</ul>
+<p><strong>Quick start guide for VS Code users:</strong></p>
+<ol>
+<li>
+<p>Add the four <code>github.copilot.chat.otel.*</code> settings to your <code>settings.json</code>.</p>
+</li>
+<li>
+<p>Run the Docker Compose setup from the Local Collector Setup section.</p>
+</li>
+<li>
+<p>Start using Copilot—traces appear in Aspire Dashboard at <code>http://localhost:18888</code>.</p>
+</li>
+</ol>
+<p><strong>Full setup for teams:</strong></p>
+<ul>
+<li>
+<p>Deploy the OpenTelemetry Collector as a shared service (e.g., in a Kubernetes cluster or on a VM).</p>
+</li>
+<li>
+<p>Use a scalable backend like Grafana Tempo or Jaeger.</p>
+</li>
+<li>
+<p>Enable content capture only on demand, and implement retention policies.</p>
+</li>
+<li>
+<p>Instrument custom agents and MCP servers for unified observability.</p>
+</li>
+</ul>
+<p><strong>Next steps:</strong></p>
+<ul>
+<li>
+<p>Experiment with content capture to see the full prompt/response in traces.</p>
+</li>
+<li>
+<p>Build metric dashboards in Grafana using the <code>span_metrics</code> dimensions.</p>
+</li>
+<li>
+<p>Extend the setup to cover your own tools and agents.</p>
+</li>
+</ul>
+<p>By lifting the lid on Copilot’s black box, you gain the confidence to trust its outputs, diagnose failures, and optimise your AI‑assisted development workflow.</p>
+
+<h2 class="relative group">Sources
+    <div id="sources" class="anchor"></div>
+    
+    <span
+        class="absolute top-0 w-6 transition-opacity opacity-0 -start-6 not-prose group-hover:opacity-100 select-none">
+        <a class="text-primary-300 dark:text-neutral-700 !no-underline" href="#sources" aria-label="Anchor">#</a>
+    </span>
+    
+</h2>
+<ul>
+<li>
+<p><a href="https://opentelemetry.io/docs/"  target="_blank" rel="noreferrer">OpenTelemetry Documentation</a> — used for collector configuration and OTLP protocol details.</p>
+</li>
+<li>
+<p><a href="https://code.visualstudio.com/docs/copilot/guides/monitoring-agents"  target="_blank" rel="noreferrer">Monitor agent usage with OpenTelemetry, VS Code</a>: settings, environment variables, spans and metrics.</p>
+</li>
+<li>
+<p><a href="https://aspire.dev/dashboard/standalone/"  target="_blank" rel="noreferrer">Aspire dashboard, standalone mode</a>: image, ports and login.</p>
+</li>
+<li>
+<p><a href="https://github.com/open-telemetry/opentelemetry-collector-contrib"  target="_blank" rel="noreferrer">OpenTelemetry Collector Contrib</a> — reference for the <code>span_metrics</code> connector and batch processor.</p>
+</li>
+<li>
+<p><a href="https://code.visualstudio.com/docs/copilot/chat/chat-debug-view"  target="_blank" rel="noreferrer">Debug chat interactions, VS Code</a>: the two debug views.</p>
+</li>
+</ul>
+<p><em>Correction, 31 December 2026: the settings, the collector configuration, the span names and the debug commands of the first version did not match the official documentation. They have been corrected from it.</em></p>
+]]></content:encoded><media:content xmlns:media="http://search.yahoo.com/mrss/" url="https://blog.mornati.net/lifting-the-lid-on-copilot-s-black-box-observability-for-llm-code-generation/cover.jpg"/></item></channel></rss>

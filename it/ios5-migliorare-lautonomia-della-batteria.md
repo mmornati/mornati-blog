@@ -1,0 +1,21 @@
+---
+title: "iOS5: migliorare l'autonomia della batteria"
+url: https://blog.mornati.net/it/ios5-migliorare-lautonomia-della-batteria/
+author: Marco Mornati
+date: 2011-10-13
+language: it
+---
+
+# iOS5: migliorare l'autonomia della batteria
+
+Ad un giorno dal lancio del nuovo iOS, la domanda che ci si pone è sempre la stessa: ma l'autonomia non si è ridotta? Molto spesso è solo un'impressione, visto che l'autonomia della batteria dipende da molti fattori, ma ho scoperto un piccolo "cavillo" nella nuova versione del sistema Apple che fa effettivamente consumare la batteria più velocemente di quanto non dovrebbe.
+
+In pratica il sistema GPS <strong>resta sempre attivo</strong> (anche non mostrando l'icona) per la localizzazione del fuso orario (funzionalità forse utilissima negli States ma qui in Europa poco ci frega!).
+
+La prima cosa da fare e far mostrare <strong>sempre</strong> l'icona del GPS anche per quei servizi considerati di sistema, cosi da avere sotto controllo quando effettivamente il vostro GPS è attivo. Per far ciò andare in: <em>impostazioni -> Localizzazione ->  Servizi di sistema</em> ed attivare la voce <strong>icona barra di stato</strong>
+Dovreste subito veder comparire l'icona della localizzazione in alto a destra.
+A questo punto, per disattivare l'inutile servizio, nello stesso menù disattivate la voce <strong>Imposto fuso orario</strong>. 
+
+
+
+Dovreste aver ridato ore di vita alla vostra batteria! :)<br /><br />

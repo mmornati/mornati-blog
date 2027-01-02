@@ -1,0 +1,64 @@
+dav 1
+title "Délestage : une charge à la fois, la dernière revient en premier"
+
+node linky "Linky" [icon: monitor, sub: "VA total, toutes les ~60 s"]
+
+group ha "Home Assistant" [color: blue] {
+  node eval "Évaluation" [icon: logic, sub: "à chaque relevé"]
+  node stack "Pile du délestage" [icon: database, sub: "survit aux redémarrages"]
+}
+
+group loads "Charges, dans l'ordre" [color: orange] {
+  node wh1 "Cumulus 1" [icon: device, sub: "~2.4 kW"]
+  node wh2 "Cumulus 2" [icon: device, sub: "~2.9 kW"]
+  node evse "Borne" [icon: device, sub: "en pause, dernier recours"]
+}
+
+node phone "Téléphone" [icon: mobile, sub: "une notification, mise à jour"]
+
+linky --> eval : "relevé"
+eval --> stack : "empiler / dépiler"
+eval --> wh1 : "arrêt / marche"
+eval --> wh2 : "arrêt / marche"
+eval --> evse : "pause / reprise"
+eval --> phone : "alerte"
+
+step "Un relevé au-dessus du seuil" {
+  desc "16,8 kVA pour un seuil à 16,5 kVA. Rien n'est coupé : l'évaluation note seulement l'heure de ce relevé."
+  state linky [badge: "16,8 kVA", color: yellow]
+  animate linky --> eval : "16,8 kVA" [color: yellow, desc: "Premier relevé au-dessus : noter quand"]
+}
+
+step "Toujours au-dessus au relevé suivant : couper une charge" {
+  desc "Un second relevé, plus récent d'au moins 30 secondes, est toujours au-dessus. La première charge de la liste qui consomme en ce moment est coupée."
+  state linky [badge: "17,1 kVA", color: red]
+  state wh1 [badge: "coupé", color: red]
+  animate linky --> eval : "17,1 kVA" [color: red, desc: "Deux relevés de suite : c'est réel"]
+  animate eval --> wh1 : "couper" [color: red, desc: "Le stockage thermique part en premier"]
+  animate eval --> stack : "empiler cumulus 1" [desc: "Le drapeau fait foi, même après un redémarrage"]
+  animate eval --> phone : "délestage en cours" [icon: mail, color: red, desc: "Ce qui a été coupé, et pourquoi"] {
+    code text "La notification" ```
+      Cumulus 1 coupé (2,4 kW) :
+      la maison était à 17,1 kVA (seuil 16,5 kVA).
+      Remise en marche automatique, une charge à la fois,
+      après 10 minutes sous le seuil.
+    ```
+  }
+}
+
+step "Attendre l'effet, puis la suivante" {
+  desc "Au moins 90 secondes plus tard, pour que le relevé suivant montre l'effet de la première coupure. Toujours au-dessus : la charge suivante part."
+  state wh2 [badge: "coupé", color: red]
+  animate eval --> wh2 : "couper" [color: red, desc: "Une charge par étape, jamais tout d'un coup"]
+  animate eval --> stack : "empiler cumulus 2" [desc: "La pile garde l'ordre : la dernière entrée revient en premier"]
+}
+
+step "Dix minutes assez bas : la dernière revient en premier" {
+  desc "La maison doit rester sous (seuil moins cette charge moins 1 kVA) pendant 10 minutes. Alors la dernière charge coupée revient, seule. La suivante attend 10 minutes de plus."
+  state linky [badge: "12,4 kVA", color: green]
+  state wh2 [badge: "en marche", color: green]
+  animate linky --> eval : "12,4 kVA pendant 10 min" [color: green, desc: "Sous 16,5 - 2,9 - 1 = 12,6 kVA, dix minutes d'affilée"]
+  animate eval --> stack : "dépiler cumulus 2" [color: green, desc: "Le drapeau part avant l'interrupteur, pour ne pas être pris pour un rallumage à la main"]
+  animate eval --> wh2 : "rallumer" [color: green, desc: "Seulement si son propre cycle de chauffe le ferait encore tourner"]
+  animate eval --> phone : "notification mise à jour" [icon: mail, color: green, desc: "Pas de nouveau push pour une remise en marche"]
+}
